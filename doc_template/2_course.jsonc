@@ -6,7 +6,7 @@
 //    - 使用者在審核畫面確認（可順便修改）1_syllabus_analysis 之後，才複製出這一份
 //      → 這筆紀錄存在，就代表本人已審核，不需要另外的 review 欄位
 //    - 之後本人可直接編輯；改過的欄位 status 改成 user_supplied
-//    - 自學課程：沒有 analysis，由使用者直接建立（source.type = user_created、analysis_id = null）
+//    - 自學課程是未來設計，目前介面只支援從 NCU 共用分析建立課程
 //    - 目前實作採 schema 2.0；source 保留 analysis_id 與分析時的 sources 清單
 //    - 結構與 2.0 syllabus_analysis 相近，多了 user_id，少了 model
 //    - 修改評量日期／範圍 → 觸發重排（4_schedule 的 trigger = course_update）

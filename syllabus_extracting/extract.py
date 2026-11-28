@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import http.cookiejar
 import hashlib
 import json
@@ -10,26 +11,18 @@ import os
 import re
 import ssl
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import unicodedata
-from urllib.parse import quote
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
-from pathlib import Path
 
 BASE = "https://cis.ncu.edu.tw"
 DEFAULT_MODEL = "openai/gpt-oss-20b"
 SCHEMA_VERSION = "2.0"
 MAX_REGENERATIONS = 3
-OUTPUT_DIR = Path(__file__).resolve().parent / "syllabus_analyses"
-
-
-def analysis_filename(course_key: str) -> str:
-    if not course_key:
-        raise ValueError("課程識別不可為空")
-    return quote(course_key, safe="") + ".json"
 PERIOD_ORDER = "1234Z56789ABCD"
 # NCU official timetable: https://pdc.adm.ncu.edu.tw/Course/course/COUR_U.pdf
 PERIOD_TIMES = {
@@ -124,8 +117,12 @@ def source_data(semester: str, serial_no: str) -> tuple[dict, dict, str, str]:
         syllabus_html = fetch(syllabus_url, opener)
         syllabus_rows = parse_page(syllabus_html).rows
         fields = {row[0]["text"]: row[1]["text"] for row in syllabus_rows if len(row) == 2}
-    if fields.get("流水號") != serial_no or fields.get("學期") != semester:
-        raise ValueError("課綱頁沒有回傳符合學期與序號的資料")
+    page_serial = field_value(fields, "流水號", "Serial No.")
+    page_semester = field_value(fields, "學期", "Semester")
+    same_serial = bool(page_serial and page_serial.isdecimal() and int(page_serial) == int(serial_no))
+    if not same_serial or page_semester != semester:
+        raise ValueError(f"課綱頁識別不符：預期學期 {semester}、序號 {serial_no}；"
+                         f"頁面回傳學期 {page_semester or '未取得'}、序號 {page_serial or '未取得'}")
 
     year, term = semester[:3], semester[3]
     search_url = f"{BASE}/Course/main/query/byKeywords?" + urllib.parse.urlencode({
@@ -133,7 +130,9 @@ def source_data(semester: str, serial_no: str) -> tuple[dict, dict, str, str]:
         "week": "", "day": "", "crs_lang_no": "0", "query": "查詢",
     })
     search_page = parse_page(fetch(search_url, opener))
-    matching = [row for row in search_page.rows if row and row[0]["text"].split()[:1] == [serial_no]]
+    matching = [row for row in search_page.rows if row and row[0]["text"].split()
+                and row[0]["text"].split()[0].isdecimal()
+                and int(row[0]["text"].split()[0]) == int(serial_no)]
     search_fields: dict[str, str] = {}
     if matching:
         row = matching[0]
@@ -164,9 +163,10 @@ def teaching_weeks(fields: dict[str, str]) -> int | None:
 
 
 def explicitly_scheduled_weeks(fields: dict[str, str]) -> set[int]:
-    # A total such as "授課週數: 16" is not evidence for week 16 content.
-    content = " ".join(value for key, value in fields.items()
-                       if key not in {"授課週數", "Teaching Weeks"})
+    # Exam dates and grading notes may mention a week without giving its lesson plan.
+    schedule_keys = {"授課進度", "每週進度", "授課內容", "Teaching Schedule",
+                     "Weekly Schedule", "Course Schedule", "Teaching Content"}
+    content = " ".join(value for key, value in fields.items() if key in schedule_keys)
     patterns = (r"第\s*(\d+)\s*週", r"\bweek\s*(\d+)\b", r"\bW(\d+)\b")
     return {int(match) for pattern in patterns
             for match in re.findall(pattern, content, flags=re.IGNORECASE)}
@@ -249,7 +249,7 @@ def call_groq(fields: dict, search_fields: dict, api_key: str, model: str,
               "For date objects with no date, use value:null, week:null, status:estimated, evidence explaining absence. "
               "Keep combined grading categories combined (e.g. HWs+mini-tests 30%); do not split them. "
               "Confirmed requires an exact source quote in evidence. Estimated requires a clear derivation. "
-              "Do not treat general teaching topics as textbook chapter IDs. "
+              "Do not treat general teaching topics as textbook chapter IDs. If the textbook has no explicit chapter list, every assessment scope.value and weekly chapters must be []. "
               "If Teaching Weeks states N, return exactly N weekly_schedule entries numbered 1 through N. "
               "First list the explicitly stated teaching topics in source_topics, copying their wording and order. "
               "Distribute every source topic across all N weeks in order. Each week must have a nonempty topic. "
@@ -258,13 +258,17 @@ def call_groq(fields: dict, search_fields: dict, api_key: str, model: str,
               "Do not add review, practice, extensions, or other invented activities. If there are more topics than weeks, group adjacent topics in a week. "
               "If some weeks are explicitly scheduled, preserve those exact weeks as confirmed and distribute topics only into the missing weeks. "
               "Mark a week confirmed only if the syllabus explicitly assigns its topic to that numbered week; mark every inferred week estimated. "
+              "A week mentioned only for an exam or grading is not a confirmed teaching topic week. "
               "When no confirmed calendar dates are supplied, set every date_range to []. "
               "Do not invent textbook chapter IDs; use chapters:[] when no matching chapter list exists. "
               "If Teaching Weeks is missing, include only explicitly numbered weeks, with no invented total. "
               "Only include assessments explicitly mentioned. Output JSON only.")
-    body = {"model": model, "temperature": 0, "max_completion_tokens": 8192, "messages": [
+    body = {"model": model, "temperature": 0, "max_completion_tokens": 7600, "messages": [
         {"role": "system", "content": system},
-        {"role": "user", "content": json.dumps({"syllabus_fields": fields, "search_result": search_fields}, ensure_ascii=False)},
+        {"role": "user", "content": json.dumps({
+            "syllabus_fields": {key: value for key, value in fields.items() if value},
+            "search_result": {key: value for key, value in search_fields.items() if value},
+        }, ensure_ascii=False)},
     ], "response_format": {"type": "json_schema", "json_schema": {
         "name": "syllabus_extraction", "strict": True, "schema": model_schema()}}}
     if feedback:
@@ -274,15 +278,29 @@ def call_groq(fields: dict, search_fields: dict, api_key: str, model: str,
         from groq import Groq, APIStatusError
     except ImportError as exc:
         raise RuntimeError("請先安裝 Groq 官方套件：python -m pip install groq") from exc
-    try:
-        response = Groq(api_key=api_key, timeout=90.0).chat.completions.create(**body)
-    except APIStatusError as exc:
-        detail = str(exc)
-        if exc.status_code == 403 and "1010" in detail:
-            raise RuntimeError("Groq 的 Cloudflare 拒絕了此程式連線（403／1010）。已改用 Groq 官方 Python 套件；若仍出現此錯誤，請聯絡 Groq 支援並提供錯誤代碼。") from exc
-        if exc.status_code == 400 and ("json_validate_failed" in detail or "Generated JSON does not match" in detail):
-            raise ValueError("Groq 的 JSON 未完成或不符合格式；正在重新生成") from exc
-        raise RuntimeError(f"Groq HTTP {exc.status_code}: {detail[:600]}") from exc
+    client = Groq(api_key=api_key, timeout=90.0, max_retries=0)
+    for rate_attempt in range(4):
+        try:
+            response = client.chat.completions.create(**body)
+            break
+        except APIStatusError as exc:
+            detail = str(exc)
+            if exc.status_code == 429:
+                if rate_attempt == 3:
+                    raise RuntimeError("Groq 每分鐘 token 額度仍不足；自動等待重試 3 次後失敗，請稍後再試") from exc
+                match = re.search(r"Please try again in\s+([\d.]+)s", detail, re.IGNORECASE)
+                delay = min(max(float(match.group(1)) if match else 15.0, 1.0) + 1.0, 60.0)
+                time.sleep(delay)
+                continue
+            if exc.status_code == 403 and "1010" in detail:
+                raise RuntimeError("Groq 的 Cloudflare 拒絕了此程式連線（403／1010）。已改用 Groq 官方 Python 套件；若仍出現此錯誤，請聯絡 Groq 支援並提供錯誤代碼。") from exc
+            if exc.status_code == 400 and ("json_validate_failed" in detail or "Generated JSON does not match" in detail):
+                message = re.search(r"['\"]message['\"]\s*:\s*['\"]([^'\"]+)", detail)
+                reason = message.group(1) if message else detail
+                if "max completion tokens reached" in reason:
+                    raise ValueError("Groq 輸出達 token 上限，JSON 被截斷；課綱內容可能需要分段生成") from exc
+                raise ValueError(f"Groq 的 JSON 不符合格式：{reason[:240]}") from exc
+            raise RuntimeError(f"Groq HTTP {exc.status_code}: {detail[:600]}") from exc
     content = response.choices[0].message.content
     if not content:
         raise ValueError("Groq 沒有回傳 JSON 內容")
@@ -386,6 +404,15 @@ def build_result(semester: str, serial_no: str, model: str, fields: dict,
     for name, kind in expected.items():
         if not isinstance(extracted.get(name), kind):
             raise ValueError(f"Groq 回傳欄位 {name} 缺失或類型錯誤")
+    extracted = copy.deepcopy(extracted)
+    if extracted["textbook"].get("chapters") == []:
+        for assessment in extracted["assessments"]:
+            scope = assessment["scope"]
+            if scope["value"]:
+                scope.update(value=[], status="estimated",
+                             evidence="課綱未列教材章節，無法確認章節範圍")
+        for week in extracted["weekly_schedule"]:
+            week["chapters"] = []
     now = datetime.now(timezone(timedelta(hours=8))).isoformat(timespec="seconds")
     code = field_value(fields, "課號", "Course Code") or ""
     result = {
@@ -420,7 +447,7 @@ def build_result(semester: str, serial_no: str, model: str, fields: dict,
     return result
 
 
-def extract(semester: str, serial_no: str, api_key: str, model: str = DEFAULT_MODEL) -> Path:
+def extract(semester: str, serial_no: str, api_key: str, model: str = DEFAULT_MODEL) -> dict:
     fields, search_fields, url, search_url = source_data(semester, serial_no)
     feedback = None
     for attempt in range(MAX_REGENERATIONS + 1):
@@ -433,27 +460,21 @@ def extract(semester: str, serial_no: str, api_key: str, model: str = DEFAULT_MO
             if attempt == MAX_REGENERATIONS:
                 raise RuntimeError(f"Groq 回傳格式經 {MAX_REGENERATIONS + 1} 次生成仍無法通過驗證：{exc}") from exc
             feedback = str(exc)[:300]
-    output = OUTPUT_DIR / analysis_filename(result["course_key"])
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return output
+    from storage import put_analysis
+    put_analysis(semester, serial_no, result)
+    return result
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="擷取中央大學課綱並輸出至 syllabus_analyses/{course_key}.json")
+    parser = argparse.ArgumentParser(description="擷取中央大學課綱並儲存至 SQLite")
     parser.add_argument("--semester", default="1151")
     parser.add_argument("--serial-no", default="52016")
     parser.add_argument("--model", default=DEFAULT_MODEL)
-    parser.add_argument("--gui", action="store_true")
     args = parser.parse_args()
-    if args.gui:
-        from gui import launch
-        launch()
-        return
     try:
         output = extract(args.semester, args.serial_no, os.getenv("GROQ_API_KEY", ""), args.model)
-        print(output)
-        for warning in json.loads(output.read_text(encoding="utf-8")).get("warnings", []):
+        print(f"已儲存課綱分析：{output['course_key']}")
+        for warning in output.get("warnings", []):
             print(f"提醒：{warning}", file=sys.stderr)
     except Exception as exc:
         print(f"擷取失敗：{exc}", file=sys.stderr)

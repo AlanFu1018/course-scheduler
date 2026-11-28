@@ -1,12 +1,16 @@
 """Offline checks for weekly estimates and regeneration behavior."""
 
 import copy
+import json
+import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 import extract
+import storage
 
 
 FIELDS = {"課號": "CE3007-B", "授課週數": "16", "授課內容": "網路概論、應用層、傳輸層"}
@@ -30,6 +34,52 @@ def build(fields, data):
 
 
 class WeeklyScheduleTests(unittest.TestCase):
+    def test_exam_week_is_not_an_explicit_lesson_week(self):
+        fields = {"授課週數": "16", "評量配分比重": "第 9 週期中考", "授課內容": "日語基礎"}
+        self.assertEqual(extract.explicitly_scheduled_weeks(fields), set())
+        self.assertEqual(extract.explicitly_scheduled_weeks({**fields, "授課進度": "第 9 週：平假名"}), {9})
+
+    def test_assessment_scope_without_textbook_chapters_is_left_empty(self):
+        data = model_result()
+        data["assessments"] = [{"id": "midterm", "scope": {
+            "value": ["Ch1"], "status": "confirmed", "evidence": "模型推測"}}]
+        data["weekly_schedule"][0]["chapters"] = ["Ch1"]
+        result = build(FIELDS, data)
+        self.assertEqual(result["assessments"][0]["scope"]["value"], [])
+        self.assertEqual(result["assessments"][0]["scope"]["status"], "estimated")
+        self.assertEqual(result["weekly_schedule"][0]["chapters"], [])
+
+    def test_groq_rate_limit_waits_and_retries(self):
+        class APIStatusError(Exception):
+            status_code = 429
+
+        class Completions:
+            calls = 0
+
+            def create(self, **body):
+                self.calls += 1
+                if self.calls == 1:
+                    raise APIStatusError("Please try again in 12.6525s")
+                return types.SimpleNamespace(choices=[types.SimpleNamespace(
+                    message=types.SimpleNamespace(content=json.dumps(model_result())))])
+
+        completions = Completions()
+        fake = types.SimpleNamespace(Groq=lambda **kwargs: types.SimpleNamespace(
+            chat=types.SimpleNamespace(completions=completions)), APIStatusError=APIStatusError)
+        with patch.dict(sys.modules, {"groq": fake}), patch.object(extract.time, "sleep") as sleep:
+            extract.call_groq(FIELDS, {}, "test-key", extract.DEFAULT_MODEL)
+        self.assertEqual(completions.calls, 2)
+        sleep.assert_called_once()
+        self.assertGreater(sleep.call_args.args[0], 12.65)
+
+    def test_zero_padded_serial_matches_syllabus_and_search_row(self):
+        syllabus = '<table><tr><td>流水號</td><td>1</td></tr><tr><td>學期</td><td>1151</td></tr></table>'
+        search = '<table><tr><td>00001<br>LN0025-A</td><td>日文</td><td>教師</td><td>2</td><td>Mon234/TR-A001</td></tr></table>'
+        with patch.object(extract, "fetch", side_effect=[syllabus, search]):
+            fields, schedule, _, _ = extract.source_data("1151", "00001")
+        self.assertEqual(fields["流水號"], "1")
+        self.assertEqual(schedule["session"], "Mon234/TR-A001")
+
     def test_sixteen_estimated_weeks_without_dates_or_chapters(self):
         rows = build(FIELDS, model_result())["weekly_schedule"]
         self.assertEqual([row["week"] for row in rows], list(range(1, 17)))
@@ -94,7 +144,6 @@ class WeeklyScheduleTests(unittest.TestCase):
         for change in (lambda rows: rows.pop(),
                        lambda rows: rows[1].update(week=1),
                        lambda rows: rows[0].update(status="confirmed"),
-                       lambda rows: rows[0].update(chapters=["Ch1"]),
                        lambda rows: rows[0].update(date_range=["2026-09-01"])):
             with self.subTest(change=change):
                 data = copy.deepcopy(model_result())
@@ -104,16 +153,16 @@ class WeeklyScheduleTests(unittest.TestCase):
 
     def test_four_invalid_generations_do_not_overwrite(self):
         with tempfile.TemporaryDirectory() as directory:
-            target = Path(directory) / "1151_52016.json"
-            target.write_text("original", encoding="utf-8")
+            original = build(FIELDS, model_result())
             invalid = model_result(15)
-            with patch.object(extract, "OUTPUT_DIR", Path(directory)), \
+            with patch.object(storage, "DB_PATH", Path(directory) / "test.db"), \
                  patch.object(extract, "source_data", return_value=(FIELDS, {}, URL, URL)), \
                  patch.object(extract, "call_groq", return_value=invalid) as generate:
+                storage.put_analysis("1151", "52016", original)
                 with self.assertRaisesRegex(RuntimeError, "4 次生成"):
                     extract.extract("1151", "52016", "test-key")
+                self.assertEqual(storage.get_analysis("1151", "52016"), original)
             self.assertEqual(generate.call_count, 4)
-            self.assertEqual(target.read_text(encoding="utf-8"), "original")
 
 
 if __name__ == "__main__":

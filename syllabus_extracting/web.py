@@ -5,8 +5,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from personal_course import USER_ID, analysis_for, draft_course, read_course, save_course, search_courses
-from user_state import ensure_course_state, new_state, read_state, save_state, validate_course_preferences
+from personal_course import analysis_for, analysis_outdated, draft_course, read_course, save_course, search_courses
+from user_state import new_state, read_state, save_state
 
 HTML = Path(__file__).with_name("review.html")
 
@@ -46,6 +46,14 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("請先完成使用者狀態設定")
                 analysis = analysis_for(args["semester"], args["serial_no"], os.getenv("GROQ_API_KEY", ""))
                 self.respond(200, read_course(user_id, analysis) or draft_course(analysis, user_id))
+            elif url.path == "/api/v1/user-courses/status":
+                analysis = analysis_for(args["semester"], args["serial_no"])
+                course = read_course(args["user_id"], analysis)
+                self.respond(200, {"exists": course is not None,
+                                   "analysis_outdated": analysis_outdated(course, analysis)})
+            elif url.path == "/api/v1/user-courses/draft":
+                analysis = analysis_for(args["semester"], args["serial_no"])
+                self.respond(200, draft_course(analysis, args["user_id"]))
             else:
                 self.respond(404, {"error": "找不到 API"})
         except (KeyError, ValueError) as exc:
@@ -64,18 +72,17 @@ class Handler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(size))
             user_id = payload["user_id"]
             if route == "/api/v1/user-state":
-                path = save_state(user_id, payload["state"])
-                self.respond(200, {"path": str(path), "state": read_state(user_id)})
+                save_state(user_id, payload["state"])
+                self.respond(200, {"state": read_state(user_id)})
                 return
             if read_state(user_id) is None:
                 raise ValueError("請先完成使用者狀態設定")
             if payload["course"]["user_id"] != user_id:
                 raise ValueError("使用者 ID 不一致")
-            preferences = validate_course_preferences(payload.get("study_preferences"))
             analysis = analysis_for(payload["semester"], payload["serial_no"])
-            path = save_course(payload["course"], analysis)
-            ensure_course_state(user_id, analysis["course_key"], preferences)
-            self.respond(200, {"path": str(path), "course": read_course(user_id, analysis)})
+            save_course(payload["course"], analysis, payload.get("study_preferences"),
+                        re_review=payload.get("re_review") is True)
+            self.respond(200, {"course": read_course(user_id, analysis)})
         except (ValueError, KeyError, TypeError) as exc:
             self.respond(400, {"error": str(exc)})
         except Exception as exc:

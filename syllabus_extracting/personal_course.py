@@ -2,16 +2,14 @@
 from __future__ import annotations
 
 import copy
-import json
 import re
 from datetime import date, datetime, timezone
-from pathlib import Path
-from urllib.parse import parse_qs, urlparse
 
-from extract import OUTPUT_DIR, fetch, parse_page, BASE, analysis_filename
+from extract import fetch, parse_page, BASE
 from urllib.parse import urlencode
+from storage import get_analysis, get_course, put_course_bundle
+from user_state import build_course_state, read_state, validate_course_preferences
 
-COURSES_DIR = Path(__file__).resolve().parent / "user_courses"
 USER_ID = "demo_user"
 
 
@@ -31,44 +29,21 @@ def search_courses(semester: str, keyword: str) -> list[dict]:
             results.append({"semester": semester, "serial_no": serial, "code": code,
                             "name": row[1]["text"], "instructor": row[2]["text"],
                             "credits": row[3]["text"], "sessions_raw": row[4]["text"],
-                            "analysis_exists": analysis_path(semester, serial) is not None})
+                            "analysis_exists": get_analysis(semester, serial) is not None})
     return results
-
-
-def analysis_path(semester: str, serial_no: str) -> Path | None:
-    for path in OUTPUT_DIR.glob("*.json"):
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            syllabus = next(s for s in data["sources"] if s["role"] == "syllabus")
-            query = parse_qs(urlparse(syllabus["url"]).query)
-            if query.get("semester") == [semester] and query.get("serialNo") == [serial_no]:
-                if path.name != analysis_filename(data["course_key"]):
-                    continue
-                return path
-        except (ValueError, KeyError, StopIteration, TypeError):
-            continue
-    return None
 
 
 def analysis_for(semester: str, serial_no: str, api_key: str = "") -> dict:
     if not re.fullmatch(r"\d{4}", semester) or not re.fullmatch(r"\d+", serial_no):
         raise ValueError("學期或序號格式錯誤")
-    path = analysis_path(semester, serial_no)
-    if path is not None:
-        data = json.loads(path.read_text(encoding="utf-8"))
+    data = get_analysis(semester, serial_no)
+    if data is not None:
         required = {"analysis_id", "course_key", "sources", "course", "grading", "assessments", "weekly_schedule", "start_date", "end_date"}
         if data.get("schema_version") != "2.0" or not required <= data.keys() or not data.get("analysis_id") or not data.get("course_key") or not isinstance(data["sources"], list) or not isinstance(data["course"], dict):
-            raise ValueError("既有分析檔不是有效的 2.0 分析，請先移走或修復")
+            raise ValueError("資料庫中的分析不是有效的 2.0 資料")
         return data
     from extract import extract
-    extract(semester, serial_no, api_key)
-    return analysis_for(semester, serial_no)
-
-
-def course_path(user_id: str, analysis: dict) -> Path:
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", user_id):
-        raise ValueError("使用者 ID 只能使用英文字母、數字、底線與連字號")
-    return COURSES_DIR / user_id / analysis_filename(analysis["course_key"])
+    return extract(semester, serial_no, api_key)
 
 
 def draft_course(analysis: dict, user_id: str = USER_ID) -> dict:
@@ -83,8 +58,16 @@ def draft_course(analysis: dict, user_id: str = USER_ID) -> dict:
 
 
 def read_course(user_id: str, analysis: dict) -> dict | None:
-    path = course_path(user_id, analysis)
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+    return get_course(user_id, analysis["course_key"])
+
+
+def analysis_outdated(course: dict | None, analysis: dict) -> bool:
+    if course is None:
+        return False
+    source = course["source"]
+    old_hashes = {(s["role"], s["raw_text_hash"]) for s in source["sources"]}
+    new_hashes = {(s["role"], s["raw_text_hash"]) for s in analysis["sources"]}
+    return source["analysis_id"] != analysis["analysis_id"] or old_hashes != new_hashes
 
 
 def _date(value):
@@ -134,17 +117,28 @@ def validate_course(course: dict, analysis: dict) -> None:
             _date(day)
 
 
-def save_course(course: dict, analysis: dict) -> Path:
+def save_course(course: dict, analysis: dict, preferences: dict | None = None,
+                re_review: bool = False) -> dict:
     user_id = course.get("user_id", "")
+    state = read_state(user_id)
+    if state is None:
+        raise ValueError("請先完成使用者狀態設定")
+    preferences = validate_course_preferences(preferences)
     previous = read_course(user_id, analysis)
     baseline = previous or draft_course(analysis, user_id)
     allowed = {"start_date", "end_date", "course", "grading", "assessments", "weekly_schedule"}
     immutable = set(baseline) - allowed - {"updated_at", "created_at"}
+    if re_review and previous:
+        immutable.discard("source")
     if set(course) != set(baseline) or any(course[k] != baseline[k] for k in immutable):
         raise ValueError("不可修改識別、來源或建立時間")
     if previous:
         course["created_at"] = previous["created_at"]
-    validate_course(course, analysis)
+    validation_analysis = analysis
+    if previous and not re_review and analysis_outdated(previous, analysis):
+        validation_analysis = {**analysis, "analysis_id": previous["source"]["analysis_id"],
+                               "sources": previous["source"]["sources"]}
+    validate_course(course, validation_analysis)
     for old, new in zip(baseline["grading"], course["grading"]):
         if old["weight"]["value"] != new["weight"]["value"]:
             new["weight"].update(status="user_supplied", evidence="使用者覆核修改")
@@ -156,7 +150,7 @@ def save_course(course: dict, analysis: dict) -> Path:
         if any(old[k] != new[k] for k in ("topics", "chapters", "date_range")):
             new["status"] = "user_supplied"
     course["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    path = course_path(user_id, analysis)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(course, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return path
+    exists = any(item["course_key"] == course["course_key"] for item in state["user_courses"])
+    learning = None if exists else build_course_state(user_id, course["course_key"], preferences)
+    put_course_bundle(course, learning)
+    return course

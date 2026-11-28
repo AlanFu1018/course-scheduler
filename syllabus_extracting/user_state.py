@@ -1,32 +1,29 @@
 """Local user state for onboarding and per-course study preferences."""
 from __future__ import annotations
 
-import json
 import re
 from datetime import datetime, timezone
-from pathlib import Path
+from storage import get_user_state, put_user_state
 
-STATE_DIR = Path(__file__).resolve().parent / "user_states"
 DEFAULTS = {"daily_max_minutes": 180, "session_minutes": 50,
             "break_minutes": 10, "exam_buffer_days": 3}
 COURSE_DEFAULTS = {"familiarity": 2, "difficulty": 4, "target_grade": 85}
 
 
-def state_path(user_id: str) -> Path:
+def validate_user_id(user_id: str) -> None:
     if not isinstance(user_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", user_id):
         raise ValueError("使用者 ID 只能使用英文字母、數字、底線與連字號")
-    return STATE_DIR / f"{user_id}.json"
 
 
 def read_state(user_id: str) -> dict | None:
-    path = state_path(user_id)
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+    validate_user_id(user_id)
+    return get_user_state(user_id)
 
 
 def new_state(user_id: str) -> dict:
-    state_path(user_id)
+    validate_user_id(user_id)
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    return {"user": {"schema_version": "1.5", "user_id": user_id,
+    return {"user": {"schema_version": "2.0", "user_id": user_id,
                      "timezone": "Asia/Taipei", "availability": [{
                          "valid_from": None, "valid_to": None, "weekly_slots": [], **DEFAULTS}],
                      "calendar_sources": [], "date_overrides": [],
@@ -43,7 +40,7 @@ def validate_state(data: dict, user_id: str, previous: dict | None = None) -> No
     if not isinstance(data, dict) or set(data) != {"user", "user_courses"}:
         raise ValueError("user state 格式錯誤")
     user = data["user"]
-    if user.get("user_id") != user_id or user.get("schema_version") != "1.5" or user.get("timezone") != "Asia/Taipei":
+    if user.get("user_id") != user_id or user.get("schema_version") != "2.0" or user.get("timezone") != "Asia/Taipei":
         raise ValueError("使用者狀態識別不符")
     if not isinstance(user.get("availability"), list) or len(user["availability"]) != 1:
         raise ValueError("目前只支援一條持續有效的每週時段規則")
@@ -94,14 +91,12 @@ def validate_state(data: dict, user_id: str, previous: dict | None = None) -> No
         raise ValueError("新使用者不能自行建立課程狀態")
 
 
-def save_state(user_id: str, data: dict) -> Path:
+def save_state(user_id: str, data: dict) -> dict:
     previous = read_state(user_id)
     validate_state(data, user_id, previous)
     data["user"]["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    path = state_path(user_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return path
+    put_user_state(data)
+    return data
 
 
 def validate_course_preferences(preferences: dict | None) -> dict:
@@ -116,18 +111,10 @@ def validate_course_preferences(preferences: dict | None) -> dict:
     return preferences
 
 
-def ensure_course_state(user_id: str, course_key: str, preferences: dict | None = None) -> None:
+def build_course_state(user_id: str, course_key: str, preferences: dict | None = None) -> dict:
     preferences = validate_course_preferences(preferences)
-    state = read_state(user_id)
-    if state is None:
-        raise ValueError("請先完成使用者狀態設定")
-    if any(item["course_key"] == course_key for item in state["user_courses"]):
-        return
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    state["user_courses"].append({"schema_version": "1.5", "user_id": user_id,
+    return {"schema_version": "2.0", "user_id": user_id,
         "course_key": course_key, "active": True, **preferences,
         "speed": {"default": {"factor": 1.0, "samples": 0}, "by_task_type": {}},
-        "chapter_mastery": {}, "created_at": now, "updated_at": now})
-    state["user"]["updated_at"] = now
-    path = state_path(user_id)
-    path.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        "chapter_mastery": {}, "created_at": now, "updated_at": now}
