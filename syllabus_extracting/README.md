@@ -6,7 +6,7 @@
 
 ## 使用
 
-個人課程覆核網頁：設定 `GROQ_API_KEY` 後執行 `python web.py`，開啟 `http://127.0.0.1:8765`。預設測試帳號為 `demo_user`，可輸入其他測試使用者 ID 並切換；選定課程後沿用既有分析，或擷取新分析。覆核結果存於 `user_courses/{user_id}/{編碼後的 course_key}.json`，檔名與共用分析一致。這是本機原型，沒有正式登入。網頁只透過 `/api/v1/courses/search`、`/api/v1/analyses`、`/api/v1/user-courses` 與服務溝通，方便未來接入別人的 UI。
+個人課程覆核網頁：設定 `GROQ_API_KEY` 後執行 `python web.py`，開啟 `http://127.0.0.1:8765`。先輸入測試使用者 ID；首次登入須在每週行事曆用 30 分鐘格框選讀書時段，儲存後才可查詢課程。登入後可修改時段、讀書參數及各課的熟悉度、難度與目標成績。加課程時填這三項，預設 2、4、85；儲存後在 `user_states/{user_id}.json` 的 `user_courses` 建立該課紀錄。新課速度從 factor 1、samples 0 開始，章節掌握度為空，待後續任務回饋更新。覆核課程另存於 `user_courses/{user_id}/{編碼後的 course_key}.json`。這是本機原型，沒有密碼驗證。網頁只透過 `/api/v1/user-state`、`/api/v1/courses/search`、`/api/v1/analyses`、`/api/v1/user-courses` 與服務溝通，方便未來接入別人的 UI。
 
 先執行 `python -m pip install groq`。再於本目錄執行 `python gui.py` 開啟簡易介面，填入學期（如 `1151`）、序號（如 `52016`）與 Groq API key。API key 只留在程式記憶體，不寫入輸出檔案。也可設定 `GROQ_API_KEY` 環境變數後使用：
 

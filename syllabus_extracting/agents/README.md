@@ -8,7 +8,7 @@
 
 ## 程式與資料契約
 
-個人課程原型已新增 `../web.py`、`../review.html` 與 `../personal_course.py`：預設測試帳號 `demo_user`，可輸入其他測試 ID 切換；搜尋結果由使用者選擇序號，沿用或建立分析後覆核，儲存為 `../user_courses/{user_id}/{編碼後的 course_key}.json`，與分析檔同名。介面只透過 API 操作資料；目前無正式登入或遠端 UI 整合。個人課程 2.0 範例見 `../../doc_template/2_course.jsonc`。
+個人課程原型有 `../web.py`、`../review.html`、`../personal_course.py` 與 `../user_state.py`：先輸入測試 ID；首次登入需在 30 分鐘格的每週行事曆選讀書時段，儲存 `../user_states/{user_id}.json` 才能查詢課程。時段持續有效（起訖日期為 null），讀書參數預設 180／50／10 分鐘與考前緩衝 3 天。日後可修改時段、參數與各課熟悉度／難度／目標成績。加課程時先填這三項（預設 2／4／85）；覆核個人課程存於 `../user_courses/{user_id}/{編碼後的 course_key}.json`，並在 user state 的 `user_courses` 新增紀錄。新課速度為 factor 1、samples 0、空 by_task_type；章節掌握度為空，等待回饋資料更新，不複製範本的歷史樣本。已有的課程狀態不重設。介面只透過 API 操作資料；目前無密碼驗證或遠端 UI 整合。
 
 - `../extract.py` 是 CLI 與核心流程；`../gui.py` 是 Tkinter 介面，兩者共用 `extract()`。輸出固定為 `../syllabus_analyses/{編碼後的 course_key}.json`，同一課程再次成功擷取會更新同名檔案。輸出路徑不由使用者設定。
 - 目前輸出 `schema_version: "2.0"`。相較舊 1.5 範例，`source` 改為 `sources` 清單；課綱與課程查詢結果各有 URL、擷取時間與各自的 raw text hash。hash 由程式計算，不交給模型生成。其他 `doc_template` 範例仍是 1.5，不可假設相容。

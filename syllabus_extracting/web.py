@@ -6,6 +6,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from personal_course import USER_ID, analysis_for, draft_course, read_course, save_course, search_courses
+from user_state import ensure_course_state, new_state, read_state, save_state, validate_course_preferences
 
 HTML = Path(__file__).with_name("review.html")
 
@@ -31,13 +32,19 @@ class Handler(BaseHTTPRequestHandler):
             return
         args = {k: v[0] for k, v in parse_qs(url.query).items()}
         try:
-            if url.path == "/api/v1/courses/search":
+            if url.path == "/api/v1/user-state":
+                user_id = args["user_id"]
+                self.respond(200, {"exists": read_state(user_id) is not None,
+                                   "state": read_state(user_id) or new_state(user_id)})
+            elif url.path == "/api/v1/courses/search":
                 self.respond(200, search_courses(args["semester"], args["keyword"]))
             elif url.path == "/api/v1/analyses":
                 self.respond(200, analysis_for(args["semester"], args["serial_no"], os.getenv("GROQ_API_KEY", "")))
             elif url.path == "/api/v1/user-courses":
-                analysis = analysis_for(args["semester"], args["serial_no"], os.getenv("GROQ_API_KEY", ""))
                 user_id = args["user_id"]
+                if read_state(user_id) is None:
+                    raise ValueError("請先完成使用者狀態設定")
+                analysis = analysis_for(args["semester"], args["serial_no"], os.getenv("GROQ_API_KEY", ""))
                 self.respond(200, read_course(user_id, analysis) or draft_course(analysis, user_id))
             else:
                 self.respond(404, {"error": "找不到 API"})
@@ -47,7 +54,8 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(502, {"error": str(exc)})
 
     def do_PUT(self):
-        if urlparse(self.path).path != "/api/v1/user-courses":
+        route = urlparse(self.path).path
+        if route not in {"/api/v1/user-courses", "/api/v1/user-state"}:
             return self.respond(404, {"error": "找不到 API"})
         try:
             size = int(self.headers.get("Content-Length", "0"))
@@ -55,10 +63,18 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("資料大小不合法")
             payload = json.loads(self.rfile.read(size))
             user_id = payload["user_id"]
+            if route == "/api/v1/user-state":
+                path = save_state(user_id, payload["state"])
+                self.respond(200, {"path": str(path), "state": read_state(user_id)})
+                return
+            if read_state(user_id) is None:
+                raise ValueError("請先完成使用者狀態設定")
             if payload["course"]["user_id"] != user_id:
                 raise ValueError("使用者 ID 不一致")
+            preferences = validate_course_preferences(payload.get("study_preferences"))
             analysis = analysis_for(payload["semester"], payload["serial_no"])
             path = save_course(payload["course"], analysis)
+            ensure_course_state(user_id, analysis["course_key"], preferences)
             self.respond(200, {"path": str(path), "course": read_course(user_id, analysis)})
         except (ValueError, KeyError, TypeError) as exc:
             self.respond(400, {"error": str(exc)})
