@@ -27,7 +27,8 @@ const formatSpeed = speed => speed ? `${speed.factor} 倍（${speed.samples} 筆
 export function showDataWarnings(warnings) {
   const section = document.querySelector('#data-warnings');
   const messages = [...(warnings?.skipped_courses ?? []).flatMap(course => course.reasons),
-    ...(warnings?.excluded_assessments ?? []).map(assessment => assessment.reason)];
+    ...(warnings?.excluded_assessments ?? []).map(assessment => assessment.reason),
+    ...(warnings?.adjusted_fields ?? []).map(field => field.reason)];
   section.querySelector('ul').replaceChildren(...messages.map(message => element('li', message)));
   section.hidden = !messages.length;
 }

@@ -23,10 +23,13 @@ export function generateAdjustedPlan(input: PlanningInput, previous: FinalPlan, 
   const plan_id = options.plan_id ?? `p_${randomUUID()}`;
   const created_at = options.created_at ?? now.toISOString();
   const marked = markMissed(previous.tasks, previous.schedule_blocks, now, input.user.timezone);
-  const unavailable = new Set(marked.tasks.filter(t => unavailableTask(input.data_warnings, t)).map(t => t.task_id));
+  const courses = new Map(input.courses.map(course => [course.course_key, course]));
+  const states = new Map(input.user_courses.map(state => [state.course_key, state]));
+  const unavailable = new Set(marked.tasks.filter(t => !states.get(t.course_key)?.active || !courses.has(t.course_key)
+    || unavailableTask(input.data_warnings, t)).map(t => t.task_id));
   const fixed = marked.blocks.filter(b => b.status === 'done'
     || (b.locked && (b.status ?? 'planned') === 'planned' && b.date >= today && !unavailable.has(b.task_id)));
-  const states = new Map(input.user_courses.map(state => [state.course_key, state]));
+  const retired = new Map<string, number>();
   const demand: Task[] = [];
   const focuses: PlanDraft['focuses'] = {};
   const targetGrades: Record<string, number> = {};
@@ -38,6 +41,10 @@ export function generateAdjustedPlan(input: PlanningInput, previous: FinalPlan, 
     if (unavailable.has(task.task_id)) {
       task.status = 'superseded';
       task.updated_at = created_at;
+      delete task.pending_reason;
+      delete task.unplaced_minutes;
+      delete task.remaining_minutes;
+      retired.set(task.course_key, (retired.get(task.course_key) ?? 0) + 1);
       return task;
     }
     const state = states.get(task.course_key);
@@ -102,8 +109,18 @@ export function generateAdjustedPlan(input: PlanningInput, previous: FinalPlan, 
     },
     changes(tasks) {
       const scheduled = tasks.filter(t => t.status === 'scheduled');
-      return `依目前狀況重排：${longer} 項任務延長、${scheduled.filter(t => reviews.has(t.task_id)).length} 項複習加入、` +
-        `${scheduled.filter(t => missed.has(t.task_id)).length} 項錯過的任務重新安排。`;
+      const lines = [`依目前狀況重排：${longer} 項任務延長、${scheduled.filter(t => reviews.has(t.task_id)).length} 項複習加入、` +
+        `${scheduled.filter(t => missed.has(t.task_id)).length} 項錯過的任務重新安排。`];
+      for (const [key, count] of retired) {
+        const skipped = input.data_warnings?.skipped_courses.find(c => c.course_key === key);
+        const name = courses.get(key)?.course.name || skipped?.name || key;
+        const state = states.get(key);
+        let reason = '有評量已排除';
+        if (state?.active === false) reason = '已停修';
+        else if (skipped || !courses.has(key) || !state) reason = '的課程資料或學習設定無法使用';
+        lines.push(`${name}${reason}，未完成的 ${count} 項任務不再安排。`);
+      }
+      return lines.join('\n');
     },
   });
 }

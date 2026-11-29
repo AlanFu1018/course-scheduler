@@ -323,10 +323,12 @@ export function unavailableTask(warnings: DataWarnings | undefined, task: Pick<T
 export function planFromDraft(input: PlanningInput, draft: PlanDraft, action: DraftAction, progress?: PlanningRun['progress'],
   adjustment?: Adjustment) {
   const selected = ({ course_key }: { course_key: string }) => !draft.scope.course_keys.length || draft.scope.course_keys.includes(course_key);
-  const data_warnings = {
+  const data_warnings: DataWarnings = {
     skipped_courses: input.data_warnings?.skipped_courses.filter(selected) ?? [],
     excluded_assessments: input.data_warnings?.excluded_assessments.filter(selected) ?? [],
   };
+  const adjusted = input.data_warnings?.adjusted_fields?.filter(selected);
+  if (adjusted?.length) data_warnings.adjusted_fields = adjusted;
   // The user may have edited a course while a shortfall decision was pending.
   if (!adjustment && (data_warnings.skipped_courses.length || data_warnings.excluded_assessments.length)) {
     const targetGrades = { ...draft.targetGrades };

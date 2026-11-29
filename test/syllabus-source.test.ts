@@ -121,6 +121,8 @@ test('2.0 readiness uses stored keys, open bounds and only the available syllabu
 test('initial, decision and adjusted plans report incomplete data even when a saved task becomes unusable', async t => {
   const { source, db } = await database(t);
   try {
+    db.prepare("UPDATE courses SET data_json=json_set(data_json,'$.assessments[0].date.week',1) WHERE user_id=? AND course_key=?")
+      .run(userId, courseKey);
     const input = await source.load(userId);
     const selected = { ...scope, course_keys: [courseKey, 'incomplete'] };
     const plan = await generateInitialPlan(input, selected, mockLlm(), now);
@@ -218,5 +220,45 @@ personal_course.save_course(draft, analysis)
     assert.equal(input.user_courses[0].speed.default.factor, 1);
     assert.deepEqual(input.data_warnings, { skipped_courses: [], excluded_assessments: [] });
     assert.equal(availableDays(input, scope)[0].slots[0].end_time, '24:00');
+  } finally { db.close(); }
+});
+
+test('reviewed dates are reconciled per assessment and a bad chapter only skips its own course', async t => {
+  const { source, db, insert } = await database(t);
+  try {
+    const stale = structuredClone(template);
+    stale.course_key = 'stale';
+    stale.start_date = '2026-09-09'; // Week 1 begins on Monday Sep 7.
+    stale.assessments[0].date = { value: '2026-09-14', week: 1 };
+    insert(stale);
+    const outside = structuredClone(template);
+    outside.course_key = 'outside';
+    outside.assessments[0].date.value = '2026-09-06';
+    outside.assessments[1].date.value = '2026-12-26';
+    insert(outside);
+    const broken = structuredClone(template);
+    broken.course_key = 'broken';
+    broken.assessments[0].scope.value = ['unknown'];
+    insert(broken);
+
+    const input = await source.load(userId);
+    assert.deepEqual(input.courses.map(c => c.course_key), ['outside', 'stale', courseKey]);
+    assert.deepEqual(input.user_courses.map(s => s.course_key), input.courses.map(c => c.course_key));
+    assert.deepEqual(input.courses[0].assessments.map(a => a.id), ['hw-1']);
+    assert.deepEqual(input.courses[1].assessments[0].date, { value: '2026-09-14', week: 2 });
+    const warnings = input.data_warnings!;
+    assert.deepEqual(warnings.adjusted_fields, [{ course_key: 'stale', assessment_id: 'midterm', field: 'date.week',
+      reason: '計算機網路：期中考依日期 2026-09-14，由第 1 週更正為第 2 週' }]);
+    const excluded = warnings.excluded_assessments.filter(a => a.course_key === 'outside');
+    assert.deepEqual(excluded.map(a => a.assessment_id), ['midterm', 'final']);
+    assert.ok(excluded.every(a => a.reason.includes('超出課程期間')));
+    assert.match(warnings.skipped_courses.find(c => c.course_key === 'broken')!.reasons.join(), /章節無效/);
+    const stored = db.prepare("SELECT json_extract(data_json,'$.assessments[0].date.week') AS week FROM courses WHERE user_id=? AND course_key='stale'").get(userId)!;
+    assert.equal(stored.week, 1);
+    const plan = await generateInitialPlan(input, { ...scope, course_keys: [courseKey, 'broken'] }, mockLlm(), now);
+    assert.ok('schedule' in plan);
+    assert.equal(plan.tasks[0].course_key, courseKey);
+    assert.equal(plan.tasks[0].status, 'scheduled');
+    assert.equal(plan.data_warnings.adjusted_fields, undefined);
   } finally { db.close(); }
 });

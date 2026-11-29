@@ -86,7 +86,7 @@ async function api(t: TestContext, data: PlanningInput, previous: FinalPlan, wri
     assert.equal(response.status, expected, JSON.stringify(value));
     return value;
   };
-  return { post, history, db };
+  return { url, post, history, db };
 }
 
 test('block feedback snapshots duration and speed, and blends the same observation into both averages', () => {
@@ -324,4 +324,49 @@ for (const action of ['reschedule', 'accept_pending']) test(`adjustment shortfal
   assert.deepEqual(final.schedule_blocks.find(b => b.block_id === locked.block_id), locked);
   assert.equal(history.read(user_id, plan_id)!.schedule.status, 'superseded');
   await post(path, { action }, 404);
+});
+
+test('withdrawing and reactivating a course keeps its completion history and releases future blocks', async t => {
+  const partial = block('partial', yesterday, '10:00', '10:30');
+  const other = task('other', { course_key: 'english' });
+  const previous = plan([task('finished'), task('partial'), task('upcoming'), other], [
+    block('finished', yesterday, '08:00', '09:00'), partial,
+    block('partial', today, '02:00', '02:30', 'planned', true),
+    block('upcoming', tomorrow, '02:00', '03:00'),
+  ]);
+  const { url, post, history } = await api(t, input(), previous, true);
+  const report = { actual_minutes: 60, difficulty: 3, understanding: 4 };
+  await post('/api/tasks/finished/completions', report);
+  await post('/api/tasks/partial/completions', { ...report, actual_minutes: 30, block_id: partial.block_id });
+  const before = history.read(user_id)!;
+  async function setActive(active: boolean) {
+    const response = await fetch(url + '/api/users/student/courses/math', { method: 'PUT',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active }) });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).user_course.active, active);
+  }
+  await setActive(false);
+  const adjusted: FinalPlan = await post('/api/plans/latest/adjust');
+  assert.deepEqual(adjusted.tasks.map(t => t.status), ['done', 'superseded', 'superseded', 'scheduled']);
+  assert.deepEqual(adjusted.tasks[0], { ...before.tasks[0], plan_id: adjusted.schedule.plan_id });
+  assert.deepEqual(adjusted.tasks[1].completions, before.tasks[1].completions);
+  assert.deepEqual(adjusted.schedule_blocks.filter(b => b.task_id !== 'other'), before.schedule_blocks.filter(b => b.status === 'done'));
+  assert.equal(adjusted.schedule_blocks.filter(b => b.task_id === 'other').reduce((n, b) => n + blockMinutes(b), 0), other.estimate.minutes);
+  assert.match(adjusted.schedule.summary, /math已停修，未完成的 2 項任務不再安排/);
+  await setActive(true);
+  const resumed: FinalPlan = await post('/api/plans/latest/adjust');
+  assert.deepEqual(resumed.tasks.map(t => t.status), adjusted.tasks.map(t => t.status));
+  assert.ok(resumed.schedule_blocks.every(b => b.status === 'done' || b.task_id === 'other'));
+});
+
+test('an adjustment retires tasks when either the course or its personal settings are missing', () => {
+  const data = input();
+  data.courses = data.courses.filter(c => c.course_key !== 'math');
+  data.user_courses = data.user_courses.filter(s => s.course_key !== 'english');
+  const previous = plan([task('no course'), task('no state', { course_key: 'english' })],
+    [block('no state', tomorrow, '01:00', '02:00', 'planned', true)]);
+  const adjusted = generateAdjustedPlan(data, previous, options);
+  assert.ok('schedule' in adjusted);
+  assert.deepEqual(adjusted.tasks.map(t => t.status), ['superseded', 'superseded']);
+  assert.deepEqual(adjusted.schedule_blocks, []);
 });

@@ -52,9 +52,9 @@
 
 ### 缺資料時哪些內容仍能排
 
-1. 先檢查各評分類別及評量的權重。類別應齊全且總和為 100%。若某些個別評量權重為 `null`，且有唯一相符類別、已知占比未超額，將「類別總比重減去已知占比」均分給該類所有未填項，包含沒有日期的項目；避免把它的比重轉給其他考試。若有日期的項目仍無法分配，整門列入 `skipped_courses`。（`src/syllabus-source.ts` 的 `inferWeights`）
-2. 缺開課／結束日、缺學習狀態、類別權重不可用，或沒有教材章節、可用週主題及有日期的評量可據以規劃時，略過該課並列出原因。**個別評量沒有日期，只排除該項**，列入 `excluded_assessments`；其餘可用內容繼續排。這是負責人採用的解讀（決策歸屬依本次需求），行為可由 `src/syllabus-source.ts` 的 `readyCourse` 與 `test/syllabus-source.test.ts:84–148` 核對。日期格式錯誤、章節引用不合法等仍可能使整次載入失敗，不能把所有錯誤都視為警告。見 `src/data.ts` 的 `validate`。
-3. 缺週日期範圍時，從開課當週週一算第 1 週，按週次補週一至週日；已有評量日期而無週次時依相同基準反算。沒有具體日期的評量不以週次猜日期。補值只改記憶體副本。`data_warnings` 隨輸入、草稿與最終計畫提供；後兩者依選課範圍過濾。等待草稿決定時若資料改變，初排會移除已無法規劃的任務，調整版則可將未完成的受影響任務標 `superseded`。（`src/syllabus-source.ts`、`src/planner.ts` 的 `unavailableTask/planFromDraft`、`src/adjust.ts`）
+1. 先檢查各評分類別及評量的權重。類別應齊全且總和為 100%。若某些個別評量權重為 `null`，且有唯一相符類別、已知占比未超額，將「類別總比重減去已知占比」均分給該類所有未填項，包含沒有日期或日期在課程期間外的項目；避免把它的比重轉給其他考試。若有可安排的評量仍無法分配，整門列入 `skipped_courses`。（`src/syllabus-source.ts` 的 `inferWeights`）
+2. 2.0 資料庫逐科檢查課程及其學習設定。缺起訖日、學習設定、可用配分或可規劃內容時，將原因列入 `skipped_courses`。評量缺日期或早於開課日、晚於結束日時，將該項列入 `excluded_assessments`，其餘教材、週進度與有效評量仍可規劃。若課程驗證仍失敗（例如引用未知章節、週日期區間錯誤），只略過該科並附上驗證訊息。帳號與可用時間驗證失敗仍會中止載入。1.5 測試檔沿用嚴格驗證。（`src/syllabus-source.ts`、`src/data.ts`）
+3. 缺週日期範圍時，從開課當週週一算第 1 週，按週次補週一至週日；期間內的有效評量日期也依此基準推算週次。缺週次就補上，原有週次不符時更正並記入 `adjusted_fields`。沒有具體日期的評量不以週次猜日期。補值只改記憶體副本。`data_warnings` 隨輸入、草稿與最終計畫提供；後兩者依選課範圍過濾。等待草稿決定時若資料改變，初排會移除已無法規劃的任務，調整版則可將未完成的受影響任務標 `superseded`。（`src/syllabus-source.ts`、`src/planner.ts` 的 `unavailableTask/planFromDraft`、`src/adjust.ts`）
 
 ## 初次規劃與設計取捨
 
@@ -92,7 +92,7 @@
 
 **漏做。** 檢查時，已到結束分鐘且仍 `planned` 的時段標 `missed`；一項 `scheduled` 任務若有漏段且已無 `planned` 段，也標 `missed`。手動漏做端點採台北時間，重排時依使用者時區再次檢查。漏做且過期限者保留原因，讓本人跳過或延後至今天與課程結束日之間，再重排。（`src/feedback.ts` 的 `markMissed`、`src/server.ts` 的 `editTask`、`src/adjust.ts`）
 
-**重排沿用任務。** `generateAdjustedPlan` 從使用者當地今天起至原計畫結束日，今天的新段從目前分鐘開始，有零頭秒則進到下一分鐘。保留 `task_id` 與完成紀錄，沿用已完成、跳過及被取代的任務；已完成段與仍適用的當日以後鎖定段固定，先扣除其占用和休息。待排、未完成及可補做的錯過任務依原期限重排；新複習也參與。這條路徑不重新呼叫 Gemini，以保留已發生的學習紀錄；初次產生路徑會建立新的一組任務。（`src/adjust.ts`、`src/scheduler.ts` 的 `reserveStudyTime`、`test/adjust.test.ts`、`HANDOVER.md` §5.4）
+**重排沿用任務。** `generateAdjustedPlan` 從使用者當地今天起至原計畫結束日，今天的新段從目前分鐘開始，有零頭秒則進到下一分鐘。保留 `task_id` 與完成紀錄，沿用已完成、跳過及被取代的任務；已完成段與仍適用的當日以後鎖定段固定，先扣除其占用和休息。課程停修、移除、缺學習設定或未通過資料檢查時，未完成任務標為 `superseded`，釋出其未來鎖定段與一般時段。摘要依課列出原因和項數。可用課程的待排、未完成及可補做的錯過任務依原期限重排；新複習也參與。這條路徑不重新呼叫 Gemini，以保留已發生的學習紀錄；初次產生路徑會建立新的一組任務。（`src/adjust.ts`、`src/scheduler.ts` 的 `reserveStudyTime`、`test/adjust.test.ts`、`HANDOVER.md` §5.4）
 
 - `basis` 記錄科目難度與任務章節中最低掌握等級（章節無紀錄用整科熟悉度）。難度 1–5 的倍率表為 0.8、0.9、1、1.1、1.2；掌握度表為 1.3、1.2、1、0.9、0.8。以「原倍率 × 新等級表值／舊等級表值」保留模型原估的相對差異，再套目前速度。舊任務少 `basis` 時，`inferBasis` 分別從表反推；辨識不到的那一項保留原倍率。（`src/estimate.ts`、`src/adjust.ts`、`test/adjust.test.ts:180–212`）
 - 部分完成時以原時段未完成分鐘占總分鐘的比率換算剩餘估時，再扣鎖定段。已有 `unplaced_minutes` 時，把未排工作也納入比率，避免多次重排把它消掉。重新跑缺口檢查；成功後新計畫的 `supersedes` 指向舊計畫，舊版標 `superseded`。獨立的初次產生另起版本鏈。`latest` 依同帳號最後插入的計畫取值。（`src/adjust.ts`、`src/plan-history.ts`、`test/adjust.test.ts:158–179,213–229`）

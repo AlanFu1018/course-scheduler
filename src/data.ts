@@ -61,6 +61,7 @@ export type CalendarEvent = {
 export type DataWarnings = {
   skipped_courses: { course_key: string; name: string; reasons: string[] }[];
   excluded_assessments: { course_key: string; assessment_id: string; reason: string }[];
+  adjusted_fields?: { course_key: string; assessment_id: string; field: 'date.week'; reason: string }[];
 };
 export type PlanningInput = {
   user: User; courses: Course[]; user_courses: UserCourse[]; calendar_events: CalendarEvent[];
@@ -99,8 +100,14 @@ function validateSlots(slots: Slot[], weekly = false) {
 
 export const supportedVersion = (version: string) => version === '1.5' || version === '2.0';
 
-export function validate(input: PlanningInput, userId: string): PlanningInput {
-  const { user, courses, user_courses, calendar_events } = input;
+export function courseWeek(startDate: string, date: string) {
+  const start = new Date(startDate + 'T00:00:00Z');
+  const offset = (start.getUTCDay() + 6) % 7;
+  const elapsedDays = (Date.parse(date) - start.getTime()) / 86400000;
+  return Math.floor((elapsedDays + offset) / 7) + 1;
+}
+
+export function validateUser(user: User, userId: string) {
   check(user?.user_id === userId && supportedVersion(user.schema_version), `找不到使用者或格式不符：${userId}`);
   check(typeof user.timezone === 'string' && user.timezone.length > 0, '缺少使用者時區');
   new Intl.DateTimeFormat('en', { timeZone: user.timezone });
@@ -117,7 +124,10 @@ export function validate(input: PlanningInput, userId: string): PlanningInput {
     check(isDate(override.date), '單日覆寫日期錯誤');
     validateSlots(override.slots);
   }
-  check(Array.isArray(courses) && Array.isArray(user_courses) && Array.isArray(calendar_events), '規劃輸入清單格式不符');
+}
+
+export function validateCourses(courses: Course[], user_courses: UserCourse[], userId: string) {
+  check(Array.isArray(courses) && Array.isArray(user_courses), '規劃輸入清單格式不符');
   const courseKeys = new Set(courses.map(course => course.course_key));
   check(courseKeys.size === courses.length, '課程識別碼重複');
   for (const course of courses) {
@@ -135,10 +145,7 @@ export function validate(input: PlanningInput, userId: string): PlanningInput {
       check(isDate(assessment.date.value) && assessment.date.value >= course.start_date
         && assessment.date.value <= course.end_date && assessment.scope.value.every(chapter => chapters.has(chapter)),
       '評量日期或章節無效');
-      const start = new Date(course.start_date + 'T00:00:00Z');
-      const offset = (start.getUTCDay() + 6) % 7;
-      const elapsedDays = (Date.parse(assessment.date.value) - start.getTime()) / 86400000;
-      check(assessment.date.week === Math.floor((elapsedDays + offset) / 7) + 1, '評量週次與日期不一致');
+      check(assessment.date.week === courseWeek(course.start_date, assessment.date.value), '評量週次與日期不一致');
     }
     for (const week of course.weekly_schedule) {
       check(week.date_range.length === 2 && week.date_range.every(isDate) && week.date_range[0] <= week.date_range[1]
@@ -153,6 +160,13 @@ export function validate(input: PlanningInput, userId: string): PlanningInput {
     const chapters = courses.find(course => course.course_key === state.course_key)!.course.textbook.chapters;
     check(Object.keys(state.chapter_mastery).every(id => chapters.some(chapter => chapter.id === id)), '掌握度引用了未知章節');
   }
+}
+
+export function validate(input: PlanningInput, userId: string): PlanningInput {
+  const { user, courses, user_courses, calendar_events } = input;
+  validateUser(user, userId);
+  validateCourses(courses, user_courses, userId);
+  check(Array.isArray(calendar_events), '規劃輸入清單格式不符');
   for (const event of calendar_events) {
     check(event.user_id === userId && Date.parse(event.start_at) < Date.parse(event.end_at), '行事曆事件的使用者或時間不符');
   }

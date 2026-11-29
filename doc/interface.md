@@ -81,7 +81,7 @@ GET 的參數放 query；POST／PUT 送 `Content-Type: application/json`（可�
 
 ### 完整計畫
 
-下例依 `test/adjust.test.ts:25–56,113–126` 的單一任務及兩段時段節錄。舊快照可缺 `data_warnings`；目前產生的計畫會帶兩個警告陣列。（`src/planner.ts` 的 `Task/planFromDraft/finalizePlan`）
+下例依 `test/adjust.test.ts:25–56,113–126` 的單一任務及兩段時段節錄。舊快照可缺 `data_warnings`；目前產生的計畫會帶 `skipped_courses`、`excluded_assessments`，更正既有週次時另帶 `adjusted_fields`。（`src/planner.ts` 的 `Task/planFromDraft/finalizePlan`）
 
 ```json
 {
@@ -104,7 +104,7 @@ GET 的參數放 query；POST／PUT 送 `Content-Type: application/json`（可�
 | `schedule_blocks[]` | `block_id/task_id/user_id/date/start_time/end_time/locked/status`。時間為當地 `HH:MM`，結束可為 `24:00`。同任務零段、一段或多段；鎖定的有效 planned 段重排時保留。沒有公開的拖曳鎖定端點。 |
 | `notes[]` | `from/to/summary/issues[]`，調整版另有 `issue_task_ids[]` 對應問題。依實際排程顯示批次說明。 |
 
-**狀態的讀法。** 任務剛產生為 `pending`，完整排入為 `scheduled`，時間不足仍可保留為 `pending`；整項完成或所有段完成且無未排分鐘才轉 `done`。漏做偵測可讓 `scheduled` 轉 `missed`，到期後可 `skipped` 或延期回 `pending`，尚未過期可重排。課程或評量因資料缺漏被排除，調整時可將原未完成任務標為 `superseded`。時段的 `planned/done/missed/cancelled` 獨立於任務狀態；舊資料缺時段狀態時以 planned 解讀。部分完成、部分漏做均不等於整項完成。（`src/planner.ts`、`src/feedback.ts` 的 `applyCompletion/markMissed`、`src/adjust.ts`、`src/server.ts:193–237`）
+**狀態的讀法。** 任務剛產生為 `pending`，完整排入為 `scheduled`，時間不足仍可保留為 `pending`；整項完成或所有段完成且無未排分鐘才轉 `done`。漏做偵測可讓 `scheduled` 轉 `missed`，到期後可 `skipped` 或延期回 `pending`，尚未過期可重排。停修、課程或學習設定缺失、整科略過或評量被排除時，重排將相關未完成任務標為 `superseded`，釋出未來時段（含鎖定段），保留完成紀錄及 `done` 段。摘要會列出課名、原因及項數。時段的 `planned/done/missed/cancelled` 獨立於任務狀態；舊資料缺時段狀態時以 planned 解讀。部分完成、部分漏做均不等於整項完成。（`src/planner.ts`、`src/feedback.ts` 的 `applyCompletion/markMissed`、`src/adjust.ts`、`src/server.ts:193–237`）
 
 **版本。** 目前可操作的計畫以同帳號的 `latest` 為準，回饋、跳過與延期都改這一版。調整成案會寫新 `plan_id`、保留任務 ID，新版以 `supersedes` 指回舊版，舊版 `schedule.status` 改為 `superseded`。再次初排會另建 `supersedes:null` 的計畫；儲存層只標記明確被取代的版本，不能靠掃描所有 `status:"active"` 判斷目前版本。回報新增複習時應從 `tasks` 讀取；該路由不會同步重建 `schedule.task_ids/notes/allocation`。（`src/plan-history.ts`、`src/feedback-routes.ts:121–145`、`src/planner.ts` 的 `finalizePlan`）
 
@@ -145,10 +145,10 @@ GET 的參數放 query；POST／PUT 送 `Content-Type: application/json`（可�
 {"required_minutes":90,"available_minutes":40,"missing_minutes":50,"intervals":[],"suggestions":{"adjust_regular_time":{"raise_daily_max_to":150,"availability_rule":{"daily_max_minutes":150}},"lower_target":[{"course_key":"math","target_grade":80,"minutes":90}]}}
 ```
 
-**警告要連原因一起顯示。** 來源資料缺漏與時間不足是兩件事。`data_warnings` 可同時出現在輸入、最終計畫或缺口草稿，舊快照與檔案輸入檢視可能省略。以下取 `test/syllabus-source.test.ts:103–112` 的輸入檢視，節錄一門課及一個評量。`skipped_courses` 表示整科略過，`excluded_assessments` 僅排除該課那一項評量。（`src/syllabus-source.ts`、`src/planner.ts`）
+**資料警告。** 2.0 輸入檢視、缺口草稿與最終計畫均提供 `data_warnings`，草稿與計畫只列選課範圍內的警告。舊快照與檔案輸入檢視可能省略此欄位。`skipped_courses[].reasons` 說明整科略過的原因。`excluded_assessments[].reason` 說明單項評量缺日期或超出課程起訖日。`adjusted_fields` 只在更正既有評量週次時出現，每筆以 `course_key`、`assessment_id` 和 `field` 指出欄位，`reason` 說明原週次與推算結果。更正只套用在規劃輸入副本。（`src/syllabus-source.ts`、`src/planner.ts`）
 
 ```json
-{"skipped_courses":[{"course_key":"incomplete","name":"資料結構","reasons":["資料結構：缺少課程開始與結束日期"]}],"excluded_assessments":[{"course_key":"stored-section-key","assessment_id":"final","reason":"計算機網路：期末考沒有日期，暫不安排這項評量"}]}
+{"skipped_courses":[{"course_key":"incomplete","name":"資料結構","reasons":["資料結構：缺少課程開始與結束日期"]}],"excluded_assessments":[{"course_key":"stored-section-key","assessment_id":"final","reason":"計算機網路：期末考沒有日期，暫不安排這項評量"}],"adjusted_fields":[{"course_key":"stored-section-key","assessment_id":"midterm","field":"date.week","reason":"計算機網路：期中考依日期 2026-11-05，由第 1 週更正為第 9 週"}]}
 ```
 
 ### 完成回報與重排判斷
