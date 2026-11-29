@@ -15,9 +15,11 @@
 //      匯出：schedule_blocks → 產生讀書計畫的 ICS 給使用者訂閱（5_tasks）
 //
 //    分成兩種紀錄：
+//    本範本展示完整資料設計；目前介面僅能編輯一條持續有效的每週時段規則與四項讀書參數。
+//    calendar_sources、date_overrides 與任務回饋尚未提供編輯功能。
 //      (A) users(user_id PK, data JSON)
 //          個人層級：可用時間、外部行事曆來源、單日覆寫
-//      (B) user_courses(user_id, course_key, data JSON, PK(user_id, course_key))
+//      (B) user_course_states(user_id, course_key, data JSON, PK(user_id, course_key))
 //          每人 × 每門課的主觀狀態：熟悉度、難度、目標、速度、章節掌握度
 //          以 (user_id, course_key) 對應 2_course
 // ============================================================================
@@ -26,7 +28,7 @@
   // (A) users
   // --------------------------------------------------------------------------
   "user": {
-    "schema_version": "1.5",
+    "schema_version": "2.0",
     "user_id": "u_0001",
     "timezone": "Asia/Taipei",
 
@@ -34,8 +36,8 @@
     // 同一天只套用一條：取 valid_from ≤ 日期 ≤ valid_to 的那條，重疊時取 valid_from 較晚者
     "availability": [
       {
-        "valid_from": "2026-09-07",
-        "valid_to": "2026-12-25",
+        "valid_from": null,
+        "valid_to": null,
 
         // 每週「願意讀書」的時間段；任務只排進這些時段，不在時段內就不排
         // ICS 只知道「有事」，不知道「想不想讀」（睡覺、吃飯、休息通常不在行事曆上），所以這欄不能省
@@ -88,7 +90,7 @@
   // --------------------------------------------------------------------------
   "user_courses": [
     {
-      "schema_version": "1.5",
+      "schema_version": "2.0",
       "user_id": "u_0001",
       "course_key": "115-1_CE3005",
       "active": true,                    // false = 退選／暫停，排程時略過
@@ -101,23 +103,16 @@
       // 個人速度修正；依 actual_minutes / estimate.minutes 自動更新（例如指數移動平均）
       // default 為整體值；by_task_type 樣本數夠多時（例如 ≥ 3）才覆蓋 default
       "speed": {
-        "default": { "factor": 1.15, "samples": 6 },
-        "by_task_type": {
-          "reading":   { "factor": 1.05, "samples": 3 },
-          "past_exam": { "factor": 1.30, "samples": 2 }
-        }
+        "default": { "factor": 1.0, "samples": 0 },
+        "by_task_type": {}
       },
 
       // 章節掌握度：由 5_tasks 的完成回饋 understanding 自動更新
       // level 1–5；need_review = true 時下次排程加排 auto_review 任務
-      "chapter_mastery": {
-        "Ch1": { "level": 4, "need_review": false, "updated_at": "2026-10-20T21:40:00+08:00" },
-        "Ch2": { "level": 3, "need_review": false, "updated_at": "2026-11-02T20:35:00+08:00" },
-        "Ch3": { "level": 2, "need_review": true,  "updated_at": "2026-11-02T20:35:00+08:00" }
-      },
+      "chapter_mastery": {},
 
-      "created_at": "2026-09-05T20:10:00+08:00",
-      "updated_at": "2026-11-02T20:35:00+08:00"
+      "created_at": "2026-11-29T20:10:00+08:00",
+      "updated_at": "2026-11-29T20:10:00+08:00"
     }
   ]
 }

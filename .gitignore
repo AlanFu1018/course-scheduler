@@ -1,3 +1,5 @@
 .env
 .planning-checkpoints.sqlite*
 node_modules/
+syllabus_extracting/data/
+syllabus_extracting/__pycache__/
