@@ -177,7 +177,7 @@ test('partial work uses the undone fraction and credits locked time while preser
   validatePlacement(result.schedule_blocks, result.tasks, availableDays(data, result.schedule.scope), data.courses);
 });
 
-test('basis scales the original multipliers and legacy estimates acquire a basis without rescaling', () => {
+test('a stored basis scales custom multipliers and a missing basis scales each recognizable multiplier', () => {
   const data = input();
   const state = data.user_courses[0];
   state.difficulty = 5;
@@ -187,10 +187,27 @@ test('basis scales the original multipliers and legacy estimates acquire a basis
   delete legacy.estimate.basis;
   const adjusted = generateAdjustedPlan(data, plan([tracked, legacy]), options);
   assert.ok('schedule' in adjusted);
-  assert.deepEqual(adjusted.tasks.map(t => t.estimate.minutes), [140, 90]);
+  assert.deepEqual(adjusted.tasks.map(t => t.estimate.minutes), [140, 115]);
+  assert.equal(adjusted.tasks[1].estimate.difficulty_mult, 1.5);
+  assert.equal(adjusted.tasks[1].estimate.familiarity_mult, 1.3);
   for (const t of adjusted.tasks) assert.deepEqual(t.estimate.basis, { difficulty: 5, familiarity_level: 1 });
   const repeat = generateAdjustedPlan(data, adjusted, options);
   assert.deepEqual(repeat.tasks.map(t => t.estimate), adjusted.tasks.map(t => t.estimate));
+});
+
+test('first adjustment infers table levels and preserves non-table multipliers', () => {
+  const data = input();
+  data.user_courses[0].familiarity = 2;
+  const legacy = task('legacy', { estimate: { base_minutes: 100, minutes: 110, difficulty_mult: 1.1,
+    familiarity_mult: 1, speed_factor: 1 } });
+  const custom = task('custom', { estimate: { base_minutes: 100, minutes: 110, difficulty_mult: 1.05,
+    familiarity_mult: 1.05, speed_factor: 1 } });
+  const adjusted = generateAdjustedPlan(data, plan([legacy, custom]), options);
+  assert.ok('schedule' in adjusted);
+  const basis = { difficulty: 3, familiarity_level: 2 };
+  assert.deepEqual(adjusted.tasks[0].estimate, { ...legacy.estimate, difficulty_mult: 1, familiarity_mult: 1.2,
+    minutes: 120, basis });
+  assert.deepEqual(adjusted.tasks[1].estimate, { ...custom.estimate, basis });
 });
 
 test('accepted pending minutes survive a second adjustment when only completed blocks were retained', () => {

@@ -11,7 +11,7 @@ import { feedbackRoutes } from '../src/feedback-routes.ts';
 import { planHistory } from '../src/plan-history.ts';
 import { planFromDraft } from '../src/planner.ts';
 import type { PlanDraft } from '../src/planner.ts';
-import { estimatedMinutes, speedFor } from '../src/estimate.ts';
+import { MASTERY_MULT, estimatedMinutes, speedFor } from '../src/estimate.ts';
 import { createPlanningServer } from '../src/server.ts';
 
 const userId = 'u_0001';
@@ -271,6 +271,16 @@ test('HTTP flow: report → update speed and mastery → adjust keeps done work 
     // 5. 使用者調整熟悉度
     const adjust = await call('PUT', `/api/users/${userId}/courses/${ds}`, { familiarity: 2 });
     assert.deepEqual([adjust.status, adjust.data.user_course.familiarity, adjust.data.reschedule.reasons], [200, 2, ['熟悉度改變']]);
+    const carried: FeedbackTask = again.data.tasks.find((t: FeedbackTask) => t.task_id === 't_read');
+    assert.equal(carried.course_key, ds);
+    assert.ok(carried.chapters.every(id => !adjust.data.user_course.chapter_mastery[id]));
+    const old = carried.estimate;
+    const expected = estimatedMinutes({ ...old, familiarity_mult: old.familiarity_mult *
+      (MASTERY_MULT[adjust.data.user_course.familiarity - 1] / MASTERY_MULT[old.basis!.familiarity_level - 1]) });
+    assert.ok(expected > old.minutes);
+    const revised = await call('POST', '/api/plans/latest/adjust', { user_id: userId, ...adjust.data.reschedule });
+    assert.equal(revised.status, 200);
+    assert.equal(revised.data.tasks.find((t: FeedbackTask) => t.task_id === carried.task_id).estimate.minutes, expected);
     assert.equal((await call('PUT', `/api/users/${userId}/courses/${ds}`, { familiarity: 9 })).status, 400);
     assert.equal((await call('POST', '/api/plans/latest/adjust', { user_id: userId, trigger: 'nope' })).status, 400);
     assert.equal((await call('POST', '/api/plans/latest/adjust', { user_id: 'u_none' })).status, 404);

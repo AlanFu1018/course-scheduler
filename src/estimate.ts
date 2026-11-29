@@ -14,6 +14,17 @@ export function estimateBasis(state: UserCourse, chapters: string[]) {
   return { difficulty: state.difficulty, familiarity_level: levels.length ? Math.min(...levels) : state.familiarity };
 }
 
+export function inferBasis(estimate: Estimate) {
+  const level = (table: number[], multiplier: number) => {
+    const index = table.findIndex(value => Math.abs(value - multiplier) <= 1e-9);
+    return index < 0 ? undefined : index + 1;
+  };
+  return {
+    difficulty: level(DIFFICULTY_MULT, estimate.difficulty_mult),
+    familiarity_level: level(MASTERY_MULT, estimate.familiarity_mult),
+  };
+}
+
 export function speedFor(state: UserCourse, type: string) {
   const speed = state.speed.by_task_type[type];
   return speed && speed.samples >= TYPE_SAMPLES ? speed.factor : state.speed.default.factor;

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { availableDays, localParts } from './availability.ts';
 import { check, timeMinutes } from './data.ts';
 import type { PlanningInput } from './data.ts';
-import { DIFFICULTY_MULT, MASTERY_MULT, estimateBasis, estimatedMinutes, roundMinutes, speedFor } from './estimate.ts';
+import { DIFFICULTY_MULT, MASTERY_MULT, estimateBasis, estimatedMinutes, inferBasis, roundMinutes, speedFor } from './estimate.ts';
 import { markMissed, type Trigger } from './feedback.ts';
 import { planFromDraft } from './planner.ts';
 import type { DraftAction, FinalPlan, PlanDraft, Task } from './planner.ts';
@@ -40,9 +40,12 @@ export function generateAdjustedPlan(input: PlanningInput, previous: FinalPlan, 
     const old = task.estimate;
     const basis = estimateBasis(state, task.chapters);
     const estimate = { ...old, basis, speed_factor: speedFor(state, task.type) };
-    if (old.basis) {
-      estimate.difficulty_mult *= DIFFICULTY_MULT[basis.difficulty - 1] / DIFFICULTY_MULT[old.basis.difficulty - 1];
-      estimate.familiarity_mult *= MASTERY_MULT[basis.familiarity_level - 1] / MASTERY_MULT[old.basis.familiarity_level - 1];
+    const previousBasis = old.basis ?? inferBasis(old);
+    if (previousBasis.difficulty !== undefined) {
+      estimate.difficulty_mult *= DIFFICULTY_MULT[basis.difficulty - 1] / DIFFICULTY_MULT[previousBasis.difficulty - 1];
+    }
+    if (previousBasis.familiarity_level !== undefined) {
+      estimate.familiarity_mult *= MASTERY_MULT[basis.familiarity_level - 1] / MASTERY_MULT[previousBasis.familiarity_level - 1];
     }
     estimate.minutes = estimatedMinutes(estimate);
     task.estimate = estimate;
