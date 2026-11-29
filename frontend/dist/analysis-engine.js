@@ -42,14 +42,24 @@
     return difficulty * 3 + familiarity * 2 + target / 20;
   }
 
-  function planningSlots(input) {
+  function planningSlots(input, duration, dailyLimit) {
     const occupied = new Set(Object.keys(input.timetable || {}).filter(cell => input.timetable[cell]));
+    const hoursNeeded = Math.ceil(duration / 60);
     return DAY_KEYS.flatMap(day => {
-      const target = day === "sat" || day === "sun" ? 4 : 3;
-      return STUDY_SLOT_PREFERENCE
-        .filter(period => !occupied.has(`${day}-${period}`))
-        .slice(0, target)
-        .map(period => ({ day, period, time: PERIODS.find(([id]) => id === period)?.[1] || "" }));
+      const target = Math.min(day === "sat" || day === "sun" ? 4 : 3, Math.floor(dailyLimit / duration));
+      const slots = [];
+      for (const period of STUDY_SLOT_PREFERENCE) {
+        if (slots.length >= target) break;
+        const first = PERIODS.findIndex(([id]) => id === period);
+        const covered = PERIODS.slice(first, first + hoursNeeded);
+        if (covered.length < hoursNeeded || covered.some(([id]) => occupied.has(`${day}-${id}`))) continue;
+        const startHour = first + 8;
+        const endMinutes = startHour * 60 + duration;
+        const end = `${String(Math.floor(endMinutes / 60)).padStart(2, "0")}:${String(endMinutes % 60).padStart(2, "0")}`;
+        slots.push({ day, period, time: `${covered[0][1].split("–")[0]}–${end}` });
+        covered.forEach(([id]) => occupied.add(`${day}-${id}`));
+      }
+      return slots;
     });
   }
 
@@ -59,7 +69,12 @@
     const pickedCourses = (courses.length ? courses : [{ id: "sample", name: "示範課程", teacher: "", code: "DEMO" }])
       .slice()
       .sort((a, b) => courseScore(b, preferences) - courseScore(a, preferences));
-    const slots = planningSlots(input);
+    const sessionMinutes = Number(input.globalSettings?.sessionMinutes);
+    const requestedLimit = Number(input.globalSettings?.dailyLimitMinutes);
+    const dailyLimit = requestedLimit > 0 ? requestedLimit : Infinity;
+    const sessionLength = Number.isInteger(sessionMinutes) && sessionMinutes > 0 && sessionMinutes <= 90 ? sessionMinutes : 50;
+    const duration = Math.min(sessionLength, dailyLimit);
+    const slots = planningSlots(input, duration, dailyLimit);
     const todayKey = JS_DAY_KEYS[new Date().getDay()];
     const tasks = slots.map((slot, index) => {
       const course = pickedCourses[index % pickedCourses.length];
@@ -77,8 +92,8 @@
         title: template.title,
         type: template.type,
         source: template.source,
-        duration: 50,
-        estimatedMinutes: 50,
+        duration,
+        estimatedMinutes: duration,
         actualMinutes: null,
         dueDate: index < pickedCourses.length ? "下次評量前" : "本週結束前",
         priority,

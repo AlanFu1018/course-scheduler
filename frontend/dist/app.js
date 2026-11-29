@@ -67,9 +67,11 @@ const FALLBACK_DEMO_SECTION_IDS = [
   "generative-ai",
 ];
 
+const SCHOOL_SEMESTER = "1151";
 const DAYS = [
   ["mon", "一"], ["tue", "二"], ["wed", "三"],
   ["thu", "四"], ["fri", "五"], ["sat", "六"],
+  ...(Syllabus.local ? [["sun", "日"]] : []),
 ];
 
 const DAY_SEQUENCE = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
@@ -166,6 +168,7 @@ const defaultState = {
   profile: { nickname: "", school: "", department: "", grade: "" },
   schoolConnected: false,
   timetable: {},
+  importedSections: {},
   activeCell: "",
   pendingSectionId: "",
   coursePreferences: {},
@@ -287,6 +290,9 @@ function loadState() {
 
 let state = loadState();
 const app = document.querySelector("#app");
+let syllabusSearch = null;
+let catalogWarmup = false;
+let syllabusReview = null;
 
 function save() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -309,9 +315,21 @@ function viewSwitcher() {
   return `<div class="view-switcher" aria-label="版面模式"><button type="button" class="view-mode-btn ${mode === "desktop" ? "active" : ""}" data-view-mode="desktop" aria-pressed="${mode === "desktop"}">網頁版</button><button type="button" class="view-mode-btn ${mode === "mobile" ? "active" : ""}" data-view-mode="mobile" aria-pressed="${mode === "mobile"}">手機版</button></div>`;
 }
 
+let mascotPaused = false;
+
 function topbar(title, action = "") {
   const settings = state.setupComplete ? `<button type="button" class="topbar-settings" data-action="open-settings" aria-label="開啟設定">設定</button>` : "";
-  return `<header class="topbar"><div class="topbar-title"><div class="brand">NCU AI 智慧讀書規劃器</div>${title ? `<div class="small muted">${title}</div>` : ""}</div><div class="topbar-actions">${action}${settings}${viewSwitcher()}</div></header>`;
+  return `<header class="topbar${mascotPaused ? " is-paused" : ""}">
+    <div class="mascot-track" aria-hidden="true">
+      <div class="mascot-runner"><div class="mascot-sprite"></div></div>
+      <div class="mascot-flyer"><div class="mascot-bird"></div></div>
+    </div>
+    <div class="topbar-title">
+      <div class="brand">NCU AI 智慧讀書規劃器</div>
+      <div class="topbar-details">${title ? `<div class="small muted">${title}</div>` : ""}${action}</div>
+    </div>
+    <div class="topbar-actions">${settings}<button type="button" class="mascot-toggle" aria-label="暫停頁首動物動畫" aria-pressed="${mascotPaused}"><span aria-hidden="true">${mascotPaused ? "▶" : "Ⅱ"}</span></button>${viewSwitcher()}</div>
+  </header>`;
 }
 
 function nav() {
@@ -343,27 +361,65 @@ function dashboardSidebar() {
   const nickname = state.profile.nickname || "中央學生";
   const schoolAndGrade = `${state.profile.school === "ncu" ? "國立中央大學" : "其他學校"}${state.profile.grade ? `・${state.profile.grade}` : ""}`;
   const items = [
-    ["today", "今日", "查看今天每個時段"],
-    ["calendar", "計畫", "查看規劃期間安排"],
-    ["courses", "課程", "評量、任務與補充資料"],
-    ["progress", "進度", "完成度與調整建議"],
+    ["today", "今日"],
+    ["calendar", "計畫"],
+    ["courses", "課程"],
+    ["progress", "進度"],
   ];
-  return `<aside class="dashboard-sidebar"><div class="sidebar-brand"><strong>NCU AI</strong><span>智慧讀書規劃器</span></div><div class="dashboard-profile"><span>${escapeHtml(nickname).slice(0, 1)}</span><div><strong>${escapeHtml(nickname)}</strong><small>${escapeHtml(schoolAndGrade)}</small></div></div><div class="sidebar-label">主要功能</div><nav class="dashboard-nav" aria-label="桌面版主要導覽">${items.map(([route, label, description]) => `<button type="button" class="dashboard-nav-item ${state.route === route ? "active" : ""}" data-nav="${route}" ${state.route === route ? `aria-current="page"` : ""}><strong>${label}</strong><small>${description}</small></button>`).join("")}</nav><div class="sidebar-label dashboard-settings-label">設定</div><div class="dashboard-settings"><button type="button" data-action="settings-timetable">課表與行程</button><button type="button" data-action="settings-learning">學習偏好</button></div><div class="dashboard-sidebar-footer"><button type="button" class="restart-planner" data-action="open-reset-planner"><strong>從頭開始</strong><span>清除目前示範資料並重新設定</span></button></div></aside>`;
+  return `
+    <aside class="dashboard-sidebar">
+      <div class="sidebar-brand"><strong>NCU AI</strong><span>智慧讀書規劃器</span></div>
+      <div class="dashboard-profile"><span>${escapeHtml(nickname).slice(0, 1)}</span><div><strong>${escapeHtml(nickname)}</strong><small>${escapeHtml(schoolAndGrade)}</small></div></div>
+      <div class="sidebar-label">主要功能</div>
+      <nav class="dashboard-nav" aria-label="桌面版主要導覽">
+        ${items.map(([route, label]) => `<button type="button" class="dashboard-nav-item ${state.route === route ? "active" : ""}" data-nav="${route}" ${state.route === route ? `aria-current="page"` : ""}>${label}</button>`).join("")}
+      </nav>
+      <div class="sidebar-label dashboard-settings-label">設定</div>
+      <div class="dashboard-settings">
+        <button type="button" data-action="settings-timetable">課表與行程</button>
+        <button type="button" data-action="settings-learning">學習偏好</button>
+      </div>
+      <div class="dashboard-sidebar-footer">
+        <button type="button" class="restart-planner" data-action="open-reset-planner">從頭開始</button>
+      </div>
+    </aside>`;
 }
 
 function shell(content, title = "", action = "") {
   const setup = setupSidebar();
   const dashboard = dashboardSidebar();
   const frameClass = setup ? "setup-frame" : dashboard ? "dashboard-frame" : "";
-  return `<div class="app-frame ${frameClass}">${setup || dashboard}<div class="shell">${topbar(title, action)}${content}${nav()}</div></div>${state.toast ? `<div class="toast">${state.toast}</div>` : ""}`;
+  return `<div class="app-frame ${frameClass}">${setup || dashboard}<div class="shell"><div class="shell-mist" aria-hidden="true"></div>${topbar(title, action)}${content}${nav()}</div></div>${state.toast ? `<div class="toast">${state.toast}</div>` : ""}`;
 }
 
 function setupProgress(step) {
   return `<div class="stepper" aria-label="設定進度">${[1,2,3,4].map(n => `<span class="step ${n <= step ? "done" : ""}"></span>`).join("")}</div>`;
 }
 
+function profileDropdown(id, label, placeholder, options) {
+  const current = options.find(([value]) => value === state.profile[id]);
+  return `<div class="field profile-select" data-custom-select>
+    <span class="label" id="${id}-label">${label}</span>
+    <input type="hidden" name="${id}" data-profile-select value="${current?.[0] || ""}" />
+    <button id="${id}" class="custom-select-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="${id}-options" aria-labelledby="${id}-label ${id}-value">
+      <span id="${id}-value" data-select-label>${current?.[1] || placeholder}</span><span class="custom-select-chevron" aria-hidden="true"></span>
+    </button>
+    <div id="${id}-options" class="custom-select-menu" role="listbox" aria-labelledby="${id}-label" hidden>
+      ${options.map(([value, text]) => `<button type="button" role="option" tabindex="-1" class="custom-select-option${current?.[0] === value ? " selected" : ""}" aria-selected="${current?.[0] === value}" data-select-value="${value}">${text}</button>`).join("")}
+    </div>
+  </div>`;
+}
+
+function schoolSupportText(isNcu) {
+  return isNcu
+    ? "<strong>中央大學資料可用</strong><span>下一頁可搜尋課號、課名或授課老師。</span>"
+    : Syllabus.local ? "<strong>中央大學可使用真實課程</strong><span>其他學校可使用示範資料。</span>"
+      : "<strong>選擇中央大學即可串接</strong><span>原型會先使用模擬課程資料，之後替換為後端 API。</span>";
+}
+
 function onboarding() {
   const isNcu = state.profile.school === "ncu";
+  const grades = ["大一", "大二", "大三", "大四", "碩士班", "博士班"];
   return shell(`<section class="content profile-page stack-lg">
     <div class="two-step" aria-label="設定進度"><span class="active">基本資料</span><span>填寫課表</span></div>
     <div class="import-hero">
@@ -372,12 +428,13 @@ function onboarding() {
       <p class="muted">選擇學校後，我們會載入該校可使用的課程資料。</p>
     </div>
     <form id="profile-form" class="stack-lg">
-      <div class="field"><label for="nickname">怎麼稱呼你</label><input id="nickname" name="nickname" required autocomplete="nickname" placeholder="例如：小宇" value="${state.profile.nickname}" /></div>
-      <div class="field"><label for="school">就讀學校</label><select id="school" name="school" required><option value="">請選擇學校</option><option value="ncu" ${isNcu ? "selected" : ""}>國立中央大學</option><option value="other" ${state.profile.school === "other" ? "selected" : ""}>其他學校</option></select></div>
-      <div id="school-support" class="school-support ${isNcu ? "supported" : ""}">${isNcu ? `<strong>中央大學資料可用</strong><span>下一頁可搜尋課號、課名或授課老師。</span>` : `<strong>選擇中央大學即可串接</strong><span>原型會先使用模擬課程資料，之後替換為後端 API。</span>`}</div>
-      <div class="field"><label for="grade">年級</label><select id="grade" name="grade" required><option value="">請選擇年級</option>${["大一","大二","大三","大四","碩士班","博士班"].map(item => `<option ${state.profile.grade === item ? "selected" : ""}>${item}</option>`).join("")}</select></div>
-      <div class="privacy-note">只收集建立課表與讀書計畫需要的資訊；目前頁面使用示意資料。</div>
-      <button class="btn primary block" type="button" data-action="profile-next">下一步，填寫課表</button>
+      <div class="field"><label for="nickname">怎麼稱呼你</label><input id="nickname" name="nickname" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="例如：小宇" value="${escapeHtml(state.profile.nickname)}" /></div>
+      ${profileDropdown("school", "就讀學校", "請選擇學校", [["ncu", "國立中央大學"], ["other", "其他學校"]])}
+      <div id="school-support" class="school-support ${isNcu ? "supported" : ""}" aria-live="polite">${schoolSupportText(isNcu)}</div>
+      ${profileDropdown("grade", "年級", "請選擇年級", grades.map(grade => [grade, grade]))}
+      <div class="privacy-note">${Syllabus.local ? "個人課程覆核存於本機，讀書任務由示範排程產生。" : "只收集建立課表與讀書計畫需要的資訊；目前頁面使用示意資料。"}</div>
+      <p class="profile-error" role="alert" hidden></p>
+      <button class="btn primary block" type="submit" data-action="profile-next">下一步，填寫課表</button>
     </form>
   </section>`, "基本資料");
 }
@@ -388,26 +445,67 @@ function timetablePage() {
   const rows = PERIODS.map(([period, time]) => `<div class="schedule-row"><div class="period-label"><strong>${period}</strong><span>${time.replace("–", "–\n")}</span></div>${DAYS.map(([day, dayLabel]) => {
     const key = `${day}-${period}`;
     const item = scheduleItem(state.timetable[key]);
-    return `<button type="button" class="schedule-cell ${item ? "filled" : ""} ${item?.custom ? "custom" : ""}" data-action="open-cell" data-cell="${key}" aria-label="星期${dayLabel} ${time}${item ? ` ${item.name}` : " 空堂"}">${item ? `<strong>${item.name}</strong><span>${item.custom ? "自訂行程" : item.teacher}</span>` : `<span class="cell-add">＋</span>`}</button>`;
+    return `<button type="button" class="schedule-cell ${item ? "filled" : ""} ${item?.custom ? "custom" : ""}" data-action="open-cell" data-cell="${key}" aria-label="星期${dayLabel} ${item?.time || time}${item ? ` ${escapeHtml(item.name)}` : " 空堂"}">${item ? `<strong>${escapeHtml(item.name)}</strong><span>${item.custom ? item.time || "自訂行程" : escapeHtml(item.teacher)}</span>` : `<span class="cell-add">＋</span>`}</button>`;
   }).join("")}</div>`).join("");
   return shell(`<section class="content timetable-page stack-lg">
     <div class="two-step" aria-label="設定進度"><span class="complete">基本資料</span><span class="active">填寫課表</span></div>
-    <div class="row-between timetable-heading"><div><div class="eyebrow">115-1 學期</div><h1 class="page-title">建立你的課表</h1></div><span class="status ${count ? "confirmed" : ""}">${count} 格</span></div>
-    <p class="muted schedule-help">08:00–24:00 都能安排。點選格子加入課程或其他行程。</p>
-    <div class="timetable-workspace"><div class="schedule-wrap" aria-label="每週課表">${header}${rows}</div>
-    <aside class="timetable-actions"><div class="desktop-action-summary"><strong>課表設定</strong><span>確認課程與固定行程後，再設定各科讀書條件。</span></div><button class="btn primary block" data-action="timetable-next">確認課表，繼續</button><button class="btn secondary block" data-action="back-profile">返回基本資料</button><div class="demo-generator"><span>開發測試捷徑</span><button class="btn demo block" data-action="generate-demo-timetable">一鍵隨機生成示範課表</button><small>每次隨機加入 5 門必修、2 門通識與 2 個生活行程，並自動避開撞堂。</small></div></aside></div>
+    <div class="row-between timetable-heading"><div><div class="eyebrow">${SCHOOL_SEMESTER.slice(0, 3)}-${SCHOOL_SEMESTER.slice(3)} 學期</div><h1 class="page-title">建立你的課表</h1></div><span class="status ${count ? "confirmed" : ""}">${count} 格</span></div>
+    <p class="muted schedule-help">08:00–24:00 都能安排。點選課表的「＋」加入課程，也可以直接新增其他行程。</p>
+    <button type="button" class="btn secondary mobile-activity-button" data-action="open-custom-activity" aria-haspopup="dialog">＋ 加入其他行程</button>
+    <dialog id="mobile-activity-dialog" class="mobile-activity-dialog" aria-labelledby="mobile-activity-heading">
+      <div class="row-between"><h2 id="mobile-activity-heading" class="section-title">加入其他行程</h2><button type="button" class="btn ghost" data-action="close-custom-activity" autofocus>關閉</button></div>
+      <div class="mobile-activity-body"></div>
+    </dialog>
+    <div class="timetable-workspace"><div class="schedule-wrap" style="--timetable-days:${DAYS.length}" aria-label="每週課表">${header}${rows}</div>
+    <aside class="timetable-actions"><div class="desktop-activity-panel"><section id="timetable-activities" aria-label="其他行程">${customActivityForm()}</section></div><div class="desktop-action-summary"><strong>課表設定</strong><span>確認課程與固定行程後，再設定各科讀書條件。</span></div><button class="btn primary block" data-action="timetable-next">確認課表，繼續</button><button class="btn secondary block" data-action="back-profile">返回基本資料</button><div class="demo-generator"><button type="button" class="btn demo block" data-action="generate-demo-timetable">${realCoursePicker() ? "一鍵生成中央課表" : "一鍵隨機生成示範課表"}</button><small>${realCoursePicker() ? "從本學期挑選 5 門資工或電機必修、2 門通識與 2 個示範行程，生成後會取代目前課表。" : "每次隨機加入 5 門必修、2 門通識與 2 個生活行程，並自動避開撞堂。"}</small><small role="status" data-demo-status hidden></small></div></aside></div>
   </section>`, "填寫課表");
 }
 
 function scheduleItem(value) {
   if (!value) return null;
-  if (typeof value === "object" && value.type === "custom") return { name: value.title, custom: true };
-  if (typeof value === "object" && value.type === "course") return COURSE_CATALOG.find(item => item.id === value.sectionId) || null;
+  if (typeof value === "object" && value.type === "custom") return { name: value.title, custom: true, time: customActivityTime(value) };
+  if (typeof value === "object" && value.type === "course") return sectionById(value.sectionId) || null;
   return null;
 }
 
 function sectionCells(section) {
   return section.meetings.flatMap(meeting => meeting.periods.map(period => `${meeting.day}-${period}`));
+}
+
+function customActivityRange(cell) {
+  const existing = state.timetable[cell];
+  const startCell = existing?.type === "custom" && existing.startCell ? existing.startCell : cell;
+  const [day, period] = startCell.split("-");
+  const startIndex = PERIODS.findIndex(([id]) => id === period);
+  if (startIndex < 0) return null;
+  const cells = PERIODS.slice(startIndex).map(([id]) => `${day}-${id}`);
+  const firstConflict = cells.findIndex(key => {
+    const item = state.timetable[key];
+    return item && !(item.type === "custom" && (item.startCell || key) === startCell);
+  });
+  const start = (startIndex + 8) * 60;
+  const limit = start + (firstConflict === -1 ? cells.length : firstConflict) * 60;
+  const end = Math.min(limit, existing?.type === "custom" ? existing.endMinutes || start + 50 : start + 60);
+  return { startCell, start, end, limit, cells };
+}
+
+function customActivityTime(item) {
+  if (!item.startCell) return "";
+  const period = item.startCell.split("-")[1];
+  const first = PERIODS.find(([id]) => id === period)?.[1];
+  return first ? `${first.split("–")[0]}–${clockFromMinutes(item.endMinutes)}` : "";
+}
+
+function removeCustomActivity(cell) {
+  const item = state.timetable[cell];
+  if (item?.type !== "custom") return;
+  if (!item.startCell) {
+    delete state.timetable[cell];
+    return;
+  }
+  for (const [key, entry] of Object.entries(state.timetable)) {
+    if (entry?.type === "custom" && entry.startCell === item.startCell) delete state.timetable[key];
+  }
 }
 
 function formatMeeting(meeting) {
@@ -416,7 +514,7 @@ function formatMeeting(meeting) {
   const last = PERIODS.find(([value]) => value === meeting.periods.at(-1))?.[1];
   const start = first?.split("–")[0] || "";
   const end = last?.split("–")[1] || "";
-  return `週${day} ${start}–${end}`;
+  return `週${day} ${meeting.start || start}–${meeting.end || end}`;
 }
 
 function formatSectionTimes(section) {
@@ -443,9 +541,13 @@ function sectionConflicts(section) {
   });
 }
 
+function sectionById(id) {
+  return state.importedSections?.[id] || COURSE_CATALOG.find(section => section.id === id);
+}
+
 function selectedSections() {
   const selectedIds = new Set(Object.values(state.timetable).filter(item => item?.type === "course").map(item => item.sectionId));
-  return COURSE_CATALOG.filter(section => selectedIds.has(section.id));
+  return [...COURSE_CATALOG, ...Object.values(state.importedSections || {})].filter(section => selectedIds.has(section.id));
 }
 
 function coursePreference(sectionId) {
@@ -500,7 +602,7 @@ function supplementCourseDropdown(sections, selectedId) {
       <span data-select-label>${selected.name}・${selected.teacher}</span><span class="custom-select-chevron" aria-hidden="true"></span>
     </button>
     <div class="custom-select-menu" role="listbox" aria-labelledby="supplement-course" hidden>
-      ${sections.map(section => `<button class="custom-select-option${section.id === selected.id ? " selected" : ""}" type="button" role="option" aria-selected="${section.id === selected.id}" data-supplement-course-id="${section.id}"><strong>${section.name}</strong><span>${section.code}・${section.teacher}</span></button>`).join("")}
+      ${sections.map(section => `<button class="custom-select-option${section.id === selected.id ? " selected" : ""}" type="button" role="option" aria-selected="${section.id === selected.id}" data-supplement-course-id="${section.id}"><strong>${escapeHtml(section.name)}</strong><span>${escapeHtml(section.code)}・${escapeHtml(section.teacher)}</span></button>`).join("")}
     </div>
   </div>`;
 }
@@ -542,10 +644,95 @@ function coursesAtCell(cell) {
 
 function courseResults(query = "", cell = state.activeCell) {
   const term = query.trim().toLowerCase();
-  return coursesAtCell(cell).filter(course => [course.code, course.name, course.teacher].some(value => value.toLowerCase().includes(term))).map(course => {
+  const sections = realCoursePicker()
+    ? (syllabusSearch?.cell === cell ? syllabusSearch.sections : [])
+    : coursesAtCell(cell);
+  const courses = sections.filter(course => [course.code, course.name, course.teacher, course.serialNo]
+    .some(value => value?.toLowerCase().includes(term)));
+  return courses.map(course => {
     const selected = Object.values(state.timetable).some(item => item?.type === "course" && item.sectionId === course.id);
-    return `<button class="course-option ${selected ? "selected" : ""}" data-course-id="${course.id}"><div class="course-option-main"><div class="row course-option-title"><span class="course-category ${course.category}">${course.category === "required" ? "必修" : "通識"}</span><strong>${course.name}</strong>${selected ? `<span class="status confirmed">已加入</span>` : ""}</div><span>${course.code}・${course.teacher}</span><span class="course-times">${formatSectionTimes(course)}</span></div></button>`;
-  }).join("") || `<div class="empty-results">${term ? "這個時段找不到符合搜尋條件的課程" : "這個時段目前沒有可選課程"}</div>`;
+    return `<button class="course-option ${selected ? "selected" : ""}" data-course-id="${course.id}"><div class="course-option-main"><div class="row course-option-title"><span class="course-category ${course.category}">${courseCategoryLabel(course)}</span><strong>${escapeHtml(course.name)}</strong>${selected ? `<span class="status confirmed">已加入</span>` : ""}</div><span>${escapeHtml(course.code)}・${escapeHtml(course.teacher)}</span><span class="course-times">${formatSectionTimes(course)}</span></div></button>`;
+  }).join("") || `<div class="empty-results">${term ? "這個時段找不到符合搜尋條件的課程" : "這個時段沒有課程"}</div>`;
+}
+
+function activitySelect(name, label, options, value) {
+  const id = `custom-activity-${name}`;
+  return `<div class="field custom-select" data-custom-select>
+    <input type="hidden" name="${name}" value="${value}" data-activity-select />
+    <span class="label" id="${id}-label">${label}</span>
+    <button id="${id}" class="custom-select-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="${id}-label ${id}-value" aria-controls="${id}-options">
+      <span id="${id}-value" data-select-label>${options.find(([key]) => key === value)?.[1]}</span><span class="custom-select-chevron" aria-hidden="true"></span>
+    </button>
+    <div id="${id}-options" class="custom-select-menu" role="listbox" aria-labelledby="${id}-label" hidden>${options.map(([key, text]) => {
+      const selected = key === value;
+      return `<button type="button" role="option" tabindex="-1" class="custom-select-option${selected ? " selected" : ""}" aria-selected="${selected}" data-select-value="${key}">${text}</button>`;
+    }).join("")}</div>
+  </div>`;
+}
+
+function customActivityForm({ editCell = "", day, startCell, title } = {}) {
+  const emptyStarts = DAYS.map(([key, label]) => ({
+    key, label,
+    slots: PERIODS.filter(([period]) => !state.timetable[`${key}-${period}`]),
+  })).filter(({ slots }) => slots.length);
+  const editing = state.timetable[editCell]?.type === "custom";
+  const selectedDay = emptyStarts.find(({ key }) => key === day) || emptyStarts[0];
+  if (!editing && !selectedDay) {
+    return `<div class="custom-activity"><strong>其他行程</strong><p>課表已排滿。移除現有項目後即可加入行程。</p></div>`;
+  }
+  const starts = selectedDay?.slots.map(([period, time]) => [`${selectedDay.key}-${period}`, time.split("–")[0]]) || [];
+  const cell = editing ? editCell : starts.find(([key]) => key === startCell)?.[0] || starts[0][0];
+  const range = customActivityRange(cell);
+  const endOptions = Array.from({ length: (range.limit - range.start) / 5 }, (_, index) => {
+    const end = range.start + (index + 1) * 5;
+    return [end, clockFromMinutes(end)];
+  });
+  const existing = state.timetable[cell];
+  return `<form id="custom-activity-form" class="custom-activity" data-edit-cell="${editing ? cell : ""}">
+    <div><strong>${editing ? "編輯其他行程" : "其他行程"}</strong><span>行程會占用這段時間，讀書排程會自動避開。</span></div>
+    <label class="visually-hidden" for="custom-activity">其他行程名稱</label>
+    <input id="custom-activity" data-custom-activity-input type="text" inputmode="text" enterkeyhint="done" name="title" autocomplete="off" autocapitalize="sentences" placeholder="例如：彈鋼琴" value="${escapeHtml(title ?? (editing ? existing.title : ""))}" />
+    ${editing
+      ? `<span>星期${DAY_LABELS[range.startCell.split("-")[0]]}・開始時間 ${clockFromMinutes(range.start)}</span>`
+      : activitySelect("day", "星期", emptyStarts.map(({ key, label }) => [key, `星期${label}`]), selectedDay.key)}
+    <div class="custom-activity-times">
+      ${editing ? "" : activitySelect("startCell", "開始時間", starts, cell)}
+      ${activitySelect("endMinutes", "結束時間", endOptions, range.end)}
+    </div>
+    ${range.limit < 24 * 60 ? `<span>下一個已占用時段從 ${clockFromMinutes(range.limit)} 開始。</span>` : ""}
+    <span class="custom-activity-error" role="alert" data-activity-error hidden></span>
+    <button class="btn secondary block" type="submit">${editing ? "儲存行程" : "加入行程"}</button>
+    ${editing ? `<div class="activity-edit-actions"><button class="btn danger" type="button" data-action="remove-custom-activity">移除行程</button><button class="btn ghost" type="button" data-action="cancel-custom-activity">取消</button></div>` : ""}
+  </form>`;
+}
+
+function showActivityForm(options, focusId) {
+  const panel = document.querySelector("#timetable-activities");
+  panel.innerHTML = customActivityForm(options);
+  bindInteractiveControls(panel);
+  document.getElementById(focusId)?.focus({ preventScroll: true });
+}
+
+function openActivityDialog(options = {}) {
+  const dialog = document.querySelector("#mobile-activity-dialog");
+  const panel = document.querySelector("#timetable-activities");
+  dialog.querySelector("#mobile-activity-heading").textContent = options.editCell ? "編輯其他行程" : "加入其他行程";
+  dialog.querySelector(".mobile-activity-body").append(panel);
+  showActivityForm(options);
+  dialog.onclose = () => {
+    if (dialog.open || !dialog.isConnected) return;
+    dialog.closest(".timetable-page").querySelector(".desktop-activity-panel").append(panel);
+    showActivityForm({});
+  };
+  dialog.showModal();
+}
+
+function realCoursePicker() {
+  return Syllabus.local && state.profile.school === "ncu";
+}
+
+function courseCategoryLabel(section) {
+  return ({ required: "必修", general: "通識", school: "中央課程" })[section.category];
 }
 
 function coursePicker(cell) {
@@ -553,23 +740,35 @@ function coursePicker(cell) {
   const dayLabel = DAYS.find(([value]) => value === day)?.[1];
   const time = PERIODS.find(([value]) => value === period)?.[1];
   const current = state.timetable[cell];
-  const currentSection = current?.type === "course" ? COURSE_CATALOG.find(item => item.id === current.sectionId) : null;
-  const removeLabel = currentSection ? `移除整門「${currentSection.name}」` : current?.type === "custom" ? "移除此格行程" : "";
-  const availableCount = coursesAtCell(cell).length;
-  return `<div class="modal-backdrop course-picker-backdrop" role="dialog" aria-modal="true"><section class="modal course-picker"><div class="picker-handle"></div><div class="row-between"><div><div class="eyebrow">星期${dayLabel}・第 ${period} 節</div><h2 class="section-title">${time}</h2></div><button class="btn ghost small-btn" data-action="close-modal">關閉</button></div><div class="picker-note">只顯示這個時段有上課的班別，目前共 ${availableCount} 個選擇。選取後會一次填入該班所有上課時段。</div><form id="custom-activity-form" class="custom-activity"><div><strong>加入其他行程</strong><span>運動、社團、打工、用餐等都會占用此時段</span></div><div class="custom-input-row"><input id="custom-activity" data-custom-activity-input type="text" inputmode="text" enterkeyhint="done" name="title" required autocomplete="off" autocapitalize="sentences" placeholder="例如：彈鋼琴" aria-label="其他行程名稱" /><button class="btn secondary" type="button" data-action="add-custom-activity">加入</button></div></form><div class="picker-divider"><span>或選擇這個時段的學校課程</span></div><div class="search-field"><input id="course-search" type="search" autocomplete="off" placeholder="在此時段搜尋課號、課名或老師" aria-label="搜尋這個時段的課程" /></div><div id="course-results" class="course-results">${courseResults("", cell)}</div>${removeLabel ? `<button class="btn danger block" data-action="remove-course">${removeLabel}</button>` : ""}</section></div>`;
+  const currentSection = current?.type === "course" ? sectionById(current.sectionId) : null;
+  const removeLabel = currentSection ? `移除整門「${currentSection.name}」` : "";
+  const keyword = syllabusSearch?.cell === cell ? syllabusSearch.keyword : "";
+  const remove = removeLabel ? `<button class="btn danger block" data-action="remove-course">${escapeHtml(removeLabel)}</button>` : "";
+  return `<div class="modal-backdrop course-picker-backdrop" role="dialog" aria-modal="true" aria-labelledby="course-slot-title">
+    <section class="modal course-picker slot-picker" data-slot-picker>
+      <div class="picker-handle"></div>
+      <div class="row-between"><div><div class="eyebrow">星期${dayLabel}・第 ${period} 節</div><h2 id="course-slot-title" class="section-title">${time}</h2></div><button class="btn ghost small-btn" data-action="close-modal">關閉</button></div>
+      <section class="slot-course-panel" aria-label="該時段的課程">
+        <div class="search-field"><input id="course-search" type="search" autocomplete="off" value="${escapeHtml(keyword)}" placeholder="搜尋課名、課號、序號或老師" aria-label="搜尋這個時段的課程" /></div>
+        <p class="small muted slot-courses-status" role="status" data-slot-courses-status hidden></p>
+        <button class="btn secondary small-btn" type="button" data-action="retry-slot-courses" hidden>重新載入課程</button>
+        <div id="course-results" class="course-results">${realCoursePicker() ? "" : courseResults("", cell)}</div>
+      </section>
+      ${remove}
+    </section></div>`;
 }
 
-function conflictModal(section, conflictCells) {
+function conflictModal(section, conflictCells, syllabus = false) {
   const items = conflictCells.map(cell => {
     const [day, period] = cell.split("-");
     const dayLabel = DAYS.find(([value]) => value === day)?.[1];
     const time = PERIODS.find(([value]) => value === period)?.[1];
     const conflict = state.timetable[cell];
-    const existingSection = conflict?.type === "course" ? COURSE_CATALOG.find(item => item.id === conflict.sectionId) : null;
+    const existingSection = conflict?.type === "course" ? sectionById(conflict.sectionId) : null;
     const name = existingSection ? `${existingSection.name}・${existingSection.teacher}` : conflict?.title || "既有行程";
-    return `<li><strong>週${dayLabel} ${time}</strong><span>${name}</span></li>`;
+    return `<li><strong>週${dayLabel} ${time}</strong><span>${escapeHtml(name)}</span></li>`;
   }).join("");
-  return `<div class="modal-backdrop" role="dialog" aria-modal="true"><section class="modal stack-lg"><div><div class="eyebrow">時段衝突</div><h2 class="page-title">要取代原有行程嗎？</h2><p class="muted">加入「${section.name}・${section.teacher}」會與以下內容重疊。</p></div><ul class="conflict-list">${items}</ul><div class="conflict-rule">取代後，衝突的學校課程會整門移除；自訂行程只會移除衝突格。</div><div class="button-grid"><button class="btn secondary" data-action="cancel-conflict">取消</button><button class="btn primary" data-action="confirm-section-replace">取代並加入</button></div></section></div>`;
+  return `<div class="modal-backdrop" ${syllabus ? "data-syllabus-conflict" : ""} role="dialog" aria-modal="true"><section class="modal stack-lg"><div><div class="eyebrow">時段衝突</div><h2 class="page-title">要取代原有行程嗎？</h2><p class="muted">加入「${escapeHtml(section.name)}・${escapeHtml(section.teacher)}」會與以下內容重疊。</p></div><ul class="conflict-list">${items}</ul><div class="conflict-rule">確認取代後，會移除衝突的整門課程或整段自訂行程。</div><div class="button-grid"><button class="btn secondary" data-action="${syllabus ? "cancel-syllabus-conflict" : "cancel-conflict"}">取消</button><button class="btn primary" data-action="${syllabus ? "save-conflicting-syllabus" : "confirm-section-replace"}">取代並加入</button></div></section></div>`;
 }
 
 function courseForm() {
@@ -587,7 +786,7 @@ function assessmentReview() {
 function coursePreferenceCard(section) {
   const preference = coursePreference(section.id);
   return `<article class="preference-card">
-    <div class="preference-card-head"><div><div class="row preference-title"><span class="course-category ${section.category}">${section.category === "required" ? "必修" : "通識"}</span><h2>${section.name}</h2></div><p>${section.code}・${section.teacher}</p></div><span class="status confirmed">已排入課表</span></div>
+    <div class="preference-card-head"><div><div class="row preference-title"><span class="course-category ${section.category}">${courseCategoryLabel(section)}</span><h2>${escapeHtml(section.name)}</h2></div><p>${escapeHtml(section.code)}・${escapeHtml(section.teacher)}</p></div><span class="status confirmed">已排入課表</span></div>
     <div class="preference-grid">
       <div class="field"><label for="${section.id}-familiarity">熟悉度</label>${preferenceDropdown(section.id, "familiarity", `${section.id}-familiarity`, [["不熟悉","不熟悉"],["普通","普通"],["熟悉","熟悉"]], preference.familiarity)}</div>
       <div class="field"><label for="${section.id}-difficulty">課程難度</label>${preferenceDropdown(section.id, "difficulty", `${section.id}-difficulty`, [["簡單","簡單"],["普通","普通"],["困難","困難"],["非常困難","非常困難"]], preference.difficulty)}</div>
@@ -601,7 +800,7 @@ function sharedStudySettingsCard() {
   return `<section class="shared-study-settings" aria-labelledby="shared-study-settings-title">
     <div class="shared-study-settings-head"><div><span class="shared-badge">套用全部科目</span><h2 id="shared-study-settings-title">共用讀書設定</h2><p>在這裡調整一次，所有課程與之後新增的課程都會使用相同設定。</p></div></div>
     <div class="shared-study-settings-grid">
-      <div class="field"><label for="global-session">單次讀書長度</label>${globalPreferenceDropdown("sessionMinutes", "global-session", [["25","25 分鐘"],["45","45 分鐘"],["60","60 分鐘"],["90","90 分鐘"]], settings.sessionMinutes)}</div>
+      <div class="field"><label for="global-session">單次讀書長度</label>${globalPreferenceDropdown("sessionMinutes", "global-session", [["25","25 分鐘"],["30","30 分鐘"],["45","45 分鐘"],["60","60 分鐘"],["90","90 分鐘"]], settings.sessionMinutes)}</div>
       <div class="field"><label for="global-daily-limit">單日安排上限</label>${globalPreferenceDropdown("dailyLimitMinutes", "global-daily-limit", [["60","1 小時"],["90","1.5 小時"],["120","2 小時"],["180","3 小時"]], settings.dailyLimitMinutes)}</div>
       <div class="field"><label for="global-buffer">考前預留天數</label><div class="input-unit"><input id="global-buffer" data-global-preference="bufferDays" type="number" inputmode="numeric" min="1" max="30" value="${settings.bufferDays}" /><span>天</span></div></div>
     </div>
@@ -708,16 +907,27 @@ async function finishSetup() {
   }
 }
 
-function saveProfileAndContinue(form = document.querySelector("#profile-form")) {
-  if (!form) return;
-  const missing = [...form.querySelectorAll("[required]")].find(field => !String(field.value || "").trim());
+function saveProfile(form) {
+  const data = new FormData(form);
+  const profile = { nickname: data.get("nickname").trim(), school: data.get("school"), grade: data.get("grade") };
+  const required = { nickname: "請輸入你希望使用的稱呼。", school: "請選擇就讀學校。", grade: "請選擇年級。" };
+  const missing = Object.keys(required).find(field => !profile[field]);
   if (missing) {
-    missing.focus();
-    return showToast("請先完成所有基本資料。");
+    const error = form.querySelector(".profile-error");
+    error.textContent = required[missing];
+    error.hidden = false;
+    const field = form.querySelector(`#${missing}`);
+    field.setAttribute("aria-invalid", "true");
+    field.focus();
+    return false;
   }
-  const profile = Object.fromEntries(new FormData(form).entries());
   state.profile = profile;
   state.schoolConnected = profile.school === "ncu";
+  return true;
+}
+
+function saveProfileAndContinue(form = document.querySelector("#profile-form")) {
+  if (!form || form.dataset.composing === "true" || !saveProfile(form)) return;
   state.setupStep = 1;
   state.highestSetupStage = Math.max(state.highestSetupStage, 2);
   save();
@@ -772,19 +982,109 @@ function randomDemoSections() {
   return { selected, signature: selected.map(section => section.id).sort().join("|") };
 }
 
-function generateDemoTimetable() {
-  const { selected, signature } = randomDemoSections();
-  state.timetable = {};
-  selected.forEach(applySection);
-  const activityCells = shuffled([
-    "mon-A", "mon-B", "tue-A", "tue-B", "wed-A", "wed-B", "thu-A", "thu-B", "fri-A", "fri-B",
-    "sat-3", "sat-5", "sat-6", "sat-7", "sat-8",
-  ]).filter(cell => !state.timetable[cell]).slice(0, 2);
-  state.timetable[activityCells[0] || "sat-5"] = { type: "custom", title: "彈鋼琴" };
-  state.timetable[activityCells[1] || "sat-7"] = { type: "custom", title: "打籃球" };
-  state.lastDemoSignature = signature;
-  save();
-  showToast("已隨機生成無衝堂課表：5 門必修、2 門通識與 2 個生活行程。");
+// NCU department curricula identify required subjects by course code, without the section suffix.
+const CENTRAL_REQUIRED_SUBJECTS = [
+  new Set(["MA1003", "MA1004", "CE1001", "CE1002", "CE1003", "CE1004", "CE1006",
+    "CE2002", "CE2003", "CE2004", "CE2005", "CE2006", "CE2008", "CE2010", "CE2012",
+    "CE3001", "CE3002", "CE3005", "CE3006", "CE3007"]),
+  new Set(["MA1003", "MA1004", "PH1031", "PH1032", "PH1003", "PH1004", "EE1003",
+    "EE1006", "EE1007", "EE1009", "EE1010", "EE2001", "EE2002", "EE2004", "EE2009",
+    "EE2011", "EE2015", "EE2016", "EE2027", "EE2028", "EE2030", "EE3009", "EE3047"]),
+];
+
+function randomCatalogSections(rows) {
+  const candidates = rows.flatMap(row => {
+    const subject = row.code.split("-")[0];
+    const general = /^GS[0-4]\d{3}$/.test(subject);
+    if (!general && !CENTRAL_REQUIRED_SUBJECTS.some(program => program.has(subject))) return [];
+    const nameAndNotes = row.name.normalize("NFKC");
+    const restricted = /專題|論文|書報討論|研討|專案實作|已停開|停開|不可修|不得修|不得選|不開放|不接受|不招收|僅限|只限|只開放|限修|限選|限本|限.{0,24}(?:學生|修習|選課|選修)|僅供|只供|僅開放|密碼卡|授權碼|需經.{0,12}同意|需.{0,8}教師同意|修課資格|先修|需先修|須修畢|預修|擋修|優先|prerequisite|permission required|restricted to|enrollment by permission|independent study|special topics?|special projects?|capstone|thesis|\bseminar\b/i;
+    if (Number(row.credits) <= 0 || restricted.test(nameAndNotes)) return [];
+    const section = Syllabus.toSection(row);
+    if (!section) return [];
+    const stored = state.importedSections[section.id];
+    return [{ subject, general, section: stored?.syllabus ? stored : section }];
+  });
+  const general = candidates.filter(candidate => candidate.general);
+  let previous;
+  for (let attempt = 0; attempt < 32; attempt += 1) {
+    for (const program of shuffled(CENTRAL_REQUIRED_SUBJECTS)) {
+      const occupied = new Set();
+      const subjects = new Set();
+      const selected = [];
+      function pick(courses, total) {
+        for (const { subject, section } of shuffled(courses)) {
+          const cells = sectionCells(section);
+          if (subjects.has(subject) || cells.some(cell => occupied.has(cell))) continue;
+          selected.push(section);
+          subjects.add(subject);
+          cells.forEach(cell => occupied.add(cell));
+          if (selected.length === total) return true;
+        }
+        return false;
+      }
+      if (!pick(candidates.filter(candidate => program.has(candidate.subject)), 5) || !pick(general, 7)) continue;
+      const signature = selected.map(section => section.id).sort().join("|");
+      if (signature !== state.lastDemoSignature) return { selected, signature };
+      previous = { selected, signature };
+    }
+  }
+  if (previous) return previous;
+  throw new Error("目前符合條件的班別不足，無法排出 5 門必修與 2 門通識。");
+}
+
+async function generateDemoTimetable(button) {
+  const useCatalog = realCoursePicker();
+  const status = button.parentElement.querySelector("[data-demo-status]");
+  button.disabled = true;
+  status.hidden = !useCatalog;
+  status.textContent = useCatalog ? "正在載入中央大學課程，初次同步可能需要一點時間…" : "";
+  const activityNames = ["彈鋼琴", "打籃球"];
+  try {
+    const { selected, signature } = useCatalog
+      ? randomCatalogSections(await Syllabus.catalog(SCHOOL_SEMESTER))
+      : randomDemoSections();
+    if (!button.isConnected) return;
+    if (document.querySelector(".modal-backdrop, dialog[open]")) {
+      status.hidden = false;
+      status.textContent = "請關閉目前的視窗，再重新生成課表。";
+      return;
+    }
+    const timetable = Object.fromEntries(selected.flatMap(section => sectionCells(section).map(cell => [
+      cell, { type: "course", sectionId: section.id, subjectId: section.subjectId },
+    ])));
+    const eveningSlots = DAYS.slice(0, 5).flatMap(([day]) => [`${day}-A`, `${day}-B`]);
+    const weekendSlots = ["sat-3", "sat-5", "sat-6", "sat-7", "sat-8"];
+    const otherSlots = DAYS.flatMap(([day]) => PERIODS.map(([period]) => `${day}-${period}`));
+    const activityCells = [...new Set([...shuffled([...eveningSlots, ...weekendSlots]), ...shuffled(otherSlots)])]
+      .filter(cell => !timetable[cell]).slice(0, activityNames.length);
+    if (activityCells.length !== activityNames.length) throw new Error("課表沒有足夠空格可加入兩個示範行程。");
+    activityCells.forEach((cell, index) => {
+      timetable[cell] = { type: "custom", title: activityNames[index] };
+    });
+
+    const previous = state;
+    state = {
+      ...state, timetable, lastDemoSignature: signature,
+      importedSections: useCatalog
+        ? { ...state.importedSections, ...Object.fromEntries(selected.map(section => [section.id, section])) }
+        : state.importedSections,
+    };
+    try {
+      save();
+    } catch (error) {
+      state = previous;
+      throw error;
+    }
+    showToast(useCatalog
+      ? "已排入 5 門必修、2 門通識與 2 個示範行程。"
+      : "已隨機生成無衝堂課表：5 門必修、2 門通識與 2 個生活行程。");
+  } catch (error) {
+    status.hidden = false;
+    status.textContent = `無法生成課表。${error.message} 請稍後重試。`;
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function continueFromTimetable() {
@@ -798,7 +1098,7 @@ function planReady() {
   const analysis = state.analysis || {};
   const range = planRangeDetails();
   const summary = analysis.summary || { totalTasks: state.tasks.length, totalMinutes: state.tasks.reduce((sum, task) => sum + task.duration, 0), todayTasks: state.tasks.filter(task => task.day === "thu").length };
-  const insightRows = (analysis.courseInsights || selectedSections().slice(0, 5).map(section => ({ name: section.name, taskCount: state.tasks.filter(task => task.courseId === section.id).length, minutes: state.tasks.filter(task => task.courseId === section.id).reduce((sum, task) => sum + task.duration, 0) }))).map(insight => `<div class="plan-course-row"><div><strong>${insight.name}</strong><span>${insight.taskCount} 個任務</span></div><strong>${insight.minutes} 分鐘</strong></div>`).join("");
+  const insightRows = (analysis.courseInsights || selectedSections().slice(0, 5).map(section => ({ name: section.name, taskCount: state.tasks.filter(task => task.courseId === section.id).length, minutes: state.tasks.filter(task => task.courseId === section.id).reduce((sum, task) => sum + task.duration, 0) }))).map(insight => `<div class="plan-course-row"><div><strong>${escapeHtml(insight.name)}</strong><span>${insight.taskCount} 個任務</span></div><strong>${insight.minutes} 分鐘</strong></div>`).join("");
   const reasons = (analysis.reasons || ["優先處理較不熟悉的課程", "避開固定課程與生活行程", "保留週末彈性時段"]).map(reason => `<li>${reason}</li>`).join("");
   return shell(`<section class="content stack-lg plan-preview-page">${setupProgress(4)}
     <div><div class="eyebrow">步驟 4／4・設定完成</div><h1 class="page-title">決定這次要規劃多久</h1><p class="muted">自行選擇計畫的開始與結束日期，不必受限於一週或一學期。</p></div>
@@ -822,9 +1122,11 @@ function planReady() {
 }
 
 function periodIdForTask(task) {
+  const start = minutesFromClock(String(task.time || "").split(/[–—-]/)[0]);
+  const matchingPeriod = PERIODS[Math.floor(start / 60) - 8]?.[0];
+  if (matchingPeriod) return matchingPeriod;
   if (task.period && PERIODS.some(([period]) => period === task.period)) return task.period;
-  const start = String(task.time || "").split(/[–-]/)[0];
-  return PERIODS.find(([, time]) => time.startsWith(start))?.[0] || "";
+  return "";
 }
 
 function freeTimeSuggestion(period) {
@@ -836,16 +1138,26 @@ function freeTimeSuggestion(period) {
 }
 
 function dailyAgenda(day) {
-  const tasksByPeriod = new Map(state.tasks.filter(task => task.day === day).map(task => [periodIdForTask(task), task]));
-  return PERIODS.map(([period, time]) => {
+  const tasks = state.tasks.filter(task => task.day === day);
+  return PERIODS.flatMap(([period, time]) => {
     const fixed = state.timetable[`${day}-${period}`];
     if (fixed?.type === "course") {
-      const section = COURSE_CATALOG.find(course => course.id === fixed.sectionId);
+      const section = sectionById(fixed.sectionId);
       return { period, time, type: "course", title: section?.name || "學校課程", detail: section ? `${section.code}・${section.teacher}` : "固定課程" };
     }
-    if (fixed?.type === "custom") return { period, time, type: "custom", title: fixed.title, detail: "自訂生活行程" };
-    const task = tasksByPeriod.get(period);
-    if (task) return { period, time, type: "study", title: task.title, detail: `${task.course}・${task.duration} 分鐘`, task };
+    if (fixed?.type === "custom") {
+      if (fixed.startCell && fixed.startCell !== `${day}-${period}`) return [];
+      return { period, time: customActivityTime(fixed) || time, type: "custom", title: fixed.title, detail: "自訂生活行程" };
+    }
+    const startingTasks = tasks.filter(task => periodIdForTask(task) === period);
+    if (startingTasks.length) {
+      return startingTasks.map(task => ({ period, time: task.time || time, type: "study", title: task.title, detail: `${task.course}・${task.duration} 分鐘`, task }));
+    }
+    const hourStart = minutesFromClock(time.split("–")[0]);
+    if (tasks.some(task => {
+      const [start, end] = String(task.time || "").split(/[–—-]/).map(minutesFromClock);
+      return start < hourStart && end > hourStart;
+    })) return [];
     return { period, time, ...freeTimeSuggestion(period) };
   });
 }
@@ -855,9 +1167,9 @@ function agendaRow(item, nextTask) {
   if (item.type === "study") {
     const task = item.task;
     const done = task.done || task.status === "done";
-    return `<button class="agenda-row study ${task.id === nextTask?.id ? "current" : ""} ${done ? "done" : ""}" data-action="open-task-detail" data-id="${task.id}"><span class="agenda-time">${item.time}</span><span class="agenda-kind">${labels[item.type]}</span><span class="agenda-copy"><strong>${item.title}</strong><small>${item.detail}</small></span><span class="agenda-status">${done ? "已完成" : task.status === "in_progress" ? "進行中" : "待執行"}</span></button>`;
+    return `<button class="agenda-row study ${task.id === nextTask?.id ? "current" : ""} ${done ? "done" : ""}" data-action="open-task-detail" data-id="${task.id}"><span class="agenda-time">${item.time}</span><span class="agenda-kind">${labels[item.type]}</span><span class="agenda-copy"><strong>${item.title}</strong><small>${escapeHtml(item.detail)}</small></span><span class="agenda-status">${done ? "已完成" : task.status === "in_progress" ? "進行中" : "待執行"}</span></button>`;
   }
-  return `<div class="agenda-row ${item.type}"><span class="agenda-time">${item.time}</span><span class="agenda-kind">${labels[item.type]}</span><span class="agenda-copy"><strong>${item.title}</strong><small>${item.detail}</small></span></div>`;
+  return `<div class="agenda-row ${item.type}"><span class="agenda-time">${item.time}</span><span class="agenda-kind">${labels[item.type]}</span><span class="agenda-copy"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.detail)}</small></span></div>`;
 }
 
 function todayPage() {
@@ -876,7 +1188,7 @@ function todayPage() {
     <div class="today-heading"><div><div class="eyebrow">今日</div><h1 class="page-title">${nextTask ? "下一步，先完成這件事" : "今天的任務已完成"}</h1><p class="muted">${state.replanCount ? `本週已調整 ${state.replanCount} 次，新的時段都經過你的確認。` : "完成或回報實際狀況，系統會讓後續安排更準確。"}</p></div><button class="btn ghost small-btn" data-action="replan-all">調整今日計畫</button></div>
     <div class="today-layout">
       <div class="stack-lg">
-        ${nextTask ? `<section class="next-task-card"><div class="row-between"><span class="task-priority">${nextTask.status === "in_progress" ? "進行中" : "下一個任務"}</span><span class="small muted">${nextTask.dueDate}</span></div><div><div class="task-time">${nextTask.time}</div><div class="task-course">${nextTask.course}・${nextTask.duration} 分鐘</div><h2>${nextTask.title}</h2><p>${nextTask.rationale}</p></div><div class="next-task-actions"><button class="btn secondary" data-action="task-not-done" data-id="${nextTask.id}">今天做不完</button>${heroAction}<button class="btn ghost" data-action="open-task-detail" data-id="${nextTask.id}">查看詳情</button></div></section>` : `<section class="card success stack"><strong>做得很好，今天可以休息了。</strong><span class="muted">回顧頁會整理實際投入時間與下週建議。</span></section>`}
+        ${nextTask ? `<section class="next-task-card"><div class="row-between"><span class="task-priority">${nextTask.status === "in_progress" ? "進行中" : "下一個任務"}</span><span class="small muted">${nextTask.dueDate}</span></div><div><div class="task-time">${nextTask.time}</div><div class="task-course">${escapeHtml(nextTask.course)}・${nextTask.duration} 分鐘</div><h2>${nextTask.title}</h2><p>${escapeHtml(nextTask.rationale)}</p></div><div class="next-task-actions"><button class="btn secondary" data-action="task-not-done" data-id="${nextTask.id}">今天做不完</button>${heroAction}<button class="btn ghost" data-action="open-task-detail" data-id="${nextTask.id}">查看詳情</button></div></section>` : `<section class="card success stack"><strong>做得很好，今天可以休息了。</strong><span class="muted">回顧頁會整理實際投入時間與下週建議。</span></section>`}
         <section class="stack"><div class="row-between"><div><h2 class="section-title">今日完整安排</h2><span class="small muted">08:00–24:00，每個時段都有明確用途</span></div><span class="small muted">${complete}／${todayTasks.length} 個讀書任務完成</span></div><div class="daily-agenda">${agenda.map(item => agendaRow(item, nextTask)).join("")}</div></section>
       </div>
       <aside class="today-side stack"><section class="card soft stack"><div class="row-between"><strong>今日完成度</strong><strong>${completionRate}%</strong></div><div class="progress"><span style="width:${completionRate}%"></span></div><div class="row-between small muted"><span>${complete}／${todayTasks.length} 項完全完成</span><span>預計 ${Math.floor(totalMinutes / 60)} 小時 ${totalMinutes % 60} 分</span></div></section>${todaySidebarStudyProgress(todayTasks)}</aside>
@@ -888,7 +1200,58 @@ function taskCard(task, highlighted = false) {
   const done = task.done || task.status === "done";
   const statusLabel = done ? "已完成" : task.status === "in_progress" ? "進行中" : task.status === "rescheduled" ? "已改期" : "待完成";
   const priorityLabel = task.priority === "high" ? "高優先" : task.priority === "low" ? "低優先" : "一般";
-  return `<article class="task compact ${highlighted ? "highlighted" : ""} ${done ? "done" : ""}"><button class="task-main" data-action="open-task-detail" data-id="${task.id}"><span class="task-time">${task.time}</span><span><strong>${task.title}</strong><small>${task.course}・${task.duration} 分鐘</small></span><span class="task-labels"><span class="task-priority-label ${task.priority}">${priorityLabel}</span><span class="task-state ${task.status}">${statusLabel}</span></span></button>${done ? `<button class="btn ghost small-btn" data-action="undo-task" data-id="${task.id}">復原</button>` : ""}</article>`;
+  return `<article class="task compact ${highlighted ? "highlighted" : ""} ${done ? "done" : ""}"><button class="task-main" data-action="open-task-detail" data-id="${task.id}"><span class="task-time">${task.time}</span><span><strong>${task.title}</strong><small>${escapeHtml(task.course)}・${task.duration} 分鐘</small></span><span class="task-labels"><span class="task-priority-label ${task.priority}">${priorityLabel}</span><span class="task-state ${task.status}">${statusLabel}</span></span></button>${done ? `<button class="btn ghost small-btn" data-action="undo-task" data-id="${task.id}">復原</button>` : ""}</article>`;
+}
+
+function minutesFromClock(clock) {
+  const match = /^(\d{1,2}):([0-5]\d)$/.exec(clock?.trim());
+  return match && (+match[1] < 24 || match[1] === "24" && match[2] === "00")
+    ? Number(match[1]) * 60 + Number(match[2])
+    : NaN;
+}
+
+function clockFromMinutes(minutes) {
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+}
+
+function weekBlocksByHour(day) {
+  const fixed = PERIODS.flatMap(([period, time]) => {
+    const cell = `${day}-${period}`;
+    const item = state.timetable[cell];
+    if (!item) return [];
+    if (item.type === "custom" && item.startCell && item.startCell !== cell) return [];
+    const title = item.type === "course"
+      ? sectionById(item.sectionId)?.name || "學校課程"
+      : item.title;
+    return [{ type: item.type, time: item.type === "custom" ? customActivityTime(item) || time : time, title }];
+  });
+  const tasks = state.tasks.filter(task => task.day === day)
+    .map(task => ({ type: "study", time: task.time, title: task.title, task }));
+  const hours = new Map();
+  for (const item of [...fixed, ...tasks]) {
+    const [startClock, endClock] = String(item.time || "").split(/[–—-]/);
+    const start = minutesFromClock(startClock);
+    const end = endClock ? minutesFromClock(endClock) : start + Number(item.task?.duration);
+    const visibleStart = Math.max(8 * 60, start);
+    const visibleEnd = Math.min(24 * 60, end);
+    if (!(visibleEnd > visibleStart)) continue;
+    const hour = Math.floor(visibleStart / 60);
+    if (!hours.has(hour)) hours.set(hour, []);
+    hours.get(hour).push({ ...item, start, end, offset: (visibleStart % 60) / 60, length: (visibleEnd - visibleStart) / 60 });
+  }
+  return hours;
+}
+
+function weekBlock(item) {
+  const time = `${clockFromMinutes(item.start)}–${clockFromMinutes(item.end)}`;
+  const name = item.task?.course || item.title;
+  const done = item.task && taskProgressPercent(item.task) === 100;
+  const label = escapeHtml([time, name, item.task && item.title, done && "已完成"].filter(Boolean).join("・"));
+  const style = `class="week-block ${item.type}" style="--block-offset:${item.offset};--block-length:${item.length}" title="${label}"`;
+  if (item.task) {
+    return `<button type="button" ${style} data-action="open-task-detail" data-id="${item.task.id}" aria-label="${label}"><strong>${escapeHtml(name)}</strong>${item.length >= .75 ? `<span>${escapeHtml(item.title)}</span>` : ""}${done ? '<span class="week-block-done" aria-hidden="true">✓</span>' : ""}</button>`;
+  }
+  return `<div ${style}><strong>${escapeHtml(name)}</strong><span class="visually-hidden">${time}</span></div>`;
 }
 
 function calendarPage() {
@@ -909,22 +1272,16 @@ function calendarPage() {
   const lastDay = days.at(-1)?.date;
   const weekRangeLabel = firstDay && lastDay ? `${firstDay.getMonth() + 1}/${firstDay.getDate()}－${lastDay.getMonth() + 1}/${lastDay.getDate()}` : "";
   const today = dateInputValue(dateForOffset());
-  const columns = days.map(day => ({ ...day, slots: dailyAgenda(day.day) }));
+  const columns = days.map(day => ({ ...day, hours: weekBlocksByHour(day.day) }));
   const header = columns.map(({ date, label, short }) => {
     const isToday = dateInputValue(date) === today;
     return `<th scope="col" ${isToday ? 'aria-current="date" class="current-day"' : ""}>週${label}<span>${short}${isToday ? "・今日" : ""}</span></th>`;
   }).join("");
-  const rows = PERIODS.map(([, time], index) => {
-    const cells = columns.map(({ slots }) => {
-      const item = slots[index];
-      if (item.type === "flex" || item.type === "rest") return "<td></td>";
-      if (item.type === "study") {
-        const done = taskProgressPercent(item.task) === 100;
-        return `<td class="study"><button type="button" data-action="open-task-detail" data-id="${item.task.id}"><strong>${escapeHtml(item.task.course)}</strong><span>${escapeHtml(item.title)}</span>${done ? "<small>已完成</small>" : ""}</button></td>`;
-      }
-      return `<td class="${item.type}"><strong>${escapeHtml(item.title)}</strong></td>`;
-    }).join("");
-    const [start, end] = time.split("–");
+  const rows = PERIODS.map((_, index) => {
+    const hour = index + 8;
+    const cells = columns.map(({ hours }) => `<td><div class="week-hour">${(hours.get(hour) || []).map(weekBlock).join("")}</div></td>`).join("");
+    const start = clockFromMinutes(hour * 60);
+    const end = clockFromMinutes((hour + 1) * 60);
     return `<tr><th scope="row"><span>${start}–</span><span>${end}</span></th>${cells}</tr>`;
   }).join("");
   const timetable = `<div class="week-table-scroll" role="region" aria-label="週課表，可橫向捲動" tabindex="0"><table class="week-table" aria-label="第 ${activeWeek + 1} 週課表" style="--day-columns:${days.length}"><thead><tr><th scope="col">時間</th>${header}</tr></thead><tbody>${rows}</tbody></table></div>`;
@@ -934,9 +1291,41 @@ function calendarPage() {
 }
 
 function courseAssessment(section, index = 0) {
+  if (section.syllabus) {
+    const assessments = section.syllabus.assessments;
+    const upcoming = assessments.filter(item => item.date.value && item.date.value >= dateInputValue())
+      .sort((a, b) => a.date.value.localeCompare(b.date.value));
+    const first = upcoming[0] || assessments[0];
+    return first ? {
+      title: first.title,
+      week: first.date.value || (first.date.week ? `第 ${first.date.week} 週` : "日期未確認"),
+      weight: first.weight.value == null ? "未確認" : `${first.weight.value}%`,
+    } : { title: "課綱未列評量", week: "", weight: "" };
+  }
+  if (section.category === "school") return { title: "待覆核課綱", week: "", weight: "" };
   const weeks = ["第 9 週", "第 10 週", "第 11 週"];
   const weights = ["30%", "25%", "35%"];
   return { title: index % 2 ? "期中作業" : "期中考", week: weeks[index % weeks.length], weight: weights[index % weights.length] };
+}
+
+function courseDataLabel(section) {
+  return section.syllabus ? "已覆核" : section.category === "school" ? "課綱待覆核" : "示範資料";
+}
+
+function savedAssessmentDetails(section, fallback) {
+  if (section.category === "school" && !section.syllabus) {
+    return "<p>可從課表點選這門課，選取班別後覆核課綱。</p>";
+  }
+  if (!section.syllabus) {
+    return `<div class="assessment-highlight"><strong>${escapeHtml(fallback.title)}</strong><span>${escapeHtml(fallback.week)}・占比 ${escapeHtml(fallback.weight)}</span></div><div class="source-note">來源：示範課綱</div>`;
+  }
+  const rows = section.syllabus.assessments.map(item => {
+    const timing = item.date.value || (item.date.week ? `第 ${item.date.week} 週` : "日期未確認");
+    const weight = item.weight.value == null ? "" : `・占比 ${item.weight.value}%`;
+    const scope = item.scope.value.join("、");
+    return `<div class="assessment-highlight"><strong>${escapeHtml(item.title)}</strong><span>${escapeHtml(timing + weight)}</span>${scope ? `<span>範圍 ${escapeHtml(scope)}</span>` : ""}${item.note ? `<span>${escapeHtml(item.note)}</span>` : ""}</div>`;
+  });
+  return `${rows.join("") || "<p>課綱未列評量。</p>"}<div class="source-note">來源 ${Syllabus.sourceLinks(section.syllabus.source.sources) || "中央大學課綱"}・已儲存的個人覆核版</div>`;
 }
 
 function coursesPage() {
@@ -947,13 +1336,13 @@ function coursesPage() {
     const assessment = courseAssessment(active, sections.indexOf(active));
     const tasks = state.tasks.filter(task => task.courseId === active.id);
     const supplement = state.courseSupplements?.[active.id];
-    return shell(`<section class="content stack-lg course-detail-page"><button class="back-link" data-action="close-course-detail">返回所有課程</button><div class="course-detail-hero"><div><span class="course-category ${active.category}">${active.category === "required" ? "必修" : "通識"}</span><h1 class="page-title">${active.name}</h1><p>${active.code}・${active.teacher}・${formatSectionTimes(active)}</p></div><span class="status confirmed">已分析</span></div><div class="course-detail-grid"><section class="card stack"><h2 class="section-title">最近評量</h2><div class="assessment-highlight"><strong>${assessment.title}</strong><span>${assessment.week}・占比 ${assessment.weight}</span></div><div class="source-note">來源：Mock 課綱分析，可由後端結果替換。</div></section><section class="card stack"><h2 class="section-title">個人學習條件</h2><div class="detail-pairs"><span>熟悉度<strong>${preference.familiarity}</strong></span><span>難度<strong>${preference.difficulty}</strong></span><span>目標<strong>${preference.targetScore} 分</strong></span><span>單次長度<strong>${globalStudySettings().sessionMinutes} 分鐘（共用）</strong></span></div><button class="btn secondary" data-action="edit-learning-settings">修改條件</button></section><section class="card stack course-task-section"><div class="row-between"><h2 class="section-title">AI 產生的任務</h2><span>${tasks.length} 個</span></div>${tasks.length ? tasks.map(task => taskCard(task)).join("") : `<div class="empty-results">目前沒有這門課的任務</div>`}</section><section class="card stack"><h2 class="section-title">補充資料</h2><p class="muted">${supplement?.note || "尚未提供額外文字或圖片。"}</p><button class="btn secondary" data-action="edit-learning-settings">前往補充資料</button></section></div></section>`, "課程詳情");
+    return shell(`<section class="content stack-lg course-detail-page"><button class="back-link" data-action="close-course-detail">返回所有課程</button><div class="course-detail-hero"><div><span class="course-category ${active.category}">${courseCategoryLabel(active)}</span><h1 class="page-title">${escapeHtml(active.name)}</h1><p>${escapeHtml(active.code)}・${escapeHtml(active.teacher)}・${formatSectionTimes(active)}</p></div><span class="status confirmed">${courseDataLabel(active)}</span></div><div class="course-detail-grid"><section class="card stack"><h2 class="section-title">最近評量</h2>${savedAssessmentDetails(active, assessment)}</section><section class="card stack"><h2 class="section-title">個人學習條件</h2><div class="detail-pairs"><span>熟悉度<strong>${preference.familiarity}</strong></span><span>難度<strong>${preference.difficulty}</strong></span><span>目標<strong>${preference.targetScore} 分</strong></span><span>單次長度<strong>${globalStudySettings().sessionMinutes} 分鐘（共用）</strong></span></div><button class="btn secondary" data-action="edit-learning-settings">修改條件</button></section><section class="card stack course-task-section"><div class="row-between"><h2 class="section-title">示範排程任務</h2><span>${tasks.length} 個</span></div>${tasks.length ? tasks.map(task => taskCard(task)).join("") : `<div class="empty-results">目前沒有這門課的任務</div>`}</section><section class="card stack"><h2 class="section-title">補充資料</h2><p class="muted">${supplement?.note || "尚未提供額外文字或圖片。"}</p><button class="btn secondary" data-action="edit-learning-settings">前往補充資料</button></section></div></section>`, "課程詳情");
   }
   const cards = sections.map((section, index) => {
     const assessment = courseAssessment(section, index);
     const preference = coursePreference(section.id);
     const tasks = state.tasks.filter(task => task.courseId === section.id && !task.done);
-    return `<article class="course-overview-card"><div class="row-between"><span class="course-category ${section.category}">${section.category === "required" ? "必修" : "通識"}</span><span class="status ai">已分析</span></div><div><h2>${section.name}</h2><p>${section.code}・${section.teacher}</p></div><div class="course-overview-meta"><span>最近評量<strong>${assessment.title}・${assessment.week}</strong></span><span>熟悉度<strong>${preference.familiarity}</strong></span><span>待完成<strong>${tasks.length} 個任務</strong></span></div><button class="btn secondary block" data-action="open-course-detail" data-section-id="${section.id}">查看課程詳情</button></article>`;
+    return `<article class="course-overview-card"><div class="row-between"><span class="course-category ${section.category}">${courseCategoryLabel(section)}</span><span class="status ai">${courseDataLabel(section)}</span></div><div><h2>${escapeHtml(section.name)}</h2><p>${escapeHtml(section.code)}・${escapeHtml(section.teacher)}</p></div><div class="course-overview-meta"><span>最近評量<strong>${escapeHtml([assessment.title, assessment.week].filter(Boolean).join("・"))}</strong></span><span>熟悉度<strong>${preference.familiarity}</strong></span><span>待完成<strong>${tasks.length} 個任務</strong></span></div><button class="btn secondary block" data-action="open-course-detail" data-section-id="${section.id}">查看課程詳情</button></article>`;
   }).join("") || `<div class="card soft">目前尚未加入課程。</div>`;
   return shell(`<section class="content stack-lg courses-page"><div class="row-between"><div><div class="eyebrow">課程中心</div><h1 class="page-title">本學期課程</h1><p class="muted">集中查看評量、學習條件、任務與補充資料。</p></div><button class="btn primary" data-action="add-another">調整課表</button></div><div class="course-overview-grid">${cards}</div></section>`, "課程");
 }
@@ -1047,7 +1436,7 @@ function taskModal(id) {
 
 function completionModal(id) {
   const task = state.tasks.find(item => item.id === id);
-  return `<div class="modal-backdrop" role="dialog" aria-modal="true"><section class="modal stack-lg"><div><div class="eyebrow">完成任務</div><h2 class="page-title">記錄實際狀況</h2><p class="muted">${task.course}・${task.title}</p></div><form id="completion-form" class="stack"><div class="field"><label for="actual-minutes">實際花費時間</label><input id="actual-minutes" name="actualMinutes" type="number" min="5" max="240" value="${task.duration}" /></div><div class="field"><label for="completion-difficulty">實際感受</label><select id="completion-difficulty" name="difficulty"><option>比預期簡單</option><option selected>符合預期</option><option>比預期困難</option></select></div></form><div class="button-grid"><button class="btn secondary" data-action="close-modal">取消</button><button class="btn primary" data-action="confirm-complete" data-id="${id}">儲存並完成</button></div></section></div>`;
+  return `<div class="modal-backdrop" role="dialog" aria-modal="true"><section class="modal stack-lg"><div><div class="eyebrow">完成任務</div><h2 class="page-title">記錄實際狀況</h2><p class="muted">${escapeHtml(task.course)}・${task.title}</p></div><form id="completion-form" class="stack"><div class="field"><label for="actual-minutes">實際花費時間</label><input id="actual-minutes" name="actualMinutes" type="number" min="5" max="240" value="${task.duration}" /></div><div class="field"><label for="completion-difficulty">實際感受</label><select id="completion-difficulty" name="difficulty"><option>比預期簡單</option><option selected>符合預期</option><option>比預期困難</option></select></div></form><div class="button-grid"><button class="btn secondary" data-action="close-modal">取消</button><button class="btn primary" data-action="confirm-complete" data-id="${id}">儲存並完成</button></div></section></div>`;
 }
 
 function replanPreviewModal(task, reason, progress = "0") {
@@ -1065,7 +1454,7 @@ function taskDetailModal(id) {
     : task.status === "in_progress"
       ? `<button class="btn primary" data-action="complete-task" data-id="${task.id}">完成任務</button>`
       : `<button class="btn primary" data-action="start-task" data-id="${task.id}">開始任務</button>`;
-  return `<div class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="task-detail-title"><section class="modal stack-lg"><div class="row-between"><div><div class="eyebrow">任務詳情</div><h2 id="task-detail-title" class="page-title">${task.title}</h2></div><button class="btn ghost small-btn" data-action="close-modal">關閉</button></div><div class="task-detail-status"><span class="task-priority-label ${task.priority}">${task.priority === "high" ? "高優先" : task.priority === "low" ? "低優先" : "一般優先"}</span><span class="task-state ${task.status}">${done ? "已完成" : task.status === "in_progress" ? "進行中" : task.status === "rescheduled" ? "已改期" : "待完成"}</span></div><div class="detail-pairs"><span>科目<strong>${task.course}</strong></span><span>安排時間<strong>${task.dateLabel} ${task.time}</strong></span><span>預估時間<strong>${task.duration} 分鐘</strong></span><span>截止時間<strong>${task.dueDate}</strong></span><span>任務來源<strong>${task.source}</strong></span><span>任務類型<strong>${task.type === "practice" ? "練習" : task.type === "preview" ? "預習" : "複習"}</strong></span></div><div class="card primary-soft small"><strong>AI 排程理由</strong><br>${task.rationale}</div><div class="task-detail-actions">${!done ? `<button class="btn secondary" data-action="task-not-done" data-id="${task.id}">今天做不完</button>` : ""}${action}</div></section></div>`;
+  return `<div class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="task-detail-title"><section class="modal stack-lg"><div class="row-between"><div><div class="eyebrow">任務詳情</div><h2 id="task-detail-title" class="page-title">${task.title}</h2></div><button class="btn ghost small-btn" data-action="close-modal">關閉</button></div><div class="task-detail-status"><span class="task-priority-label ${task.priority}">${task.priority === "high" ? "高優先" : task.priority === "low" ? "低優先" : "一般優先"}</span><span class="task-state ${task.status}">${done ? "已完成" : task.status === "in_progress" ? "進行中" : task.status === "rescheduled" ? "已改期" : "待完成"}</span></div><div class="detail-pairs"><span>科目<strong>${escapeHtml(task.course)}</strong></span><span>安排時間<strong>${task.dateLabel} ${task.time}</strong></span><span>預估時間<strong>${task.duration} 分鐘</strong></span><span>截止時間<strong>${task.dueDate}</strong></span><span>任務來源<strong>${task.source}</strong></span><span>任務類型<strong>${task.type === "practice" ? "練習" : task.type === "preview" ? "預習" : "複習"}</strong></span></div><div class="card primary-soft small"><strong>AI 排程理由</strong><br>${escapeHtml(task.rationale)}</div><div class="task-detail-actions">${!done ? `<button class="btn secondary" data-action="task-not-done" data-id="${task.id}">今天做不完</button>` : ""}${action}</div></section></div>`;
 }
 
 function settingsModal() {
@@ -1088,6 +1477,8 @@ function resetPlannerModal() {
 function goToSetupTarget(button) {
   const stage = Number(button.dataset.stage);
   if (button.disabled || stage > state.highestSetupStage) return;
+  const profileForm = document.querySelector("#profile-form");
+  if (stage > 1 && profileForm && !saveProfile(profileForm)) return;
   state.setupStep = Number(button.dataset.setupTarget);
   state.setupComplete = false;
   save();
@@ -1095,13 +1486,176 @@ function goToSetupTarget(button) {
   window.scrollTo(0, 0);
 }
 
+function paintSlotCourses(picker, search) {
+  const status = picker.querySelector("[data-slot-courses-status]");
+  status.hidden = !search.loading && !search.error;
+  status.textContent = search.loading ? "正在載入這個時段的中央大學課程…" : search.error;
+  picker.querySelector('[data-action="retry-slot-courses"]').hidden = !search.error;
+  const results = picker.querySelector("#course-results");
+  results.innerHTML = status.hidden ? courseResults(search.keyword, search.cell) : "";
+  bindInteractiveControls(results);
+}
+
+async function loadSlotCourses(picker) {
+  const cell = state.activeCell;
+  const keyword = picker.querySelector("#course-search").value;
+  const search = { cell, keyword, sections: [], loading: true, error: "" };
+  syllabusSearch = search;
+  paintSlotCourses(picker, search);
+  try {
+    const [day, period] = cell.split("-");
+    const rows = await Syllabus.bySlot(SCHOOL_SEMESTER, day, period);
+    search.sections = rows.map(row => Syllabus.toSection(row))
+      .filter(section => section && sectionCells(section).includes(cell));
+  } catch {
+    search.error = "無法載入課程，請重新載入課程。";
+  } finally {
+    search.loading = false;
+    if (picker.isConnected && syllabusSearch === search && state.activeCell === cell) paintSlotCourses(picker, search);
+  }
+}
+
+function prepareSlotPicker() {
+  const picker = document.querySelector("[data-slot-picker]");
+  if (!picker || !realCoursePicker()) return;
+  if (syllabusSearch?.cell === state.activeCell && !syllabusSearch.loading) {
+    paintSlotCourses(picker, syllabusSearch);
+  } else {
+    loadSlotCourses(picker);
+  }
+}
+
+function showSyllabusReview(review, message = "") {
+  const { section, draft, outdated } = review;
+  const editor = draft ? `
+    ${outdated ? '<section class="card soft stack"><p>共用課綱已有更新。切換至最新分析會更換此視窗的草稿。</p><button class="btn secondary" data-action="latest-syllabus-review">重新覆核最新分析</button></section>' : ""}
+    ${Syllabus.editor(draft)}` : "";
+  openDynamicModal(`<div class="modal-backdrop course-picker-backdrop syllabus-dialog" role="dialog" aria-modal="true" aria-labelledby="syllabus-review-title"><section class="modal course-picker syllabus-review stack">
+    <h2 id="syllabus-review-title" class="page-title">覆核課綱</h2>
+    <p>${escapeHtml(section.name)}・${escapeHtml(section.code)}・${escapeHtml(section.teacher)}</p>
+    <p class="small" role="status" data-syllabus-review-status>${escapeHtml(message)}</p>
+    <fieldset class="syllabus-editor">${editor}</fieldset>
+    <div class="button-grid">
+      <button class="btn secondary" data-action="back-syllabus-picker">取消</button>
+      ${draft ? '<button class="btn primary" data-action="save-syllabus-review">確認並儲存個人課程</button>'
+        : `<button class="btn primary" data-action="retry-syllabus-review" ${review.busy ? "disabled" : ""}>重試</button>`}
+    </div>
+  </section></div>`);
+}
+
+async function openSyllabusReview(section) {
+  if (syllabusReview?.section.id === section.id && syllabusReview.draft) {
+    showSyllabusReview(syllabusReview);
+    return;
+  }
+  const review = { section, busy: true };
+  syllabusReview = review;
+  showSyllabusReview(review, "正在取得課綱。首次擷取可能需要數分鐘。");
+  const dialog = document.querySelector(".syllabus-dialog");
+  try {
+    const result = await Syllabus.load(section);
+    if (syllabusReview !== review || !dialog.isConnected) return;
+    Object.assign(review, result, { busy: false });
+    showSyllabusReview(review);
+  } catch (error) {
+    if (syllabusReview !== review || !dialog.isConnected) return;
+    review.busy = false;
+    showSyllabusReview(review, `無法取得課綱。 ${error.message}`);
+  }
+}
+
+function setReviewBusy(dialog, busy) {
+  dialog.querySelector("fieldset").disabled = busy;
+  dialog.querySelectorAll(".button-grid button").forEach(button => { button.disabled = busy; });
+}
+
+async function refreshSyllabusReview() {
+  const review = syllabusReview;
+  const dialog = document.querySelector(".syllabus-dialog");
+  if (!review?.draft || review.busy || !dialog) return;
+  review.busy = true;
+  setReviewBusy(dialog, true);
+  const status = dialog.querySelector("[data-syllabus-review-status]");
+  status.textContent = "正在取得最新分析…";
+  try {
+    const draft = await Syllabus.latest(review.section);
+    if (!dialog.isConnected) return;
+    Object.assign(review, { draft, outdated: false, reReview: true });
+    showSyllabusReview(review, "請確認最新分析後再儲存。");
+  } catch (error) {
+    status.textContent = `無法取得最新分析。 ${error.message}`;
+  } finally {
+    review.busy = false;
+    setReviewBusy(dialog, false);
+  }
+}
+
+function removeSectionConflicts(conflicts) {
+  const sections = new Set(conflicts.map(cell => state.timetable[cell])
+    .filter(item => item?.type === "course").map(item => item.sectionId));
+  sections.forEach(removeSection);
+  conflicts.forEach(removeCustomActivity);
+}
+
+async function saveSyllabusReview(replace = false) {
+  const review = syllabusReview;
+  if (!review?.draft || review.busy) return;
+  const section = Syllabus.toSection(review.section, review.draft.course);
+  if (!section || !sectionCells(section).includes(state.activeCell)) {
+    showSyllabusReview(review, "課綱中的上課時段與此格不符，請重新從對應時段選課。");
+    return;
+  }
+  const conflicts = sectionConflicts(section);
+  if (conflicts.length && !replace) {
+    openDynamicModal(conflictModal(section, conflicts, true));
+    return;
+  }
+  if (replace) showSyllabusReview(review);
+  const dialog = document.querySelector(".syllabus-dialog");
+  if (!dialog) return;
+  const status = dialog.querySelector("[data-syllabus-review-status]");
+  review.busy = true;
+  setReviewBusy(dialog, true);
+  status.textContent = "正在儲存個人課程…";
+  try {
+    const saved = await Syllabus.saveCourse(section, review.draft, globalStudySettings(), Boolean(review.reReview));
+    const previous = state;
+    state = {
+      ...state,
+      timetable: { ...state.timetable },
+      importedSections: { ...state.importedSections, [section.id]: { ...section, syllabus: saved } },
+      activeCell: "",
+      pendingSectionId: "",
+    };
+    try {
+      removeSectionConflicts(conflicts);
+      applySection(section);
+      save();
+    } catch (error) {
+      state = previous;
+      throw error;
+    }
+    syllabusReview = null;
+    syllabusSearch = null;
+    showToast(`已儲存並加入「${escapeHtml(section.name)}」，共 ${sectionCells(section).length} 個時段。`);
+  } catch (error) {
+    status.textContent = `儲存失敗。 ${error.message}`;
+  } finally {
+    review.busy = false;
+    setReviewBusy(dialog, false);
+  }
+}
+
 function handleCourseOption(courseOption) {
+  const imported = syllabusSearch?.cell === state.activeCell
+    && syllabusSearch.sections.find(section => section.id === courseOption.dataset.courseId);
+  if (imported) return openSyllabusReview(imported);
   const section = COURSE_CATALOG.find(item => item.id === courseOption.dataset.courseId);
   if (!section) return;
   const alreadySelected = Object.values(state.timetable).some(item => item?.type === "course" && item.sectionId === section.id);
   if (alreadySelected) {
     state.activeCell = "";
-    showToast(`「${section.name}・${section.teacher}」已經在課表中。`);
+    showToast(`「${escapeHtml(section.name)}・${escapeHtml(section.teacher)}」已經在課表中。`);
     return;
   }
   const conflicts = sectionConflicts(section);
@@ -1114,10 +1668,28 @@ function handleCourseOption(courseOption) {
   applySection(section);
   state.activeCell = "";
   save();
-  showToast(`已加入「${section.name}」，共填入 ${sectionCells(section).length} 個時段。`);
+  showToast(`已加入「${escapeHtml(section.name)}」，共填入 ${sectionCells(section).length} 個時段。`);
 }
 
 function bindInteractiveControls(root = document) {
+  root.querySelectorAll("#nickname:not([data-nickname-bound])").forEach(input => {
+    const form = input.form;
+    input.dataset.nicknameBound = "true";
+    input.addEventListener("compositionstart", () => { form.dataset.composing = "true"; });
+    input.addEventListener("compositionend", () => {
+      form.dataset.composing = "false";
+      updateProfileDraft(input);
+    });
+    input.addEventListener("input", event => {
+      event.stopPropagation();
+      if (!event.isComposing) updateProfileDraft(input, false);
+    });
+    input.addEventListener("keydown", event => {
+      if (event.key === "Enter" && (event.isComposing || event.keyCode === 229 || form.dataset.composing === "true")) {
+        event.stopPropagation();
+      }
+    });
+  });
   root.querySelectorAll("[data-custom-activity-input]:not([data-activity-bound])").forEach(input => {
     input.dataset.activityBound = "true";
     ["pointerdown", "click", "input", "compositionstart", "compositionend"].forEach(type => {
@@ -1125,7 +1697,7 @@ function bindInteractiveControls(root = document) {
     });
     input.addEventListener("keydown", event => {
       event.stopPropagation();
-      if (event.key !== "Enter" || event.isComposing) return;
+      if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
       event.preventDefault();
       handleFormSubmit(input.closest("form"));
     });
@@ -1164,7 +1736,21 @@ function render() {
   } else {
     html = ({ today: todayPage, calendar: calendarPage, courses: coursesPage, progress: progressPage }[state.route] || todayPage)();
   }
+  // Keep the animation in place when the shared header is rendered again.
+  const mascotParts = [".mascot-runner", ".mascot-sprite", ".mascot-flyer", ".mascot-bird"];
+  const mascotTimes = mascotParts.map(selector => app.querySelector(selector)?.getAnimations?.()[0]?.currentTime);
   app.innerHTML = html;
+  mascotParts.forEach((selector, index) => {
+    const animation = app.querySelector(selector)?.getAnimations?.()[0];
+    if (animation && mascotTimes[index] != null) animation.currentTime = mascotTimes[index];
+  });
+  const mascotToggle = app.querySelector(".mascot-toggle");
+  mascotToggle?.addEventListener("click", () => {
+    mascotPaused = !mascotPaused;
+    mascotToggle.closest(".topbar").classList.toggle("is-paused", mascotPaused);
+    mascotToggle.setAttribute("aria-pressed", String(mascotPaused));
+    mascotToggle.firstElementChild.textContent = mascotPaused ? "▶" : "Ⅱ";
+  });
   bindInteractiveControls(app);
   app.querySelectorAll("[data-nav]").forEach(button => {
     button.addEventListener("click", event => {
@@ -1175,10 +1761,7 @@ function render() {
   app.querySelectorAll("[data-view-mode]").forEach(button => {
     button.addEventListener("click", event => {
       event.stopPropagation();
-      viewPreference = button.dataset.viewMode;
-      localStorage.setItem(VIEW_MODE_KEY, viewPreference);
-      applyViewMode();
-      render();
+      setViewPreference(button.dataset.viewMode);
     });
   });
   app.querySelectorAll("[data-calendar-day]").forEach(button => {
@@ -1198,11 +1781,16 @@ function render() {
     });
   });
   if (!state.setupComplete && state.setupStep === 1) {
+    if (realCoursePicker() && !catalogWarmup) {
+      catalogWarmup = true;
+      Syllabus.bySlot(SCHOOL_SEMESTER, "mon", "1").catch(() => {});
+    }
     if (state.pendingSectionId) {
       const section = COURSE_CATALOG.find(item => item.id === state.pendingSectionId);
       if (section) document.body.insertAdjacentHTML("beforeend", conflictModal(section, sectionConflicts(section)));
     } else if (state.activeCell) {
       document.body.insertAdjacentHTML("beforeend", coursePicker(state.activeCell));
+      prepareSlotPicker();
     }
     bindInteractiveControls(document.body);
   }
@@ -1227,6 +1815,33 @@ function updateCoursePreference(target) {
   state.coursePreferences ||= {};
   state.coursePreferences[sectionId] = { ...coursePreference(sectionId), [field]: target.value };
   save();
+  return true;
+}
+
+function setViewPreference(mode) {
+  viewPreference = mode;
+  localStorage.setItem(VIEW_MODE_KEY, mode);
+  applyViewMode();
+  app.querySelectorAll("button[data-view-mode]").forEach(button => {
+    const selected = button.dataset.viewMode === mode;
+    button.classList.toggle("active", selected);
+    button.setAttribute("aria-pressed", String(selected));
+  });
+}
+
+function updateProfileDraft(input, persist = true) {
+  const form = input.form;
+  if (form?.id !== "profile-form" || !input.name) return false;
+  state.profile = { ...state.profile, [input.name]: input.value };
+  form.querySelector(`#${input.name}`)?.removeAttribute("aria-invalid");
+  form.querySelector(".profile-error").hidden = true;
+  if (input.name === "school") {
+    const support = form.querySelector("#school-support");
+    const isNcu = input.value === "ncu";
+    support.classList.toggle("supported", isNcu);
+    support.innerHTML = schoolSupportText(isNcu);
+  }
+  if (persist) save();
   return true;
 }
 
@@ -1268,6 +1883,7 @@ function openDynamicModal(html) {
   document.querySelectorAll(".modal-backdrop").forEach(modal => modal.remove());
   document.body.insertAdjacentHTML("beforeend", html);
   bindInteractiveControls(document.body);
+  prepareSlotPicker();
 }
 
 function handleActionButton(actionButton) {
@@ -1294,14 +1910,38 @@ function handleActionButton(actionButton) {
       window.scrollTo(0, 0);
     },
     "goto-setup-step": () => goToSetupTarget(actionButton),
+    "retry-slot-courses": () => loadSlotCourses(actionButton.closest("[data-slot-picker]")),
+    "open-custom-activity": () => openActivityDialog(),
+    "close-custom-activity": () => actionButton.closest("dialog").close(),
     "open-cell": () => {
-      state.activeCell = actionButton.dataset.cell;
+      const cell = actionButton.dataset.cell;
+      if (state.timetable[cell]?.type === "custom") {
+        if (resolvedViewMode() === "mobile") {
+          openActivityDialog({ editCell: cell });
+          return;
+        }
+        showActivityForm({ editCell: cell }, "custom-activity");
+        document.querySelector("#timetable-activities").scrollIntoView({ block: "nearest" });
+        return;
+      }
+      syllabusSearch = null;
+      syllabusReview = null;
+      state.activeCell = cell;
       save();
-      render();
+      openDynamicModal(coursePicker(cell));
     },
     "start-setup": () => setState({ setupStep: 1 }),
     "profile-next": () => saveProfileAndContinue(),
-    "add-custom-activity": () => handleFormSubmit(actionButton.closest("form")),
+    "cancel-custom-activity": () => {
+      const dialog = actionButton.closest("dialog");
+      if (dialog) dialog.close();
+      else showActivityForm({}, "custom-activity");
+    },
+    "remove-custom-activity": () => {
+      removeCustomActivity(actionButton.form.dataset.editCell);
+      save();
+      renderAtCurrentScroll();
+    },
     "save-study-settings": () => saveStudySettings(),
     "accept-imported-data": () => setState({ setupStep: 4, usedImportedData: true }),
     "sync-school-data": () => showToast("已完成同步，目前資料是最新版本。"),
@@ -1309,7 +1949,7 @@ function handleActionButton(actionButton) {
     "load-demo": () => setState({ setupComplete: true, setupStep: 5, route: "today" }),
     "back-onboarding": () => setState({ setupStep: 0 }),
     "back-profile": () => { setState({ setupStep: 0 }); window.scrollTo(0, 0); },
-    "generate-demo-timetable": () => generateDemoTimetable(),
+    "generate-demo-timetable": () => generateDemoTimetable(actionButton),
     "timetable-next": () => continueFromTimetable(),
     "save-course-supplement": () => {
       const { sectionId, supplement } = currentSupplement();
@@ -1332,7 +1972,6 @@ function handleActionButton(actionButton) {
     "remove-course": () => {
       const current = state.timetable[state.activeCell];
       if (current?.type === "course") removeSection(current.sectionId);
-      else delete state.timetable[state.activeCell];
       state.activeCell = "";
       document.querySelector(".modal-backdrop")?.remove();
       save();
@@ -1344,21 +1983,23 @@ function handleActionButton(actionButton) {
       document.querySelector(".modal-backdrop")?.remove();
       save();
     },
+    "back-syllabus-picker": () => openDynamicModal(coursePicker(state.activeCell)),
+    "retry-syllabus-review": () => openSyllabusReview(syllabusReview.section),
+    "latest-syllabus-review": () => refreshSyllabusReview(),
+    "save-syllabus-review": () => saveSyllabusReview(),
+    "cancel-syllabus-conflict": () => showSyllabusReview(syllabusReview),
+    "save-conflicting-syllabus": () => saveSyllabusReview(true),
     "confirm-section-replace": () => {
       const section = COURSE_CATALOG.find(item => item.id === state.pendingSectionId);
       if (!section) return;
       const conflicts = sectionConflicts(section);
-      const oldSections = new Set(conflicts.map(cell => state.timetable[cell]).filter(item => item?.type === "course").map(item => item.sectionId));
-      oldSections.forEach(removeSection);
-      conflicts.forEach(cell => {
-        if (state.timetable[cell]?.type === "custom") delete state.timetable[cell];
-      });
+      removeSectionConflicts(conflicts);
       applySection(section);
       state.pendingSectionId = "";
       state.activeCell = "";
       document.querySelector(".modal-backdrop")?.remove();
       save();
-      showToast(`已取代衝突行程並加入「${section.name}」。`);
+      showToast(`已取代衝突行程並加入「${escapeHtml(section.name)}」。`);
     },
     "back-course": () => setState({ setupStep: 1 }),
     "confirm-assessment": () => setState({ setupStep: 4 }),
@@ -1471,15 +2112,27 @@ function handleActionButton(actionButton) {
 
 function handleFormSubmit(formElement) {
   if (formElement.id === "custom-activity-form") {
-    const title = new FormData(formElement).get("title")?.trim();
-    if (!title) return;
-    const existing = state.timetable[state.activeCell];
-    if (existing?.type === "course") removeSection(existing.sectionId);
-    state.timetable[state.activeCell] = { type: "custom", title };
-    state.activeCell = "";
-    document.querySelector(".modal-backdrop")?.remove();
+    const form = new FormData(formElement);
+    const title = form.get("title")?.trim();
+    const endMinutes = Number(form.get("endMinutes"));
+    const editCell = formElement.dataset.editCell;
+    const cell = editCell || form.get("startCell");
+    const current = state.timetable[cell];
+    const canSave = editCell ? current?.type === "custom" : !current;
+    const range = cell && canSave ? customActivityRange(cell) : null;
+    if (!title || !range || endMinutes <= range.start || endMinutes > range.limit || !Number.isInteger(endMinutes) || endMinutes % 5 !== 0) {
+      const error = formElement.querySelector("[data-activity-error]");
+      error.textContent = title ? "請選擇未與其他項目重疊的結束時間。" : "請輸入其他行程名稱。";
+      error.hidden = false;
+      return;
+    }
+    removeCustomActivity(cell);
+    const entry = { type: "custom", title, startCell: range.startCell, endMinutes };
+    range.cells.slice(0, Math.ceil((endMinutes - range.start) / 60)).forEach(cell => {
+      state.timetable[cell] = entry;
+    });
     save();
-    render();
+    renderAtCurrentScroll();
     return;
   }
   if (formElement.id === "study-settings-form") {
@@ -1533,25 +2186,7 @@ document.addEventListener("change", async (event) => {
   if (updatePlanRange(event.target)) return;
   if (updateGlobalStudySetting(event.target)) return;
   if (updateCoursePreference(event.target)) return;
-  if (event.target.id === "school") {
-    const form = event.target.form;
-    state.profile = { ...state.profile, ...Object.fromEntries(new FormData(form).entries()) };
-    save();
-    const support = document.querySelector("#school-support");
-    if (support) {
-      const isNcu = event.target.value === "ncu";
-      support.classList.toggle("supported", isNcu);
-      support.innerHTML = isNcu
-        ? `<strong>中央大學資料可用</strong><span>下一頁可搜尋課號、課名或授課老師。</span>`
-        : `<strong>選擇中央大學即可串接</strong><span>原型會先使用模擬課程資料，之後替換為後端 API。</span>`;
-    }
-    return;
-  }
-  if (event.target.form?.id === "profile-form" && event.target.name) {
-    state.profile = { ...state.profile, [event.target.name]: event.target.value };
-    save();
-    return;
-  }
+  if (updateProfileDraft(event.target)) return;
   if (event.target.dataset.assessment) {
     state.assessment[event.target.dataset.assessment] = event.target.value;
     save();
@@ -1559,6 +2194,10 @@ document.addEventListener("change", async (event) => {
 });
 
 document.addEventListener("input", (event) => {
+  if (event.target.dataset.reviewPath && syllabusReview?.draft) {
+    Syllabus.edit(syllabusReview.draft, event.target);
+    return;
+  }
   if (updatePlanRange(event.target)) return;
   if (updateGlobalStudySetting(event.target)) return;
   if (updateCoursePreference(event.target)) return;
@@ -1569,12 +2208,15 @@ document.addEventListener("input", (event) => {
     save();
     return;
   }
-  if (event.target.form?.id === "profile-form" && event.target.name) {
-    state.profile = { ...state.profile, [event.target.name]: event.target.value };
-    save();
+  if (updateProfileDraft(event.target)) return;
+  if (event.target.id !== "course-search") return;
+  if (realCoursePicker()) {
+    if (syllabusSearch?.cell === state.activeCell) {
+      syllabusSearch.keyword = event.target.value;
+      paintSlotCourses(event.target.closest("[data-slot-picker]"), syllabusSearch);
+    }
     return;
   }
-  if (event.target.id !== "course-search") return;
   const results = document.querySelector("#course-results");
   if (results) {
     results.innerHTML = courseResults(event.target.value, state.activeCell);
@@ -1612,7 +2254,7 @@ document.addEventListener("click", (event) => {
   const customOption = event.target.closest("[data-select-value]");
   if (customOption) {
     const customSelect = customOption.closest("[data-custom-select]");
-    const input = customSelect?.querySelector("input[data-preference], input[data-global-preference]");
+    const input = customSelect?.querySelector('input[data-preference], input[data-global-preference], input[data-profile-select], input[data-activity-select]');
     if (!customSelect || !input) return;
     input.value = customOption.dataset.selectValue;
     customSelect.querySelector("[data-select-label]").textContent = customOption.textContent.trim();
@@ -1625,7 +2267,16 @@ document.addEventListener("click", (event) => {
     const trigger = customSelect.querySelector(".custom-select-trigger");
     menu.hidden = true;
     trigger.setAttribute("aria-expanded", "false");
-    updateGlobalStudySetting(input) || updateCoursePreference(input);
+    if (input.dataset.activitySelect !== undefined && input.name !== "endMinutes") {
+      const values = new FormData(input.form);
+      showActivityForm({
+        day: values.get("day"),
+        startCell: values.get("startCell"),
+        title: values.get("title"),
+      }, trigger.id);
+      return;
+    }
+    updateProfileDraft(input) || updateGlobalStudySetting(input) || updateCoursePreference(input);
     trigger.focus();
     return;
   }
@@ -1651,10 +2302,7 @@ document.addEventListener("click", (event) => {
   }
   const viewModeButton = event.target.closest("[data-view-mode]");
   if (viewModeButton) {
-    viewPreference = viewModeButton.dataset.viewMode;
-    localStorage.setItem(VIEW_MODE_KEY, viewPreference);
-    applyViewMode();
-    render();
+    setViewPreference(viewModeButton.dataset.viewMode);
     return;
   }
   const navButton = event.target.closest("[data-nav]");
@@ -1676,6 +2324,19 @@ document.addEventListener("click", (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && document.querySelector("[data-syllabus-conflict]")) {
+    showSyllabusReview(syllabusReview);
+    event.preventDefault();
+    return;
+  }
+  if (event.key === "Escape" && document.querySelector(".syllabus-dialog")) {
+    if (!syllabusReview.draft || !syllabusReview.busy) openDynamicModal(coursePicker(state.activeCell));
+    event.preventDefault();
+    return;
+  }
+  const customSelect = event.target.closest?.("[data-custom-select]");
+  if (event.key === "Escape" && event.target.closest?.("#mobile-activity-dialog")
+      && !customSelect?.querySelector(".custom-select-menu:not([hidden])")) return;
   if (event.key === "Escape" && document.querySelector(".modal-backdrop")) {
     state.activeCell = "";
     state.pendingSectionId = "";
@@ -1684,7 +2345,6 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     return;
   }
-  const customSelect = event.target.closest?.("[data-custom-select]");
   if (!customSelect) return;
   const menu = customSelect.querySelector(".custom-select-menu");
   const trigger = customSelect.querySelector(".custom-select-trigger");
@@ -1711,14 +2371,8 @@ document.addEventListener("keydown", (event) => {
 });
 
 if ("serviceWorker" in navigator) {
-  let refreshingForUpdate = false;
-  navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (refreshingForUpdate) return;
-    refreshingForUpdate = true;
-    window.location.reload();
-  });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=45", { updateViaCache: "none" })
+    navigator.serviceWorker.register("./sw.js?v=68", { updateViaCache: "none" })
       .then(registration => registration.update())
       .catch(() => {});
   });

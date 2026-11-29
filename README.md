@@ -20,6 +20,21 @@
 
 ## 本機預覽
 
+在專案根目錄啟動整合版：
+
+```bash
+python3 syllabus_extracting/web.py
+```
+
+- [PWA 課表與課綱覆核](http://127.0.0.1:8765/planner/)
+- [分支原有的課程覆核頁](http://127.0.0.1:8765/)
+
+若 8765 已被其他本機服務使用，可用 `NCU_PLANNER_PORT=8768 python3 syllabus_extracting/web.py`，再開啟 [8768 的 PWA](http://127.0.0.1:8768/planner/)。
+
+查詢中央大學公開課程可直接使用。首次擷取未快取的課綱需要安裝 `groq`（`python3 -m pip install groq`），並在啟動後端的終端設定 `GROQ_API_KEY`。SQLite 預設位於 `syllabus_extracting/data/course_scheduler.sqlite3`，測試可用 `NCU_SYLLABUS_DB` 指定另一個路徑。
+
+只預覽示範前端時，可執行：
+
 ```bash
 python3 -m http.server 4173 --directory frontend/dist
 ```
