@@ -4,9 +4,26 @@
 
 要產生新計畫，將 `.env.example` 複製為 `.env`，填入 `GEMINI_API_KEY`，再啟動伺服器。預設模型是 `gemini-3.1-flash-lite`。測試帳號 `u_0001` 的八門課使用 `test/data/我的課表.png` 的上課時段，課號、教學進度、評量與學習狀態是模擬資料。日期預填學期第一週，可自行調整。Gemini 依目標成績、掌握度、難度與學習速度估時。可用分鐘數、行事曆的私密訂閱網址與原始事件保留在本機。程式不會要求模型為了配合容量縮短估時。
 
+## 本機完整流程
+
+1. 在第一個終端機從專案根目錄執行 `cd syllabus_extracting`。首次使用先執行 `python -m pip install groq`，設定環境變數 `GROQ_API_KEY` 後執行 `python web.py`。開啟 `http://127.0.0.1:8765`，輸入使用者 ID，設定每週讀書時段。查詢課程後，覆核開課與結束日期、評量日期及配分，設定熟悉度、難度與目標成績，再儲存個人課程。
+2. 在第二個終端機回到專案根目錄。將 `.env.example` 複製為 `.env`，填入 `GEMINI_API_KEY`，啟用 `SYLLABUS_DB_PATH=syllabus_extracting/data/course_scheduler.sqlite3`，執行 `npm start`。兩個伺服器可以同時執行。共用 SQLite 的連線必須設定 busy timeout 等待短暫的寫入鎖，Node 等待 5 秒，Python 等待 10 秒。
+3. 開啟 `http://127.0.0.1:3000`，輸入同一個 `user_id`，按「載入資料」，選擇課程有效期間內的日期與課程後按「產生計畫」。若出現「資料不完整」，回到覆核頁依提示補資料。缺少日期的評量會暫時略過，同課其他可用內容仍會安排。
+4. 完成任務後，可在 PowerShell 執行以下範例。將帳號改成第一步使用的 ID，從清單選取實際完成的任務，填寫實際分鐘數、難度與理解程度。回報會更新該科的學習速度與章節掌握度。回到規劃頁按「依目前狀況重新排程」即可使用新狀態。
+
+```powershell
+$userId = 'u_0001'
+$api = 'http://127.0.0.1:3000/api'
+$plan = Invoke-RestMethod "$api/plans/latest?user_id=$userId"
+$plan.tasks | Select-Object task_id, title, status
+$taskId = Read-Host '已完成的 task_id'
+$body = @{ user_id = $userId; actual_minutes = 45; difficulty = 3; understanding = 4 } | ConvertTo-Json
+Invoke-RestMethod "$api/tasks/$taskId/completions" -Method Post -ContentType 'application/json' -Body $body
+```
+
 ## 模組串接
 
-- 本機後端預設讀取 `test/data`。設定 `PLANNING_DB_PATH` 後改從現有 SQLite 資料庫讀取，帳號以畫面輸入的使用者 ID 選取。資料表結構參照 `doc`。
+- 後端依序使用 `SYLLABUS_DB_PATH`（正式 2.0 SQLite）、`PLANNING_DB_PATH`（舊版 SQLite）、`test/data`（測試資料）。個人資料格式見 `doc_template/`，正式資料表定義見 `syllabus_extracting/storage.py`。可從 `src/syllabus-source.ts` 匯入 `syllabusDbPlanningSource(db)`。
 - 其他模組可直接使用 `src/data.ts` 的 `sqlitePlanningSource(db)` 或 `filePlanningSource(paths)`，再把 `load(userId)` 的回傳值交給 `src/planner.ts` 的 `generateInitialPlan(input, scope, llm)`。直接呼叫時預設在記憶體執行；要保存草稿與批次進度，可參照 `src/server.ts` 傳入 `checkpointRun`。
 - 檢視頁由 `viewer` 提供。規劃 API 是 `POST /api/plans`，接收 `{ user_id, scope: { from, to, course_keys } }`。日期使用 `YYYY-MM-DD`，空的 `course_keys` 代表該使用者在範圍內的所有啟用課程。完成的計畫包含 `schedule`、`tasks` 和 `schedule_blocks`。
 - Gemini 先分析整段期間的每週重點，再以兩個日曆週為一批產生任務。任務內容、重點對應或期限違規時，程式請模型修正一次。所有批次完成後，後端才核對各日期區間的總需求與共用容量。通過檢查後，由後端依截止日與優先度安排時段，必要時提前預習。實際排程還須滿足每段長度與休息限制。只有完整排入的任務才會輸出時段。
@@ -36,7 +53,7 @@
 - `POST /api/tasks/{task_id}/skip` 接收 `{ "user_id": "u_0001" }`，將最新計畫中尚未完成的任務標為跳過，並取消它後續的已排時段。
 - `POST /api/tasks/{task_id}/extend` 另需 `deadline`（YYYY-MM-DD），用於已過截止日的錯過任務。新期限須介於今天與課程結束日之間。成功後任務變為待排，按重新排程即可安排。兩個端點均回傳更新後的任務。
 
-重排、跳過及延期均可使用預設測試資料，變更保存在本機 checkpoints 資料庫。完成回報仍需設定 `PLANNING_DB_PATH` 才能保存個人學習狀況。
+重排、跳過及延期均可使用預設測試資料，變更保存在本機 checkpoints 資料庫。完成回報需設定 `SYLLABUS_DB_PATH` 或 `PLANNING_DB_PATH` 才能保存個人學習狀況。
 
 ## 歷次計畫
 

@@ -2,7 +2,7 @@
 
 最後更新：2026-11-29
 
-這份文件說明這個模組做什麼、目前做到哪裡、為什麼這樣設計，以及還沒完成的事。API 細節和欄位定義請看 `README.md`，資料格式看 `doc/`。
+這份文件說明這個模組做什麼、目前做到哪裡、為什麼這樣設計，以及還沒完成的事。API 細節和欄位定義請看 `README.md`，資料格式看 `doc_template/`。
 
 ---
 
@@ -43,7 +43,7 @@ Gemini 只負責「理解內容」（①②），所有數字和規則（③④�
 - `cp .env.example .env`，填入 `GEMINI_API_KEY`（預設模型 `gemini-3.1-flash-lite`）。
 - `npm start` 後開啟終端機顯示的網址。測試帳號是 `u_0001`。
 - `npm test` 用固定的假模型回應，不需要 API 金鑰。
-- 預設讀 `test/data/`（八門課的模擬資料）。設定 `PLANNING_DB_PATH` 後改讀 SQLite。
+- 正式資料庫用 `SYLLABUS_DB_PATH` 指定，優先於舊版 `PLANNING_DB_PATH`。兩者皆未設定時讀 `test/data/`。兩個模組的啟動步驟見 README 的「本機完整流程」。
 - 本機會產生 `.planning-checkpoints.sqlite`，用來存續跑進度、草稿和歷次計畫，已加入 `.gitignore`。
 
 ---
@@ -52,15 +52,14 @@ Gemini 只負責「理解內容」（①②），所有數字和規則（③④�
 
 | 分支 | 作者 | 內容 | 狀態 |
 |---|---|---|---|
-| `main` | AlanFu1018 | 只有初始化和 `doc/` | 尚未合併任何功能 |
+| `main` | AlanFu1018 | 初始化與規格範本 | 尚未合併任何功能 |
+| **`release/v1`** | AlanFu1018、Bmy-hi、Ryan | 規劃模組與課綱模組共用 Ryan 的 2.0 SQLite | 已整合兩個模組，PWA 尚未合併 |
 | `feat/scheduler` | AlanFu1018 | 程式排程器、時間不足決策流程 | 已包含在 `feat/adjusted-plan` |
-| **`feat/adjusted-plan`** | AlanFu1018、Bmy-hi | `generateAdjustedPlan`、速度計算修正，並已合併 PR #1（動態調整的測試） | **規劃模組的最新版本，所有測試通過** |
+| `feat/adjusted-plan` | AlanFu1018、Bmy-hi | `generateAdjustedPlan`、速度計算修正，並已合併 PR #1（動態調整的測試） | 已納入 `release/v1` |
 | `feat/dynamic-adjustment-integration` | Bmy-hi | 動態調整測試（`test/feedback.test.ts`） | 已透過 PR #1 合併進 `feat/adjusted-plan` |
 | `feat/dynamic-adjustment` | Bmy-hi | 舊版動態調整，含另一套 `reschedule.ts` | **已被取代**，不要再合併 |
-| `feat/syllabus-extracting` | Ryan | 課綱分析，改用 SQLite 儲存 | 另一個模組，尚未串接 |
-| `feature/ncu-study-planner-prototype` | jiluenjang-web | 前端原型 | 另一個模組，尚未串接 |
-
-**建議的下一步**：以 `feat/adjusted-plan` 開 PR 合併到 `main`，再依序接上其他模組。
+| `feat/syllabus-extracting` | Ryan | 課綱分析、個人課程與學習設定 | 已合併到 `release/v1` |
+| `feature/ncu-study-planner-prototype` | jiluenjang-web | PWA 前端原型 | 尚未合併到 `release/v1` |
 
 注意：本機的 `feat/dynamic-adjustment` 和遠端分叉了（多 1 個、少 4 個 commit）。這個分支已經被取代，直接不用就好。
 
@@ -72,6 +71,7 @@ Gemini 只負責「理解內容」（①②），所有數字和規則（③④�
 |---|---|
 | `src/server.ts` | HTTP 伺服器與 API 路由，只接受本機同源請求 |
 | `src/data.ts` | 讀取並驗證輸入（測試檔案或 SQLite） |
+| `src/syllabus-source.ts` | 讀取正式 SQLite，推算配分與日期，列出略過的課程與評量 |
 | `src/availability.ts` | 算出每天可讀書的時段：意願時段 − 上課 − 行事曆 ± 單日覆寫 |
 | `src/planner.ts` | `generateInitialPlan`：①② 呼叫 Gemini，接著串起 ③④ |
 | `src/llm.ts` | Gemini 呼叫、429／503 退避重試 |
@@ -137,9 +137,8 @@ Gemini 只負責「理解內容」（①②），所有數字和規則（③④�
 | 合併到 `main` | 見第 3 節 |
 | 目標成績、課程評量改變後的部分重新產生 | 目前只能整份重新產生（呼叫 Gemini）。理想做法是只重新產生受影響的課程、今天之後的任務，並把已完成的任務告訴 Gemini 避免重複 |
 | 舊計畫第一次重排時分鐘數會跳動 | 舊計畫的 `speed_factor` 是 Gemini 填的，重排時會換成資料裡的實際速度。新產生的計畫有存 `estimate.basis`，不會有這個問題。舊任務沒有 `basis` 時，會從倍率反推當初的等級（`inferBasis`）；倍率不在表裡就維持不變 |
-| 完成回報需要 `PLANNING_DB_PATH` | 用測試資料時無法保存速度與掌握度（重排、跳過、延期則可以） |
-| 回報時兩個資料庫的交易不是真正一起完成 | 計畫和學習狀況分別存在兩個資料庫。極少數情況下可能對不上，本機單人使用風險很低 |
-| 和其他模組串接 | 課綱分析（`feat/syllabus-extracting`）和前端原型尚未接上。串接點是 `doc/` 的資料格式和 `PLANNING_DB_PATH` 的 SQLite 表 |
+| 完成回報需要資料庫 | 以 `SYLLABUS_DB_PATH` 或 `PLANNING_DB_PATH` 保存速度與掌握度；測試檔案僅供讀取 |
+| 加開非常時期時段 | Ryan 的 `user_state.py` 只允許一條起訖日期皆為 null 的永久時段規則。規劃器建議的額外限期規則目前無法透過 Ryan 的介面儲存；可調整既有每週時段或接受待排 |
 | 端到端驗證 | 重新排程流程只有自動測試，還沒用真實資料在瀏覽器完整操作過 |
 | Gemini 遵守規則的能力 | flash-lite 對規則的遵守度不高。目前的對策是驗證後請它修正一次，加上程式自動改正標籤。如果還是常失敗，可以考慮換更強的模型（改 `GEMINI_MODEL`） |
 
@@ -147,7 +146,7 @@ Gemini 只負責「理解內容」（①②），所有數字和規則（③④�
 
 ## 7. 開發時的注意事項
 
-- 規格以 `doc/*.jsonc` 為準；修改程式時，不要順便改規格。
+- 規格以 `doc_template/*.jsonc` 為準；修改程式時，不要順便改規格。
 - `npm test` 必須全部通過才能合併。新功能請附測試。動態調整的測試要確保**沒有呼叫 Gemini**：測試裡用一個「被呼叫就報錯」的假模型。
 - 前端只用 `textContent` 顯示內容，不用 `innerHTML`。
 - 修改 `viewer/` 後，記得更新 `viewer/sw.js` 的快取版本號，否則瀏覽器會繼續用舊檔案。

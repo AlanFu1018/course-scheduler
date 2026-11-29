@@ -1,4 +1,5 @@
 import { setCalendarPlan } from './weekly-calendar.js';
+import { showDataWarnings } from './planning-input.js';
 
 const form = document.querySelector('#planner');
 const result = document.querySelector('#result');
@@ -18,6 +19,7 @@ userField.addEventListener('input', () => {
   accountRevision++;
   viewRevision++;
   result.hidden = true;
+  showDataWarnings();
   draftId = null;
   setCalendarPlan(null);
   status.textContent = '尚未產生計畫';
@@ -198,6 +200,7 @@ function renderDecision(plan) {
 }
 
 function showPlan(plan) {
+  showDataWarnings(plan.data_warnings);
   const labels = { scheduled: '已排', pending: '待排', done: '已完成', missed: '已錯過', skipped: '已跳過', superseded: '已取代' };
   draftId = plan.status === 'needs_decision' ? plan.draft_id : null;
   decisionPanel.hidden = !draftId;

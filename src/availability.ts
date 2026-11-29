@@ -33,7 +33,12 @@ export function clock(minutes: number): string {
 
 export function availabilityRules(input: PlanningInput) {
   // An appended exception takes precedence when two rules start on the same date.
-  return input.user.availability.toReversed().sort((a, b) => b.valid_from.localeCompare(a.valid_from));
+  return input.user.availability.toReversed().sort((a, b) => (b.valid_from ?? '').localeCompare(a.valid_from ?? ''));
+}
+
+type Bounds = { valid_from: string | null; valid_to: string | null };
+export function covers(rule: Bounds, date: string) {
+  return (rule.valid_from === null || rule.valid_from <= date) && (rule.valid_to === null || date <= rule.valid_to);
 }
 
 export function availableDays(input: PlanningInput, scope: Scope): Day[] {
@@ -71,7 +76,7 @@ export function availableDays(input: PlanningInput, scope: Scope): Day[] {
   const days: Day[] = [];
   for (let date = scope.from; date <= scope.to; date = shiftDate(date, 1)) {
     if (busyDates.has(date)) continue;
-    const rule = rules.find(rule => rule.valid_from <= date && date <= rule.valid_to);
+    const rule = rules.find(rule => covers(rule, date));
     if (!rule) continue;
     const weekday = new Date(date + 'T00:00:00Z').getUTCDay() || 7;
     const wanted = user.date_overrides.find(entry => entry.date === date)?.slots

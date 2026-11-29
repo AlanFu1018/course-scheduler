@@ -16,7 +16,8 @@ import { checkpointRun, loadDraft } from './checkpoints.ts';
 import { planHistory } from './plan-history.ts';
 import { planningInputView } from './planning-input-view.ts';
 import type { Scope } from './availability.ts';
-import { feedbackRoutes } from './feedback-routes.ts';
+import { feedbackRoutes, learningStateStore } from './feedback-routes.ts';
+import { syllabusDbPlanningSource } from './syllabus-source.ts';
 import type { RouteHandler } from './feedback-routes.ts';
 
 const viewer = (name: string) => new URL(`../viewer/${name}`, import.meta.url);
@@ -270,20 +271,25 @@ export function createPlanningServer(source: PlanningSource, checkpoints: Databa
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const db = process.env.PLANNING_DB_PATH ? new DatabaseSync(process.env.PLANNING_DB_PATH, { readOnly: true }) : null;
+  const syllabusPath = process.env.SYLLABUS_DB_PATH;
+  const dbPath = syllabusPath || process.env.PLANNING_DB_PATH;
+  const db = dbPath ? new DatabaseSync(dbPath, { readOnly: true }) : null;
+  db?.exec('PRAGMA busy_timeout = 5000');
   const fixtureDir = new URL('../test/data/', import.meta.url);
-  const source = db ? sqlitePlanningSource(db) : filePlanningSource({
+  const source = db ? (syllabusPath ? syllabusDbPlanningSource(db) : sqlitePlanningSource(db)) : filePlanningSource({
     courses: (await readdir(fixtureDir)).filter(name => /^2_course\..+\.json$/.test(name))
       .sort().map(name => new URL(name, fixtureDir)),
     userState: new URL('3_user_state.json', fixtureDir),
   });
   const checkpoints = new DatabaseSync('.planning-checkpoints.sqlite');
-  // 動態調整要寫回學習狀況，需要可寫入的連線；沒有 PLANNING_DB_PATH 時只能回報、不能保存
-  const writable = process.env.PLANNING_DB_PATH ? new DatabaseSync(process.env.PLANNING_DB_PATH) : null;
-  const server = createPlanningServer(source, checkpoints, feedbackRoutes(checkpoints, writable));
+  checkpoints.exec('PRAGMA busy_timeout = 5000');
+  // The task completion and learning state in the attached file commit together.
+  if (dbPath) checkpoints.prepare('ATTACH DATABASE ? AS learning').run(dbPath);
+  const store = dbPath ? learningStateStore(checkpoints, syllabusPath ? 'syllabus' : 'legacy', 'learning') : null;
+  const server = createPlanningServer(source, checkpoints, feedbackRoutes(checkpoints, store));
   const port = Number(process.env.PORT ?? 3000);
   server.listen(port, '127.0.0.1', () => {
     console.log(`http://127.0.0.1:${(server.address() as { port: number }).port}/`);
   });
-  server.on('close', () => { db?.close(); checkpoints.close(); writable?.close(); });
+  server.on('close', () => { db?.close(); checkpoints.close(); });
 }

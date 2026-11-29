@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { availableDays, shiftDate } from './availability.ts';
 import type { Day, Scope } from './availability.ts';
 import { check, isDate, timeMinutes } from './data.ts';
-import type { Course, PlanningInput } from './data.ts';
+import type { Course, DataWarnings, PlanningInput } from './data.ts';
 import type { LlmService } from './llm.ts';
 import { GeminiResponseError, RequestError } from './errors.ts';
 import { blockMinutes, dayCapacity, scheduleTasks, dateRestriction, isExamPreparation,
@@ -209,7 +209,8 @@ export async function generateInitialPlan(input: PlanningInput, scope: Scope, ll
   const courses = input.courses.filter(course => states.some(state => state.course_key === course.course_key)
     && course.start_date <= scope.to && course.end_date >= scope.from
     && (!scope.course_keys.length || scope.course_keys.includes(course.course_key)));
-  check(scope.course_keys.every(key => courses.some(course => course.course_key === key)), '範圍包含無效或未啟用的課程');
+  check(scope.course_keys.every(key => courses.some(course => course.course_key === key)
+    || input.data_warnings?.skipped_courses.some(course => course.course_key === key)), '範圍包含無效或未啟用的課程');
   const planningCourses = courses.map(course => ({
     ...course,
     assessments: course.assessments.filter(assessment => assessmentDeadline(assessment) >= scope.from),
@@ -310,8 +311,24 @@ type Adjustment = AdjustmentRef & {
   forecast: (available: number) => string; changes: (tasks: Task[]) => string;
 };
 
+export function unavailableTask(warnings: DataWarnings | undefined, task: Pick<Task, 'course_key' | 'assessment_id'>) {
+  return warnings?.skipped_courses.some(c => c.course_key === task.course_key)
+    || warnings?.excluded_assessments.some(a => a.course_key === task.course_key && a.assessment_id === task.assessment_id);
+}
+
 export function planFromDraft(input: PlanningInput, draft: PlanDraft, action: DraftAction, progress?: PlanningRun['progress'],
   adjustment?: Adjustment) {
+  const selected = ({ course_key }: { course_key: string }) => !draft.scope.course_keys.length || draft.scope.course_keys.includes(course_key);
+  const data_warnings = {
+    skipped_courses: input.data_warnings?.skipped_courses.filter(selected) ?? [],
+    excluded_assessments: input.data_warnings?.excluded_assessments.filter(selected) ?? [],
+  };
+  // The user may have edited a course while a shortfall decision was pending.
+  if (!adjustment && (data_warnings.skipped_courses.length || data_warnings.excluded_assessments.length)) {
+    const targetGrades = { ...draft.targetGrades };
+    for (const { course_key } of data_warnings.skipped_courses) delete targetGrades[course_key];
+    draft = { ...draft, targetGrades, tasks: draft.tasks.filter(t => !unavailableTask(data_warnings, t)) };
+  }
   const courses = input.courses.filter(c => Object.hasOwn(draft.targetGrades, c.course_key));
   check(courses.length === Object.keys(draft.targetGrades).length, '草稿引用的課程已變更，請重新產生計畫');
   const getDays = adjustment?.getDays ?? availableDays;
@@ -319,12 +336,12 @@ export function planFromDraft(input: PlanningInput, draft: PlanDraft, action: Dr
   const demand = adjustment?.demand ?? draft.tasks;
   if (action === 'reschedule') {
     const shortfall = assessShortfall(input, { ...draft, tasks: demand }, courses, days, getDays);
-    if (shortfall) return { status: 'needs_decision' as const, draft_id: draft.plan_id, scope: draft.scope,
+    if (shortfall) return { status: 'needs_decision' as const, draft_id: draft.plan_id, scope: draft.scope, data_warnings,
       tasks: draft.tasks, ...shortfall, message: shortfall.message +
         (adjustment?.forecast(days.reduce((sum, day) => sum + dayCapacity(day), 0)) ?? '') };
   }
   progress?.('依截止日安排學習時段');
-  return finalizePlan(draft, demand, courses, days, adjustment);
+  return { ...finalizePlan(draft, demand, courses, days, adjustment), data_warnings };
 }
 
 function finalizePlan(draft: PlanDraft, demand: Task[], courses: Course[], days: Day[], adjustment?: Adjustment) {
@@ -397,4 +414,5 @@ function finalizePlan(draft: PlanDraft, demand: Task[], courses: Course[], days:
   };
 }
 
-export type FinalPlan = ReturnType<typeof finalizePlan>;
+// Older saved plans predate readiness warnings.
+export type FinalPlan = ReturnType<typeof finalizePlan> & { data_warnings?: DataWarnings };

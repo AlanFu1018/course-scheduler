@@ -1,6 +1,6 @@
 // 動態調整：完成回饋 → 更新學習狀況 → 判斷是否需要重新排程
 // 對應模組圖下方：#1 完成紀錄與學習回饋、⑤ 學習狀況設定、使用者主觀調整、是否需要重新排程
-// 規則依 doc/3_user_state.jsonc（speed、chapter_mastery）與 doc/5_tasks.jsonc（completions、auto_review）
+// 規則依 doc_template/3_user_state.jsonc（speed、chapter_mastery）與 doc_template/5_tasks.jsonc（completions、auto_review）
 import { isDate, timeMinutes } from './data.ts';
 import { DIFFICULTY_MULT, MASTERY_MULT, estimateBasis, estimatedMinutes, speedFor } from './estimate.ts';
 import type { Estimate } from './estimate.ts';

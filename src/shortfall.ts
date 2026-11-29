@@ -1,4 +1,4 @@
-import { availabilityRules, availableDays, shiftDate } from './availability.ts';
+import { availabilityRules, availableDays, covers, shiftDate } from './availability.ts';
 import type { Day } from './availability.ts';
 import type { Course, PlanningInput } from './data.ts';
 import type { PlanDraft } from './planner.ts';
@@ -28,17 +28,17 @@ function smallestPassing(low: number, high: number, passes: (value: number) => b
 function addTime(input: PlanningInput, interval: Demand, courses: Map<string, Course>, required: number, getDays: typeof availableDays) {
   const { from, to, tasks } = interval;
   const rules = availabilityRules(input);
-  const base = rules.find(r => r.valid_from <= from && from <= r.valid_to) ?? emptyRule;
+  const base = rules.find(r => covers(r, from)) ?? emptyRule;
   const rule = { ...base, valid_from: from, valid_to: to };
   const proposed = { ...input, user: { ...input.user, availability: [...input.user.availability, rule] } };
   const scope = { from, to, course_keys: [] };
   const days = getDays(proposed, scope);
   // A later-starting rule keeps its own cap inside the exceptional period.
-  const adjustable = (date: string) => !rules.some(r => from < r.valid_from && r.valid_from <= date && date <= r.valid_to);
+  const adjustable = (date: string) => !rules.some(r => r.valid_from !== null && from < r.valid_from && covers(r, date));
   const allowed = (task: Task, day: Day) => !dateRestriction(task, courses.get(task.course_key)!, day);
   if (!days.some(d => adjustable(d.date) && tasks.some(t => allowed(t, d)))) {
     // With no existing free day, distribute new slots over days that can actually be opened.
-    const fullWeek = Array.from({ length: 7 }, (_, i) => ({ weekday: i + 1, start_time: '00:00', end_time: '23:59' }));
+    const fullWeek = Array.from({ length: 7 }, (_, i) => ({ weekday: i + 1, start_time: '00:00', end_time: '24:00' }));
     const expanded = { ...input.user, availability: [...input.user.availability, { ...rule, weekly_slots: fullWeek }] };
     const existing = new Set(days.map(d => d.date));
     for (const day of getDays({ ...input, user: expanded }, scope)) {
@@ -78,7 +78,7 @@ function addTime(input: PlanningInput, interval: Demand, courses: Map<string, Co
 
 function extendExamBuffer(input: PlanningInput, draft: PlanDraft, interval: Demand, courses: Map<string, Course>, getDays: typeof availableDays) {
   if (!interval.tasks.some(t => t.phase === 'sprint')) return null;
-  const rule = availabilityRules(input).find(r => r.valid_from <= interval.from && interval.from <= r.valid_to);
+  const rule = availabilityRules(input).find(r => covers(r, interval.from));
   if (!rule) return null;
   const affected = new Set(interval.tasks);
   for (let n = rule.exam_buffer_days + 1; n <= 21; n++) {
@@ -107,10 +107,13 @@ function regularTime(input: PlanningInput, scope: PlanDraft['scope'], days: Day[
     Math.max(extra, Math.ceil(7 * (c.required - c.available) / duration(c.first, c.last))), 0);
   const rules = availabilityRules(input);
   // A rule nested inside a longer-lived rule is a temporary override. For equal bounds the last edit wins.
-  const regular = rules.filter((r, i) => r.valid_from <= scope.to && scope.from <= r.valid_to &&
-    !rules.some((other, j) => other.valid_from <= r.valid_from && r.valid_to <= other.valid_to &&
-      (other.valid_from < r.valid_from || r.valid_to < other.valid_to || j < i)));
-  const adjustable = days.map(d => regular.includes(rules.find(r => r.valid_from <= d.date && d.date <= r.valid_to)!));
+  const regular = rules.filter((r, i) => (r.valid_from === null || r.valid_from <= scope.to)
+    && (r.valid_to === null || scope.from <= r.valid_to)
+    && !rules.some((other, j) =>
+      (other.valid_from === null || (r.valid_from !== null && other.valid_from <= r.valid_from))
+      && (other.valid_to === null || (r.valid_to !== null && r.valid_to <= other.valid_to))
+      && (other.valid_from !== r.valid_from || other.valid_to !== r.valid_to || j < i)));
+  const adjustable = days.map(d => regular.includes(rules.find(r => covers(r, d.date))!));
   const fits = (cap: number) => fitsLongWindows(days.map((d, i) =>
     adjustable[i] ? dayCapacity({ ...d, daily_max_minutes: Math.max(d.daily_max_minutes, cap) }) : dayCapacity(d)));
   // Below the minimum block length, raising the cap can make a very short slot unusable.
@@ -160,7 +163,7 @@ export function assessShortfall(input: PlanningInput, draft: PlanDraft, courses:
     const course = byKey.get(task.course_key)!;
     const dates = [];
     for (let date = draft.scope.from; date <= draft.scope.to; date = shiftDate(date, 1)) {
-      const rule = rules.find(r => r.valid_from <= date && date <= r.valid_to) ?? emptyRule;
+      const rule = rules.find(r => covers(r, date)) ?? emptyRule;
       if (!dateRestriction(task, course, { ...rule, date, slots: [] })) dates.push(date);
     }
     const from = dates[0] ?? draft.scope.from, to = dates.at(-1) ?? (scopeDays > 0 ? draft.scope.to : from);

@@ -34,9 +34,12 @@ function addCalendarConflict(input: PlanningInput) {
 test('reads JSONC comments without modifying URLs, Unicode, or null values', async () => {
   assert.deepEqual(parsePlanningJson('{"url":"https://example.test", /* note */ "test":null,}', true),
     { url: 'https://example.test', test: null });
-  const course = await readPlanningFile(new URL('../doc/2_course.jsonc', import.meta.url)) as {
+  const course = await readPlanningFile(new URL('../doc_template/2_course.jsonc', import.meta.url)) as {
+    schema_version: string; source: { sources: { url: string }[] };
     course: { name: string }; assessments: { weight: { value: number | null } }[];
   };
+  assert.equal(course.schema_version, '2.0');
+  assert.equal(course.source.sources[0].url, 'https://cis.ncu.edu.tw/...');
   assert.equal(course.course.name, '計算機網路');
   assert.equal(course.assessments[2].weight.value, null);
   await assert.rejects(readPlanningFile(fixture('missing')), /missing\.json/);

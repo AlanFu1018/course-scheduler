@@ -41,15 +41,46 @@ async function readJson(request: IncomingMessage): Promise<Record<string, unknow
 }
 
 const id = (value: unknown, label: string) => {
-  check(typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(value), `${label} 格式錯誤`);
+  const legacyId = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/;
+  const syllabusUser = label === 'user_id' && typeof value === 'string' && /^[A-Za-z0-9_-]+$/.test(value);
+  check(typeof value === 'string' && (legacyId.test(value) || syllabusUser), `${label} 格式錯誤`);
   return value;
 };
 
-/**
- * @param plans    存計畫的資料庫（.planning-checkpoints.sqlite 的 saved_plans）
- * @param planning 存學習狀況的資料庫（PLANNING_DB_PATH 的 user_courses）；沒有時無法保存學習狀況
- */
-export function feedbackRoutes(plans: DatabaseSync, planning: DatabaseSync | null, options: { now?: () => Date } = {}): RouteHandler {
+type StoredState = UserCourse & Record<string, unknown>;
+export interface LearningStateStore {
+  db: DatabaseSync;
+  read(userId: string, courseKey: string): StoredState | null;
+  save(state: StoredState): void;
+}
+
+export function learningStateStore(db: DatabaseSync, layout: 'legacy' | 'syllabus', schema: 'main' | 'learning' = 'main'): LearningStateStore {
+  const syllabus = layout === 'syllabus';
+  const table = schema + (syllabus ? '.user_course_states' : '.user_courses');
+  const data = syllabus ? 'data_json' : 'data';
+  const key = 'WHERE user_id = ? AND course_key = ?';
+  const read = db.prepare(`SELECT ${data} AS data FROM ${table} ${key}`);
+  const update = db.prepare(`UPDATE ${table} SET ${syllabus ? 'updated_at = ?, ' : ''}${data} = ? ${key}`);
+  return {
+    db,
+    read(userId, courseKey) {
+      const row = read.get(userId, courseKey);
+      return row ? JSON.parse(String(row.data)) : null;
+    },
+    save(state) {
+      const args = [JSON.stringify(state), state.user_id, state.course_key];
+      if (syllabus) {
+        check(typeof state.updated_at === 'string', '缺少學習狀況更新時間');
+        args.unshift(state.updated_at);
+      }
+      check(update.run(...args).changes === 1, '找不到這門課的學習狀況');
+    },
+  };
+}
+
+export function feedbackRoutes(plans: DatabaseSync, planning: DatabaseSync | LearningStateStore | null,
+  options: { now?: () => Date } = {}): RouteHandler {
+  const store = planning && ('prepare' in planning ? learningStateStore(planning, 'legacy') : planning);
   const now = options.now ?? (() => new Date());
 
   function latestPlan(userId: string): StoredPlan | null {
@@ -61,23 +92,22 @@ export function feedbackRoutes(plans: DatabaseSync, planning: DatabaseSync | nul
       .run(JSON.stringify(plan), plan.schedule.plan_id, plan.schedule.user_id);
   }
   function userCourse(userId: string, courseKey: string) {
-    check(planning, '請設定 PLANNING_DB_PATH，才能保存學習狀況');
-    const row = planning.prepare('SELECT data FROM user_courses WHERE user_id = ? AND course_key = ?').get(userId, courseKey);
-    return row ? JSON.parse(String(row.data)) as UserCourse & Record<string, unknown> : null;
-  }
-  function saveUserCourse(state: UserCourse) {
-    planning!.prepare('UPDATE user_courses SET data = ? WHERE user_id = ? AND course_key = ?')
-      .run(JSON.stringify(state), state.user_id, state.course_key);
+    check(store, '請設定 SYLLABUS_DB_PATH 或 PLANNING_DB_PATH，才能保存學習狀況');
+    return store.read(userId, courseKey);
   }
   function transaction<T>(work: () => T): T {
-    const dbs = [plans, planning].filter(Boolean) as DatabaseSync[];
-    dbs.forEach(db => db.exec('BEGIN IMMEDIATE'));
+    const dbs = store && store.db !== plans ? [plans, store.db] : [plans];
+    const opened: DatabaseSync[] = [];
     try {
+      for (const db of dbs) {
+        db.exec('BEGIN IMMEDIATE');
+        opened.push(db);
+      }
       const result = work();
       dbs.forEach(db => db.exec('COMMIT'));
       return result;
     } catch (error) {
-      dbs.forEach(db => { try { db.exec('ROLLBACK'); } catch { /* 已結束 */ } });
+      opened.forEach(db => { if (db.isTransaction) db.exec('ROLLBACK'); });
       throw error;
     }
   }
@@ -98,23 +128,21 @@ export function feedbackRoutes(plans: DatabaseSync, planning: DatabaseSync | nul
     const state = userCourse(userId, task.course_key);
     if (!state) return { status: 404, data: { error: '找不到這門課的學習狀況' } };
 
-    return transaction(() => {
-      const applied = applyCompletion(task, plan.schedule_blocks, completion, at);
-      const updated = updateUserCourse(state, task, completion, at);
-      plan.tasks = plan.tasks.map(t => (t.task_id === taskId ? applied.task : t));
-      plan.schedule_blocks = applied.blocks;
-      let review = null;
-      // 同一個原任務只加排一次複習，重複回報不會一直加
-      if (updated.review_chapters.length && !plan.tasks.some(t => t.parent_task_id === taskId && t.source === 'auto_review')) {
-        const deadline = reviewDeadline(task, localDate(at.toISOString()), plan.schedule.scope.to);
-        review = reviewTask(task, updated.state, updated.review_chapters, deadline, `t_${randomUUID()}`, at);
-        plan.tasks.push(review as unknown as FeedbackTask);
-      }
-      savePlan(plan);
-      saveUserCourse(updated.state);
-      const decision = afterCompletion(task, completion, updated.review_chapters);
-      return { status: 200, data: { task: applied.task, review_task: review, user_course: updated.state, reschedule: withScope(decision, plan) } };
-    });
+    const applied = applyCompletion(task, plan.schedule_blocks, completion, at);
+    const updated = updateUserCourse(state, task, completion, at);
+    plan.tasks = plan.tasks.map(t => (t.task_id === taskId ? applied.task : t));
+    plan.schedule_blocks = applied.blocks;
+    let review = null;
+    // 同一個原任務只加排一次複習，重複回報不會一直加
+    if (updated.review_chapters.length && !plan.tasks.some(t => t.parent_task_id === taskId && t.source === 'auto_review')) {
+      const deadline = reviewDeadline(task, localDate(at.toISOString()), plan.schedule.scope.to);
+      review = reviewTask(task, updated.state, updated.review_chapters, deadline, `t_${randomUUID()}`, at);
+      plan.tasks.push(review as unknown as FeedbackTask);
+    }
+    savePlan(plan);
+    store!.save(updated.state);
+    const decision = afterCompletion(task, completion, updated.review_chapters);
+    return { status: 200, data: { task: applied.task, review_task: review, user_course: updated.state, reschedule: withScope(decision, plan) } };
   }
 
   function missed(body: Record<string, unknown>) {
@@ -141,11 +169,12 @@ export function feedbackRoutes(plans: DatabaseSync, planning: DatabaseSync | nul
     if ('target_grade' in body) {
       const grade = body.target_grade;
       check(typeof grade === 'number' && grade >= 0 && grade <= 100, '目標成績必須是 0–100');
+      if (before.schema_version === '2.0') check(Number.isInteger(grade), '目標成績須為整數');
       after.target_grade = grade;
     }
     if ('active' in body) { check(typeof body.active === 'boolean', 'active 必須是 true 或 false'); after.active = body.active; }
     after.updated_at = now().toISOString();
-    saveUserCourse(after);
+    store!.save(after);
     const decision = afterUserAdjust(before, after, courseKey);
     const plan = latestPlan(userId);
     return { status: 200, data: { user_course: after, reschedule: plan ? withScope(decision, plan)
@@ -159,12 +188,14 @@ export function feedbackRoutes(plans: DatabaseSync, planning: DatabaseSync | nul
       const completion = /^\/api\/tasks\/([^/]+)\/completions$/.exec(path);
       const adjustment = /^\/api\/users\/([^/]+)\/courses\/([^/]+)$/.exec(path);
       if (method === 'POST' && completion) {
-        result = complete(id(decodeURIComponent(completion[1]), 'task_id'), await readJson(request));
+        const body = await readJson(request);
+        result = transaction(() => complete(id(decodeURIComponent(completion[1]), 'task_id'), body));
       } else if (method === 'POST' && path === '/api/plans/latest/missed') {
         result = missed(await readJson(request));
       } else if (method === 'PUT' && adjustment) {
-        result = adjust(id(decodeURIComponent(adjustment[1]), 'user_id'), id(decodeURIComponent(adjustment[2]), 'course_key'),
-          await readJson(request));
+        const body = await readJson(request);
+        result = transaction(() => adjust(id(decodeURIComponent(adjustment[1]), 'user_id'),
+          id(decodeURIComponent(adjustment[2]), 'course_key'), body));
       }
     } catch (error) {
       result = { status: errorStatus(error), data: { error: error instanceof Error ? error.message : '伺服器錯誤' } };

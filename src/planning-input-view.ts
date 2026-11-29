@@ -3,10 +3,11 @@ import type { PlanningInput, Slot } from './data.ts';
 const clockRange = ({ start_time, end_time }: Slot) => ({ start_time, end_time });
 const speedValue = ({ factor, samples }: { factor: number; samples: number }) => ({ factor, samples });
 
-export function planningInputView({ user, courses, user_courses }: PlanningInput) {
+export function planningInputView({ user, courses, user_courses, data_warnings }: PlanningInput) {
   const states = new Map(user_courses.map(state => [state.course_key, state]));
   return {
     user_id: user.user_id,
+    data_warnings,
     timezone: user.timezone,
     availability: user.availability.map(rule => ({
       valid_from: rule.valid_from, valid_to: rule.valid_to,

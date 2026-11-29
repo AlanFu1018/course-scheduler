@@ -4,7 +4,7 @@ import { check, timeMinutes } from './data.ts';
 import type { PlanningInput } from './data.ts';
 import { DIFFICULTY_MULT, MASTERY_MULT, estimateBasis, estimatedMinutes, inferBasis, roundMinutes, speedFor } from './estimate.ts';
 import { markMissed, type Trigger } from './feedback.ts';
-import { planFromDraft } from './planner.ts';
+import { planFromDraft, unavailableTask } from './planner.ts';
 import type { DraftAction, FinalPlan, PlanDraft, Task } from './planner.ts';
 import { blockMinutes, reserveStudyTime, shortDate } from './scheduler.ts';
 
@@ -23,8 +23,9 @@ export function generateAdjustedPlan(input: PlanningInput, previous: FinalPlan, 
   const plan_id = options.plan_id ?? `p_${randomUUID()}`;
   const created_at = options.created_at ?? now.toISOString();
   const marked = markMissed(previous.tasks, previous.schedule_blocks, now, input.user.timezone);
+  const unavailable = new Set(marked.tasks.filter(t => unavailableTask(input.data_warnings, t)).map(t => t.task_id));
   const fixed = marked.blocks.filter(b => b.status === 'done'
-    || (b.locked && (b.status ?? 'planned') === 'planned' && b.date >= today));
+    || (b.locked && (b.status ?? 'planned') === 'planned' && b.date >= today && !unavailable.has(b.task_id)));
   const states = new Map(input.user_courses.map(state => [state.course_key, state]));
   const demand: Task[] = [];
   const focuses: PlanDraft['focuses'] = {};
@@ -34,6 +35,11 @@ export function generateAdjustedPlan(input: PlanningInput, previous: FinalPlan, 
   const tasks = marked.tasks.map(original => {
     const task = { ...original, plan_id };
     if (['done', 'skipped', 'superseded'].includes(task.status)) return task;
+    if (unavailable.has(task.task_id)) {
+      task.status = 'superseded';
+      task.updated_at = created_at;
+      return task;
+    }
     const state = states.get(task.course_key);
     check(state, `找不到課程 ${task.course_key} 的學習狀況`);
     targetGrades[task.course_key] = state.target_grade;

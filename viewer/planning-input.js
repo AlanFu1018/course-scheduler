@@ -24,13 +24,22 @@ const timeRange = slot => `${slot.start_time}–${slot.end_time}`;
 const byWeekAndTime = (a, b) => a.weekday - b.weekday || a.start_time.localeCompare(b.start_time);
 const formatSpeed = speed => speed ? `${speed.factor} 倍（${speed.samples} 筆）` : '尚未設定';
 
+export function showDataWarnings(warnings) {
+  const section = document.querySelector('#data-warnings');
+  const messages = [...(warnings?.skipped_courses ?? []).flatMap(course => course.reasons),
+    ...(warnings?.excluded_assessments ?? []).map(assessment => assessment.reason)];
+  section.querySelector('ul').replaceChildren(...messages.map(message => element('li', message)));
+  section.hidden = !messages.length;
+}
+
 function learningTime(data) {
   const section = element('section', undefined, 'input-card');
   section.append(element('h3', '可讀時間與排程限制'), element('p', `時區 ${data.timezone}`, 'muted'));
   if (!data.availability.length) section.append(element('p', '尚未設定每週可讀時段'));
   for (const rule of data.availability) {
     section.append(
-      element('h4', `${rule.valid_from} 至 ${rule.valid_to}`),
+      element('h4', rule.valid_from === null && rule.valid_to === null ? '每週持續有效'
+        : `${rule.valid_from ?? '不限起日'} 至 ${rule.valid_to ?? '不限迄日'}`),
       element('p', `每日上限 ${rule.daily_max_minutes} 分鐘 · 單次 ${rule.session_minutes} 分鐘 · 休息 ${rule.break_minutes} 分鐘 · 考前保留 ${rule.exam_buffer_days} 天`),
       list([...rule.weekly_slots].sort(byWeekAndTime).map(slot => `${weekdays[slot.weekday - 1]}　${timeRange(slot)}`), '沒有每週可讀時段'),
     );
@@ -107,6 +116,7 @@ options.addEventListener('change', event => {
 for (const name of ['from', 'to']) form.elements.namedItem(name).addEventListener('input', showCourseOptions);
 
 function clearInputView() {
+  if (document.querySelector('#result').hidden) showDataWarnings();
   activeRequest?.abort();
   activeRequest = undefined;
   content.replaceChildren();
@@ -132,6 +142,7 @@ async function loadInput() {
     const data = await response.json();
     if (request !== activeRequest || userField.value.trim() !== userId) return;
     if (!response.ok) throw new Error(data.error);
+    if (document.querySelector('#result').hidden) showDataWarnings(data.data_warnings);
     setCalendarCourses(data.courses);
     loadedCourses = data.courses;
     try { excluded = new Set(JSON.parse(localStorage.getItem(preferenceKey()) ?? '[]')); }
@@ -152,5 +163,5 @@ userField.addEventListener('input', () => {
   status.textContent = '按「載入資料」查看此使用者的課表與設定。';
 });
 document.querySelector('#load-input').addEventListener('click', loadInput);
-loadInput();
+document.addEventListener('DOMContentLoaded', loadInput, { once: true });
 

@@ -26,7 +26,7 @@ export async function readPlanningFile(filePath: string | URL): Promise<unknown>
 export type Slot = { start_time: string; end_time: string };
 type WeeklySlot = Slot & { weekday: number };
 type Availability = {
-  valid_from: string; valid_to: string; weekly_slots: WeeklySlot[];
+  valid_from: string | null; valid_to: string | null; weekly_slots: WeeklySlot[];
   daily_max_minutes: number; session_minutes: number; break_minutes: number; exam_buffer_days: number;
 };
 export type User = {
@@ -34,9 +34,14 @@ export type User = {
   date_overrides: { date: string; slots: Slot[] }[];
   calendar_sources: { source_id: string; treat_as: string }[];
 };
-type Assessment = { id: string; type: string; date: { value: string; week: number }; scope: { value: string[] } };
+type Assessment = {
+  id: string; type: string; title?: string; weight?: { value: number | null };
+  date: { value: string; week: number }; scope: { value: string[] };
+};
 export type Course = {
   schema_version: string; user_id: string; course_key: string; start_date: string; end_date: string;
+  source?: { analysis_id?: string | null; syllabus_url?: string | null; type?: string; raw_text_hash?: string | null;
+    sources?: { type: string; role: string; url: string; fetched_at: string; raw_text_hash: string }[] };
   course: { name?: string; instructor?: string | null; sessions: (WeeklySlot & { room?: string | null })[];
     textbook: { chapters: { id: string; title?: string }[] } };
   assessments: Assessment[];
@@ -53,7 +58,14 @@ export type UserCourse = {
 export type CalendarEvent = {
   user_id: string; source_id: string; start_at: string; end_at: string; all_day: boolean | number;
 };
-export type PlanningInput = { user: User; courses: Course[]; user_courses: UserCourse[]; calendar_events: CalendarEvent[] };
+export type DataWarnings = {
+  skipped_courses: { course_key: string; name: string; reasons: string[] }[];
+  excluded_assessments: { course_key: string; assessment_id: string; reason: string }[];
+};
+export type PlanningInput = {
+  user: User; courses: Course[]; user_courses: UserCourse[]; calendar_events: CalendarEvent[];
+  data_warnings?: DataWarnings;
+};
 export interface PlanningSource { load(userId: string): Promise<PlanningInput> }
 type FilePath = string | URL;
 
@@ -68,6 +80,7 @@ export function isDate(value: unknown): value is string {
 }
 
 export function timeMinutes(value: unknown): number {
+  if (value === '24:00') return 1440;
   check(typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value), `無效時間：${value}`);
   const [hour, minute] = value.split(':').map(Number);
   return hour * 60 + minute;
@@ -81,15 +94,18 @@ function validateSlots(slots: Slot[], weekly = false) {
   }
 }
 
-function validate(input: PlanningInput, userId: string): PlanningInput {
+export const supportedVersion = (version: string) => version === '1.5' || version === '2.0';
+
+export function validate(input: PlanningInput, userId: string): PlanningInput {
   const { user, courses, user_courses, calendar_events } = input;
-  check(user?.user_id === userId && user.schema_version === '1.5', `找不到使用者或格式不符：${userId}`);
+  check(user?.user_id === userId && supportedVersion(user.schema_version), `找不到使用者或格式不符：${userId}`);
   check(typeof user.timezone === 'string' && user.timezone.length > 0, '缺少使用者時區');
   new Intl.DateTimeFormat('en', { timeZone: user.timezone });
   check(Array.isArray(user.availability) && Array.isArray(user.date_overrides)
     && Array.isArray(user.calendar_sources), '使用者設定格式不符');
   for (const rule of user.availability) {
-    check(isDate(rule.valid_from) && isDate(rule.valid_to) && rule.valid_from <= rule.valid_to, '可用日期範圍錯誤');
+    check((rule.valid_from === null || isDate(rule.valid_from)) && (rule.valid_to === null || isDate(rule.valid_to))
+      && (!rule.valid_from || !rule.valid_to || rule.valid_from <= rule.valid_to), '可用日期範圍錯誤');
     check([rule.daily_max_minutes, rule.session_minutes].every(n => Number.isInteger(n) && n > 0)
       && [rule.break_minutes, rule.exam_buffer_days].every(n => Number.isInteger(n) && n >= 0), '可用時間限制錯誤');
     validateSlots(rule.weekly_slots, true);
@@ -102,7 +118,7 @@ function validate(input: PlanningInput, userId: string): PlanningInput {
   const courseKeys = new Set(courses.map(course => course.course_key));
   check(courseKeys.size === courses.length, '課程識別碼重複');
   for (const course of courses) {
-    check(course.user_id === userId && course.schema_version === '1.5', '課程使用者或版本不符');
+    check(course.user_id === userId && supportedVersion(course.schema_version), '課程使用者或版本不符');
     check(isDate(course.start_date) && isDate(course.end_date) && course.start_date <= course.end_date, '課程日期範圍錯誤');
     validateSlots(course.course.sessions, true);
     check(Array.isArray(course.grading) && course.grading.every(item => Number.isFinite(item.weight.value)
@@ -122,13 +138,13 @@ function validate(input: PlanningInput, userId: string): PlanningInput {
       check(assessment.date.week === Math.floor((elapsedDays + offset) / 7) + 1, '評量週次與日期不一致');
     }
     for (const week of course.weekly_schedule) {
-      check(week.date_range.every(isDate) && week.date_range[0] <= week.date_range[1]
+      check(week.date_range.length === 2 && week.date_range.every(isDate) && week.date_range[0] <= week.date_range[1]
         && week.chapters.every(chapter => chapters.has(chapter)), '每週進度的日期或章節無效');
     }
   }
   const stateKeys = new Set<string>();
   for (const state of user_courses) {
-    check(state.user_id === userId && state.schema_version === '1.5' && courseKeys.has(state.course_key)
+    check(state.user_id === userId && supportedVersion(state.schema_version) && courseKeys.has(state.course_key)
       && !stateKeys.has(state.course_key) && typeof state.active === 'boolean', '個人課程狀態的課程、使用者或版本不符');
     stateKeys.add(state.course_key);
     const chapters = courses.find(course => course.course_key === state.course_key)!.course.textbook.chapters;
