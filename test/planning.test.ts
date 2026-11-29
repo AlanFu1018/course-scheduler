@@ -396,8 +396,12 @@ async function capacityFixture() {
   return { input, courses, scope: { from: '2026-09-12', to: '2026-09-26', course_keys: courses.map(c => c.course_key) } };
 }
 
-test('the first batch normalizes invalid sprint phases and preserves exam-linked review sprints', async () => {
+test('the first batch normalizes exam preparation types and sprint phases while preserving estimates', async () => {
   const { input, courses: [course], scope } = await capacityFixture();
+  course.assessments.push(
+    { ...course.assessments[0], id: 'presentation', type: 'presentation' },
+    { ...course.assessments[0], id: 'project', type: 'project' },
+  );
   const make = (title: string, type: string, assessment_id: string | null) => ({
     ...draft, course_key: course.course_key, chapters: [], title, type, assessment_id, phase: 'sprint',
     deadline: '2026-09-24', focus_id: scope.from + '/1',
@@ -412,14 +416,23 @@ test('the first batch normalizes invalid sprint phases and preserves exam-linked
     batchCalls++;
     assert.doesNotMatch(prompt, /上次回應不符合規則/);
     return { tasks: [make('甲', 'review', null), make('乙', 'homework', 'midterm'),
-      make('丙', 'reading', null), make('丁', 'final_review', 'midterm')] };
+      make('丙', 'reading', null), make('丁', 'final_review', 'midterm'),
+      make('發表準備', 'final_review', 'presentation'), make('專題準備', 'mock_exam', 'project'),
+      make('日常複習', 'past_exam', null)] };
   } }, new Date(), { step: (_, fn) => fn(), progress() {}, log: message => log.push(message) });
   assert.equal(batchCalls, 1);
-  assert.deepEqual(result.tasks.map(task => [task.title, task.phase]), [
-    ['甲', 'practice'], ['乙', 'practice'], ['丙', 'learn'], ['丁', 'sprint'],
+  assert.deepEqual(result.tasks.map(task => [task.title, task.type, task.phase]), [
+    ['甲', 'review', 'practice'], ['乙', 'homework', 'practice'], ['丙', 'reading', 'learn'], ['丁', 'final_review', 'sprint'],
+    ['發表準備', 'review', 'practice'], ['專題準備', 'review', 'practice'], ['日常複習', 'review', 'practice'],
+  ]);
+  for (const task of result.tasks) assert.partialDeepStrictEqual(task.estimate, { ...draft.estimate, minutes: 90 });
+  assert.deepEqual(log.filter(message => message.includes('只用於考試')), [
+    '發表準備：final_review 只用於考試，改為 review', '專題準備：mock_exam 只用於考試，改為 review',
+    '日常複習：past_exam 只用於考試，改為 review',
   ]);
   assert.deepEqual(log.filter(message => message.includes('sprint 不適用')), [
     '甲：sprint 不適用，改為 practice', '乙：sprint 不適用，改為 practice', '丙：sprint 不適用，改為 learn',
+    '發表準備：sprint 不適用，改為 practice', '專題準備：sprint 不適用，改為 practice', '日常複習：sprint 不適用，改為 practice',
   ]);
 });
 

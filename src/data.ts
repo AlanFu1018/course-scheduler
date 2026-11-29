@@ -66,7 +66,10 @@ export type PlanningInput = {
   user: User; courses: Course[]; user_courses: UserCourse[]; calendar_events: CalendarEvent[];
   data_warnings?: DataWarnings;
 };
-export interface PlanningSource { load(userId: string): Promise<PlanningInput> }
+export interface PlanningSource {
+  readonly label?: string;
+  load(userId: string): Promise<PlanningInput>;
+}
 type FilePath = string | URL;
 
 export function check(condition: unknown, message: string): asserts condition {
@@ -160,6 +163,7 @@ export function filePlanningSource(paths: {
   courses: FilePath[]; userState: FilePath; calendarEvents?: FilePath;
 }): PlanningSource {
   return {
+    label: '測試檔案',
     async load(userId) {
       const [state, courses, calendar_events] = await Promise.all([
         readPlanningFile(paths.userState) as Promise<{ user: User; user_courses: UserCourse[] }>,
@@ -173,6 +177,7 @@ export function filePlanningSource(paths: {
 
 export function sqlitePlanningSource(db: DatabaseSync): PlanningSource {
   return {
+    label: '規劃資料庫',
     async load(userId) {
       const userRow = db.prepare('SELECT data FROM users WHERE user_id = ?').get(userId);
       check(userRow, `找不到使用者：${userId}`);

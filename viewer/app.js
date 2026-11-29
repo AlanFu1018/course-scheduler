@@ -1,5 +1,5 @@
 import { setCalendarPlan } from './weekly-calendar.js';
-import { showDataWarnings } from './planning-input.js';
+import { loadInput, showDataWarnings } from './planning-input.js';
 
 const form = document.querySelector('#planner');
 const result = document.querySelector('#result');
@@ -8,6 +8,9 @@ const userField = form.elements.namedItem('user_id');
 const submit = form.querySelector('button[type="submit"]');
 const decisionPanel = document.querySelector('#decision');
 const decisionButtons = decisionPanel.querySelectorAll('button[data-action]');
+const missedButton = document.querySelector('#check-missed');
+const completionResult = document.querySelector('#completion-result');
+const missedResult = document.querySelector('#missed-result');
 let draftId = null;
 let accountRevision = 0;
 let viewRevision = 0;
@@ -27,28 +30,6 @@ userField.addEventListener('input', () => {
 userField.addEventListener('change', restorePlan);
 document.querySelector('#load-input').addEventListener('click', restorePlan);
 
-function renderList(selector, entries, emptyMessage) {
-  const list = document.querySelector(selector);
-  list.replaceChildren(...(entries.length ? entries : [[emptyMessage, '']]).map(([title, detail, courseKey]) => {
-    const item = document.createElement('li');
-    const heading = document.createElement('strong');
-    heading.textContent = title;
-    item.append(heading);
-    if (courseKey) {
-      const course = document.createElement('span');
-      course.className = 'course-chip task-course';
-      course.dataset.taskCourse = courseKey;
-      item.append(course);
-    }
-    if (detail) {
-      const body = document.createElement('p');
-      body.textContent = detail;
-      item.append(body);
-    }
-    return item;
-  }));
-}
-
 const shortDate = date => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
 
 function element(tag, text, className) {
@@ -58,7 +39,102 @@ function element(tag, text, className) {
   return node;
 }
 
-function missedControls(task) {
+async function requestJson(path, body) {
+  const response = await fetch(path, body === undefined ? {} : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data;
+}
+
+const blockTime = block => `${block.date} ${block.start_time}–${block.end_time}`;
+
+function completionForm(task, blocks) {
+  const details = element('details', undefined, 'completion-form');
+  const fields = element('form');
+  function field(label, input) {
+    const wrapper = element('label', label);
+    wrapper.append(input);
+    fields.append(wrapper);
+    return input;
+  }
+  function number(label, max, value) {
+    const input = element('input');
+    Object.assign(input, { type: 'number', required: true, min: 1, max, value });
+    return field(label, input);
+  }
+  const block = element('select');
+  block.add(new Option('整個任務', ''));
+  for (const b of blocks) block.add(new Option(blockTime(b), b.block_id));
+  if (blocks.length) field('回報範圍', block);
+  const minutes = number('實際分鐘數', 1440, '');
+  const difficulty = number('難度（1–5）', 5, 3);
+  const understanding = number('理解程度（1–5）', 5, 3);
+  const review = element('input');
+  review.type = 'checkbox';
+  field('需要再複習', review);
+  const send = element('button', '送出回報');
+  send.type = 'submit';
+  fields.append(send);
+  fields.addEventListener('submit', event => {
+    event.preventDefault();
+    const body = { actual_minutes: minutes.valueAsNumber, difficulty: difficulty.valueAsNumber,
+      understanding: understanding.valueAsNumber, need_review: review.checked, block_id: block.value || null };
+    submitFeedback(`/api/tasks/${encodeURIComponent(task.task_id)}/completions`, body, completionResult, report => {
+      const flagged = task.chapters.filter(ch => report.user_course.chapter_mastery[ch]?.need_review);
+      return [element('strong', `已回報「${task.title}」`),
+        element('p', `本課速度係數：${report.user_course.speed.default.factor} 倍`),
+        element('p', '需複習章節：' + (flagged.join('、') || '無')),
+        element('p', '新增複習任務：' + (report.review_task?.title ?? '無'))];
+    });
+  });
+  details.append(element('summary', '回報完成'), fields);
+  return details;
+}
+
+function checkMissed(plan) {
+  submitFeedback('/api/plans/latest/missed', {}, missedResult, report => {
+    const titles = new Map(plan.tasks.map(task => [task.task_id, task.title]));
+    const blocks = new Map(plan.schedule_blocks.map(b => [b.block_id, b]));
+    const rows = [element('strong', `本次檢查：錯過 ${report.missed_blocks.length} 個時段、${report.missed_tasks.length} 項任務`)];
+    for (const id of report.missed_blocks) {
+      const b = blocks.get(id);
+      rows.push(element('p', '時段：' + (b ? `${blockTime(b)}　${titles.get(b.task_id) ?? b.task_id}` : id)));
+    }
+    for (const id of report.missed_tasks) rows.push(element('p', '任務：' + (titles.get(id) ?? id)));
+    return rows;
+  });
+}
+
+async function submitFeedback(path, body, panel, describe) {
+  if (submit.disabled || draftId) return;
+  const revision = ++viewRevision;
+  const user_id = userField.value.trim();
+  submit.disabled = true;
+  panel.textContent = '處理中…';
+  try {
+    const report = await requestJson(path, { ...body, user_id });
+    if (revision !== viewRevision) return;
+    const decision = report.reschedule;
+    panel.replaceChildren(...describe(report), element('p', decision.reasons.join('；') || '目前無需重新排程。'));
+    if (decision.needed) {
+      const adjust = element('button', '依回饋重新排程');
+      adjust.type = 'button';
+      adjust.addEventListener('click', () => adjustPlan(undefined, decision));
+      panel.append(adjust);
+    }
+    await loadLatestPlan(user_id, revision, true);
+    if (revision === viewRevision && report.user_course) await loadInput();
+  } catch (error) {
+    if (revision === viewRevision) panel.textContent = error.message;
+  } finally {
+    submit.disabled = false;
+    if (revision === viewRevision) panel.focus();
+  }
+}
+
+function missedControls(task, expired = true) {
   const controls = element('div', undefined, 'actions');
   const date = element('input');
   date.type = 'date';
@@ -74,11 +150,8 @@ function missedControls(task) {
     const revision = ++viewRevision;
     submit.disabled = true;
     try {
-      const response = await fetch(`/api/tasks/${encodeURIComponent(task.task_id)}/${action}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user_id: userField.value.trim(), ...(action === 'extend' && { deadline: date.value }) }),
-      });
-      if (!response.ok) throw new Error((await response.json()).error);
+      await requestJson(`/api/tasks/${encodeURIComponent(task.task_id)}/${action}`,
+        { user_id: userField.value.trim(), ...(action === 'extend' && { deadline: date.value }) });
       if (revision !== viewRevision) return;
       await loadLatestPlan(userField.value.trim(), revision);
     } catch (error) {
@@ -87,7 +160,8 @@ function missedControls(task) {
   }
   skip.addEventListener('click', () => edit('skip'));
   extend.addEventListener('click', () => edit('extend'));
-  controls.append(skip, date, extend);
+  controls.append(skip);
+  if (expired) controls.append(date, extend);
   return controls;
 }
 
@@ -199,7 +273,7 @@ function renderDecision(plan) {
   }
 }
 
-function showPlan(plan) {
+function showPlan(plan, keepFeedback = false) {
   showDataWarnings(plan.data_warnings);
   const labels = { scheduled: '已排', pending: '待排', done: '已完成', missed: '已錯過', skipped: '已跳過', superseded: '已取代' };
   draftId = plan.status === 'needs_decision' ? plan.draft_id : null;
@@ -207,11 +281,28 @@ function showPlan(plan) {
   document.querySelector('#result .summary').hidden = Boolean(draftId);
   if (draftId) renderDecision(plan);
   else renderSummary(plan);
-  renderList('#tasks', plan.tasks.map(task => [
-    task.title,
-    `${labels[task.status] ?? task.status} · ${task.estimate.minutes} 分鐘 · 截止 ${task.deadline}\n${task.pending_reason ?? task.reason}`,
-    task.course_key,
-  ]), '沒有學習任務');
+  if (!keepFeedback) {
+    completionResult.replaceChildren();
+    missedResult.replaceChildren();
+  }
+  missedButton.hidden = Boolean(draftId);
+  missedButton.onclick = () => checkMissed(plan);
+  const list = document.querySelector('#tasks');
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date());
+  list.replaceChildren(...plan.tasks.map(task => {
+    const item = element('li');
+    const course = element('span', task.course_key, 'course-chip task-course');
+    course.dataset.taskCourse = task.course_key;
+    item.append(element('strong', task.title), course,
+      element('p', `${labels[task.status] ?? task.status} · ${task.estimate.minutes} 分鐘 · 截止 ${task.deadline}\n${task.pending_reason ?? task.reason}`));
+    if (!draftId && ['scheduled', 'pending'].includes(task.status)) {
+      const blocks = plan.schedule_blocks.filter(b => b.task_id === task.task_id && ['planned', 'missed'].includes(b.status ?? 'planned'));
+      item.append(completionForm(task, blocks));
+    }
+    if (!draftId && task.status === 'missed') item.append(missedControls(task, task.deadline < today));
+    return item;
+  }));
+  if (!plan.tasks.length) list.append(element('li', '沒有學習任務'));
   setCalendarPlan(plan);
   result.hidden = false;
 }
@@ -223,17 +314,15 @@ function restorePlan() {
   return loadLatestPlan(id, ++viewRevision);
 }
 
-async function loadLatestPlan(id, revision) {
+async function loadLatestPlan(id, revision, keepFeedback = false) {
   try {
-    const response = await fetch('/api/plans/latest?' + new URLSearchParams({ user_id: id }));
-    const plan = await response.json();
+    const plan = await requestJson('/api/plans/latest?' + new URLSearchParams({ user_id: id }));
     if (revision !== viewRevision || id !== userField.value.trim()) return;
-    if (!response.ok) throw new Error(plan.error);
     if (!plan) return;
     form.elements.namedItem('from').value = plan.schedule.scope.from;
     form.elements.namedItem('to').value = plan.schedule.scope.to;
     form.elements.namedItem('from').dispatchEvent(new Event('input'));
-    showPlan(plan);
+    showPlan(plan, keepFeedback);
     status.textContent = '已載入上次產生的計畫';
   } catch (error) {
     if (revision === viewRevision) status.textContent = `無法載入上次計畫：${error.message}`;
@@ -260,14 +349,8 @@ async function generatePlan(user_id, from, to, course_keys) {
     finally { polling = false; }
   }, 1000);
   try {
-    const response = await fetch('/api/plans', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user_id, scope: { from, to, course_keys } }),
-    });
-    const plan = await response.json();
+    const plan = await requestJson('/api/plans', { user_id, scope: { from, to, course_keys } });
     if (revision !== accountRevision) return;
-    if (!response.ok) throw new Error(plan.error);
     showPlan(plan);
     status.textContent = draftId ? '時間不足，請選擇下一步' : '已產生計畫';
   } catch (error) {
@@ -282,21 +365,17 @@ async function generatePlan(user_id, from, to, course_keys) {
   }
 }
 
-async function adjustPlan(action) {
+async function adjustPlan(action, decision) {
   if (submit.disabled || (action && !draftId)) return;
   const revision = ++viewRevision;
   submit.disabled = true;
   decisionButtons.forEach(button => { button.disabled = true; });
   status.textContent = '正在依目前設定重新排程…';
   try {
-    const path = action ? `/api/plans/drafts/${encodeURIComponent(draftId)}/decision` : '/api/plans/latest/adjust';
-    const response = await fetch(path, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user_id: userField.value.trim(), action }),
-    });
-    const plan = await response.json();
+    const path = action ? `/api/plans/drafts/${encodeURIComponent(draftId)}/decision` : decision?.endpoint ?? '/api/plans/latest/adjust';
+    const plan = await requestJson(path, { user_id: userField.value.trim(), action,
+      trigger: decision?.trigger, trigger_ref: decision?.trigger_ref });
     if (revision !== viewRevision) return;
-    if (!response.ok) throw new Error(plan.error);
     showPlan(plan);
     status.textContent = draftId ? '仍有時間不足的區間，請查看更新後的建議' : '已儲存計畫';
   } catch (error) {
@@ -326,4 +405,7 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch(error => console.warn('Service worker:', error));
 }
 restorePlan();
+const sourceInfo = document.querySelector('#source-info');
+requestJson('/api/source-info').then(info => { sourceInfo.textContent = '資料來源：' + info.label; })
+  .catch(error => { sourceInfo.textContent = '無法讀取資料來源：' + error.message; });
 

@@ -13,7 +13,7 @@
 </head>
 <body>
   <main>
-    <header><h1>學習規劃</h1></header>
+    <header><h1>學習規劃</h1><p id="source-info" class="muted">正在讀取資料來源…</p></header>
     <form id="planner">
       <label>使用者 ID <input name="user_id" value="u_0001" required></label>
       <label>開始日期 <input name="from" type="date" value="2026-09-07" required></label>
@@ -64,7 +64,15 @@
         <h2>排程理由</h2>
         <div id="summary"></div>
       </div>
-      <section class="input-card task-list"><h2>學習任務</h2><ul id="tasks"></ul></section>
+      <section class="input-card task-list">
+        <div class="input-heading">
+          <h2>學習任務</h2>
+          <button type="button" id="check-missed">檢查錯過的時段</button>
+        </div>
+        <div id="completion-result" class="feedback-result" tabindex="-1" role="status"></div>
+        <div id="missed-result" class="feedback-result" tabindex="-1" role="status"></div>
+        <ul id="tasks"></ul>
+      </section>
     </section>
     <section class="input-view" aria-labelledby="input-heading">
       <div class="input-heading">

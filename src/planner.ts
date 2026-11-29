@@ -78,18 +78,22 @@ function validateTask(task: TaskDraft, courses: Course[], scope: Scope, log: Pla
       `deadline 收到 ${task.deadline}，允許範圍為 ${earliest} 至 ${latest}`);
     check(text(task.title) && text(task.reason) && Number.isFinite(task.priority) && task.priority >= 0 && task.priority <= 1,
       '任務名稱、理由或優先度無效');
-    check(!isExamPreparation(task) || assessment?.type === 'exam', '專門備考任務必須關聯一項考試');
     const { base_minutes, difficulty_mult, familiarity_mult, speed_factor } = task.estimate;
     check([base_minutes, difficulty_mult, familiarity_mult, speed_factor].every(value => Number.isFinite(value) && value > 0),
       '估時參數必須為正數');
     estimateMinutes(task.estimate);
+    let type = task.type;
+    if (isExamPreparation(task) && assessment?.type !== 'exam') {
+      log?.(`${task.title}：${type} 只用於考試，改為 review`);
+      type = 'review';
+    }
     let phase = task.phase;
-    if (phase === 'sprint' && !(assessment?.type === 'exam' && reviewTypes.has(task.type))) {
-      phase = phaseForType(task.type);
+    if (phase === 'sprint' && !(assessment?.type === 'exam' && reviewTypes.has(type))) {
+      phase = phaseForType(type);
       log?.(`${task.title}：sprint 不適用，改為 ${phase}`);
     }
     return {
-      course_key: task.course_key, assessment_id: task.assessment_id, type: task.type, phase,
+      course_key: task.course_key, assessment_id: task.assessment_id, type, phase,
       title: task.title, chapters: task.chapters, deadline: task.deadline, priority: task.priority, reason: task.reason,
       estimate: { base_minutes, difficulty_mult, familiarity_mult, speed_factor },
     };
@@ -262,7 +266,7 @@ export async function generateInitialPlan(input: PlanningInput, scope: Scope, ll
         .map(item => ({ ...item, latest_task_deadline: assessmentDeadline(item) })),
     }));
     const rows = await run.step(`tasks-${i}`, () => generateValidated(llm, run.log, prompt(
-      '依整體分析產生本批各週的具體任務，每項任務引用 batch_focus 的 focus_id（id），並根據該重點的 topic 設計具體內容；每個 id 至少有一項任務，可以拆成多項。依目標成績、掌握度、難度與學習速度估算達成目標所需的時間，填寫估時四參數。基準可參考閱讀60分鐘、複習45分鐘。允許預習及補讀。優先度0到1。日常任務 assessment_id 為 null。考試期限最晚前一天。專門備考限考前14天，sprint 限考前保留期。避免重複先前任務。', {
+      '依整體分析產生本批各週的具體任務，每項任務引用 batch_focus 的 focus_id（id），並根據該重點的 topic 設計具體內容；每個 id 至少有一項任務，可以拆成多項。依目標成績、掌握度、難度與學習速度估算達成目標所需的時間，填寫估時四參數。基準可參考閱讀60分鐘、複習45分鐘。允許預習及補讀。優先度0到1。日常任務 assessment_id 為 null。past_exam / mock_exam / final_review 只用於考試；報告、作品發表、專題的準備用 review、examples 或 homework。考試期限最晚前一天。專門備考限考前14天，sprint 限考前保留期。避免重複先前任務。', {
         deadline_rule: 'deadline 可早於重點所屬週，必須落在規劃起日之後（含當日）及課程期限內。評量任務最晚是 latest_task_deadline。一般任務期限最晚是課程結束日。',
         study_unit_guidance: `將同一重點的短活動組成可連續學習的任務，例如閱讀加例題。一般每段至少 ${minimumStudyMinutes} 分鐘，依實際內容估時。`,
         scope, batch, batch_focus: focuses, outline,

@@ -126,7 +126,7 @@ function clearInputView() {
   showCourseOptions();
 }
 
-async function loadInput() {
+export async function loadInput() {
   clearInputView();
   const userId = userField.value.trim();
   if (!userId) {

@@ -100,6 +100,7 @@ function readyCourse(course: PersonalCourse, state: UserCourse | null, warnings:
 // calendar_sources are settings; Ryan's DB has no calendar_events to load.
 export function syllabusDbPlanningSource(db: DatabaseSync): PlanningSource {
   return {
+    label: '課綱資料庫',
     async load(userId) {
       // One SQLite snapshot, including users with no courses yet.
       const rows = db.prepare(`SELECT u.data_json AS user, c.course_key, c.data_json AS course, s.data_json AS state

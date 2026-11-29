@@ -237,6 +237,10 @@ export function createPlanningServer(source: PlanningSource, checkpoints: Databa
         json(response, updated ? 200 : 404, updated ?? { error: '在最新的計畫裡找不到這個任務' });
         return;
       }
+      if (request.method === 'GET' && path === '/api/source-info') {
+        json(response, 200, { label: source.label ?? '自訂來源' });
+        return;
+      }
       if (request.method === 'GET' && path === '/api/planning-progress') {
         const id = new URLSearchParams(request.url?.split('?')[1]).get('user_id') ?? '';
         json(response, 200, { message: progress.get(id) ?? null });
