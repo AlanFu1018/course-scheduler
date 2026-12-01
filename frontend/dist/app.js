@@ -647,11 +647,19 @@ function courseResults(query = "", cell = state.activeCell) {
   const sections = realCoursePicker()
     ? (syllabusSearch?.cell === cell ? syllabusSearch.sections : [])
     : coursesAtCell(cell);
-  const courses = sections.filter(course => [course.code, course.name, course.teacher, course.serialNo]
+  const courses = sections.filter(course => [course.code, course.name, course.nameEn, course.note, course.teacher, course.serialNo]
     .some(value => value?.toLowerCase().includes(term)));
   return courses.map(course => {
     const selected = Object.values(state.timetable).some(item => item?.type === "course" && item.sectionId === course.id);
-    return `<button class="course-option ${selected ? "selected" : ""}" data-course-id="${course.id}"><div class="course-option-main"><div class="row course-option-title"><span class="course-category ${course.category}">${courseCategoryLabel(course)}</span><strong>${escapeHtml(course.name)}</strong>${selected ? `<span class="status confirmed">已加入</span>` : ""}</div><span>${escapeHtml(course.code)}・${escapeHtml(course.teacher)}</span><span class="course-times">${formatSectionTimes(course)}</span></div></button>`;
+    return `<button class="course-option ${selected ? "selected" : ""}" data-course-id="${course.id}">
+      <div class="course-option-main">
+        <div class="row course-option-title"><span class="course-category ${course.category}">${courseCategoryLabel(course)}</span><strong>${escapeHtml(course.name)}</strong>${selected ? '<span class="status confirmed">已加入</span>' : ""}</div>
+        ${course.nameEn && course.nameEn !== course.name ? `<span class="course-name-en" lang="en">${escapeHtml(course.nameEn)}</span>` : ""}
+        <span>${escapeHtml(course.code)}・${escapeHtml(course.teacher)}</span>
+        <span class="course-times">${formatSectionTimes(course)}</span>
+        ${course.note ? `<span class="course-note">備註：${escapeHtml(course.note)}</span>` : ""}
+      </div>
+    </button>`;
   }).join("") || `<div class="empty-results">${term ? "這個時段找不到符合搜尋條件的課程" : "這個時段沒有課程"}</div>`;
 }
 
@@ -1527,12 +1535,19 @@ function prepareSlotPicker() {
 
 function showSyllabusReview(review, message = "") {
   const { section, draft, outdated } = review;
+  const { name, nameEn, note } = Syllabus.reviewTitle(section, draft?.course);
   const editor = draft ? `
     ${outdated ? '<section class="card soft stack"><p>共用課綱已有更新。切換至最新分析會更換此視窗的草稿。</p><button class="btn secondary" data-action="latest-syllabus-review">重新覆核最新分析</button></section>' : ""}
     ${Syllabus.editor(draft)}` : "";
   openDynamicModal(`<div class="modal-backdrop course-picker-backdrop syllabus-dialog" role="dialog" aria-modal="true" aria-labelledby="syllabus-review-title"><section class="modal course-picker syllabus-review stack">
     <h2 id="syllabus-review-title" class="page-title">覆核課綱</h2>
-    <p>${escapeHtml(section.name)}・${escapeHtml(section.code)}・${escapeHtml(section.teacher)}</p>
+    <div class="syllabus-course-heading">
+      <strong>${escapeHtml(name)}</strong>
+      ${nameEn && nameEn !== name ? `<span class="course-name-en" lang="en">${escapeHtml(nameEn)}</span>` : ""}
+      <span class="small muted">${escapeHtml(section.code)}・${escapeHtml(section.teacher)}</span>
+      ${note ? `<span class="small muted course-note">備註：${escapeHtml(note)}</span>` : ""}
+    </div>
+    <p class="small muted">校方開課時段 ${escapeHtml(formatSectionTimes(section))}</p>
     <p class="small" role="status" data-syllabus-review-status>${escapeHtml(message)}</p>
     <fieldset class="syllabus-editor">${editor}</fieldset>
     <div class="button-grid">
@@ -1600,9 +1615,9 @@ function removeSectionConflicts(conflicts) {
 async function saveSyllabusReview(replace = false) {
   const review = syllabusReview;
   if (!review?.draft || review.busy) return;
-  const section = Syllabus.toSection(review.section, review.draft.course);
-  if (!section || !sectionCells(section).includes(state.activeCell)) {
-    showSyllabusReview(review, "課綱中的上課時段與此格不符，請重新從對應時段選課。");
+  const section = review.section;
+  if (!sectionCells(section).includes(state.activeCell)) {
+    showSyllabusReview(review, "選取的格子與這個班別的上課時段不符，請重新從對應時段選課。");
     return;
   }
   const conflicts = sectionConflicts(section);
@@ -2372,7 +2387,7 @@ document.addEventListener("keydown", (event) => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=68", { updateViaCache: "none" })
+    navigator.serviceWorker.register("./sw.js?v=72", { updateViaCache: "none" })
       .then(registration => registration.update())
       .catch(() => {});
   });

@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import copy
+import logging
 import re
 from datetime import date, datetime, timezone
 from html import unescape
-from threading import Lock
+from threading import Lock, Thread
 from time import time
 
 from extract import fetch, parse_page, parse_sessions, BASE, PERIOD_TIMES
@@ -15,8 +16,12 @@ from user_state import build_course_state, read_state, validate_course_preferenc
 
 USER_ID = "demo_user"
 CATALOG_TTL_SECONDS = 30 * 60
+CATALOG_RETRY_SECONDS = 60
 _catalogs = {}
 _catalog_lock = Lock()
+_catalog_refresh_locks = {}
+_catalog_retry_after = {}
+_logger = logging.getLogger(__name__)
 
 
 def course_query_url(semester: str, keyword: str, page: dict | None = None) -> str:
@@ -40,8 +45,11 @@ def course_rows(semester: str, html: str) -> list[dict]:
                 sessions = parse_sessions(raw_sessions)
             except ValueError:
                 sessions = []
+            title = row[1]
             results.append({"semester": semester, "serial_no": serial, "code": code,
-                            "name": row[1]["text"], "instructor": row[2]["text"],
+                            "name": title["plain_text"] or title["english"],
+                            "name_en": title["english"], "note": title["note"],
+                            "instructor": row[2]["text"],
                             "credits": row[3]["text"], "sessions_raw": raw_sessions, "sessions": sessions})
     return results
 
@@ -71,40 +79,69 @@ def next_catalog_page(html: str, current: int) -> dict | None:
     raise RuntimeError("中央大學課程分頁格式異常")
 
 
+def _update_semester_catalog(semester: str) -> list[dict]:
+    entries = {}
+    page = None
+    page_number = 1
+    while True:
+        html = fetch(course_query_url(semester, "", page))
+        rows = course_rows(semester, html)
+        if page_number > 1 and not any(int(row["serial_no"]) not in entries for row in rows):
+            raise RuntimeError("無法讀取中央大學課程下一頁")
+        entries.update((int(row["serial_no"]), row) for row in rows)
+        page = next_catalog_page(html, page_number)
+        if page is None:
+            break
+        page_number += 1
+    courses = list(entries.values())
+    if not courses:
+        raise RuntimeError("校方目前未提供這個學期的課程清單")
+    fetched_at = int(time())
+    put_semester_catalog(semester, fetched_at, courses)
+    with _catalog_lock:
+        _catalogs[semester] = (fetched_at, courses)
+        _catalog_retry_after.pop(semester, None)
+    return courses
+
+
+def _refresh_cached_catalog(semester: str, refresh_lock) -> None:
+    try:
+        _update_semester_catalog(semester)
+    except Exception as exc:
+        with _catalog_lock:
+            _catalog_retry_after[semester] = int(time()) + CATALOG_RETRY_SECONDS
+        _logger.warning("學期 %s 課程更新失敗，繼續使用 SQLite 快取：%s", semester, exc)
+    finally:
+        refresh_lock.release()
+
+
 def semester_catalog(semester: str) -> list[dict]:
     if not re.fullmatch(r"\d{4}", semester):
         raise ValueError("請指定四位數學期")
     with _catalog_lock:
+        cached = _catalogs.get(semester) or get_semester_catalog(semester, 0)
         now = int(time())
-        cached = _catalogs.get(semester)
-        if cached and now - cached[0] < CATALOG_TTL_SECONDS:
-            return cached[1]
+        refresh_lock = _catalog_refresh_locks.setdefault(semester, Lock())
+        if cached and cached[1]:
+            fetched_at, courses = cached
+            _catalogs[semester] = cached
+            needs_refresh = now - fetched_at >= CATALOG_TTL_SECONDS or any(
+                "name_en" not in course or "note" not in course for course in courses
+            )
+            if needs_refresh and now >= _catalog_retry_after.get(semester, 0) and refresh_lock.acquire(blocking=False):
+                try:
+                    Thread(target=_refresh_cached_catalog, args=(semester, refresh_lock), daemon=True).start()
+                except RuntimeError:
+                    refresh_lock.release()
+                    _logger.exception("無法啟動學期 %s 的課程背景更新", semester)
+            return courses
 
-        stored = get_semester_catalog(semester, now - CATALOG_TTL_SECONDS)
-        if stored:
-            _catalogs[semester] = stored
-            return stored[1]
-
-        entries = {}
-        page = None
-        page_number = 1
-        while True:
-            html = fetch(course_query_url(semester, "", page))
-            rows = course_rows(semester, html)
-            if page_number > 1 and not any(int(row["serial_no"]) not in entries for row in rows):
-                raise RuntimeError("無法讀取中央大學課程下一頁")
-            entries.update((int(row["serial_no"]), row) for row in rows)
-            page = next_catalog_page(html, page_number)
-            if page is None:
-                break
-            page_number += 1
-        courses = list(entries.values())
-        if not courses:
-            raise RuntimeError("校方目前未提供這個學期的課程清單")
-        fetched_at = int(time())
-        put_semester_catalog(semester, fetched_at, courses)
-        _catalogs[semester] = (fetched_at, courses)
-        return courses
+    with refresh_lock:
+        with _catalog_lock:
+            cached = _catalogs.get(semester)
+            if cached and cached[1]:
+                return cached[1]
+        return _update_semester_catalog(semester)
 
 
 def courses_by_slot(semester: str, weekday: str, period: str) -> list[dict]:

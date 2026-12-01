@@ -782,6 +782,9 @@ html[data-view-mode="desktop"] .desktop-activity-panel { display: block; }
 .slot-picker [hidden] { display: none; }
 .slot-picker .course-results { max-height: 34dvh; }
 .syllabus-review { max-width: 720px; }
+.syllabus-course-heading { display: grid; gap: 5px; }
+.syllabus-course-heading .course-name-en { color: var(--muted); font-size: 14px; }
+.syllabus-course-heading .course-note { line-height: 1.5; }
 .syllabus-review > p { margin: 0; }
 .syllabus-review [data-syllabus-review-status]:empty { display: none; }
 .syllabus-editor { min-width: 0; margin: 0; padding: 0; border: 0; display: grid; gap: 12px; }
@@ -824,6 +827,8 @@ html[data-view-mode="desktop"] .desktop-activity-panel { display: block; }
 .course-option .course-category.required { background: #eaf3ff; color: #1e5d99; }
 .course-option .course-category.general { background: #edf8f2; color: #17664e; }
 .course-option .course-times { color: #34445a; line-height: 1.45; }
+.course-option .course-name-en { font-size: 13px; }
+.course-option .course-note { line-height: 1.5; }
 .empty-results { padding: 28px 12px; text-align: center; color: var(--muted); }
 .conflict-list {
   display: grid;

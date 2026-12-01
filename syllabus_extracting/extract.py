@@ -47,23 +47,41 @@ class TableParser(HTMLParser):
         self.rows: list[list[dict[str, str]]] = []
         self.row: list[dict[str, str]] | None = None
         self.cell: dict[str, str] | None = None
+        self.cell_spans: list[str] = []
         self.links: list[dict[str, str]] = []
         self.link: dict[str, str] | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attr = dict(attrs)
         if tag == "br" and self.cell is not None:
-            self.cell["text"] += " "
+            self.append_cell_text(" ")
         elif tag == "tr":
             self.row = []
         elif tag in {"td", "th"} and self.row is not None:
-            self.cell = {"text": ""}
+            self.cell = {"text": "", "plain_text": "", "english": "", "note": ""}
+            self.cell_spans.clear()
+        elif tag == "span" and self.cell is not None:
+            classes = set((attr.get("class") or "").split())
+            parent = self.cell_spans[-1] if self.cell_spans else "plain_text"
+            field = parent
+            if "engclass" in classes:
+                field = "english"
+            elif classes & {"notice", "descript"}:
+                field = "note"
+            if field != parent and self.cell[field]:
+                self.cell[field] += " "
+            self.cell_spans.append(field)
         elif tag == "a" and self.cell is not None:
             self.link = {"text": "", "href": attr.get("href") or "", "onclick": attr.get("onclick") or ""}
 
-    def handle_data(self, data: str) -> None:
+    def append_cell_text(self, data: str) -> None:
         if self.cell is not None:
             self.cell["text"] += data
+            field = self.cell_spans[-1] if self.cell_spans else "plain_text"
+            self.cell[field] += data
+
+    def handle_data(self, data: str) -> None:
+        self.append_cell_text(data)
         if self.link is not None:
             self.link["text"] += data
 
@@ -71,8 +89,11 @@ class TableParser(HTMLParser):
         if tag == "a" and self.link is not None:
             self.links.append(self.link)
             self.link = None
+        elif tag == "span" and self.cell_spans:
+            self.cell_spans.pop()
         elif tag in {"td", "th"} and self.cell is not None and self.row is not None:
-            self.cell["text"] = " ".join(self.cell["text"].split())
+            for field, value in self.cell.items():
+                self.cell[field] = " ".join(value.split())
             self.row.append(self.cell)
             self.cell = None
         elif tag == "tr" and self.row is not None:

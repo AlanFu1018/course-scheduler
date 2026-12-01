@@ -1,5 +1,5 @@
-const CACHE = "ncu-study-planner-prototype-v68";
-const ASSETS = ["./", "./index.html", "./styles.css?v=68", "./analysis-engine.js?v=68", "./syllabus-integration.js?v=68", "./app.js?v=68", "./manifest.webmanifest", "./red-bellied-squirrel.png", "./taiwan-blue-magpie-flight.png", "./pine-mist-background.jpg"];
+const CACHE = "ncu-study-planner-prototype-v72";
+const ASSETS = ["./", "./index.html", "./styles.css?v=72", "./analysis-engine.js?v=72", "./syllabus-integration.js?v=72", "./app.js?v=72", "./manifest.webmanifest", "./red-bellied-squirrel.png", "./taiwan-blue-magpie-flight.png", "./pine-mist-background.jpg"];
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)));

@@ -51,14 +51,16 @@ const Syllabus = (() => {
         },
       } });
     }
-    const result = await request("user-courses", { payload: { ...params, course: draft, re_review: reReview } });
+    const course = { ...draft, course: {
+      ...draft.course, sessions: section.sessions, sessions_raw: section.sessionsRaw,
+    } };
+    const result = await request("user-courses", { payload: { ...params, course, re_review: reReview } });
     return result.course;
   }
 
-  function toSection(row, course) {
-    const source = course || { name: row.name, instructor: row.instructor, code: row.code, sessions: row.sessions };
+  function toSection(row) {
     const serial = row.serial_no ?? row.serialNo;
-    const meetings = source.sessions.map(session => {
+    const meetings = row.sessions.map(session => {
       const day = DAY_SEQUENCE[session.weekday % 7];
       const start = minutesFromClock(session.start_time);
       const end = minutesFromClock(session.end_time);
@@ -74,9 +76,24 @@ const Syllabus = (() => {
     const id = "ncu-" + row.semester + "-" + String(Number(serial));
     return {
       id, subjectId: id, semester: row.semester, serialNo: serial,
-      category: "school", name: source.name || row.name, code: source.code,
-      teacher: source.instructor || "", meetings,
+      category: "school", name: row.name, nameEn: row.name_en, note: row.note, code: row.code,
+      teacher: row.instructor || "", meetings, sessions: row.sessions, sessionsRaw: row.sessions_raw,
     };
+  }
+
+  function reviewTitle(section, course) {
+    const { name, nameEn, note } = section;
+    if (nameEn != null || note != null || !course?.name || !course.name_en) return { name, nameEn, note };
+    const normalize = text => text.trim().replace(/\s+/g, " ");
+    const chinese = normalize(course.name);
+    const english = normalize(course.name_en || "");
+    const prefix = [chinese, english].filter(Boolean).join(" ");
+    const legacyName = normalize(name);
+    // Some open pickers still hold the old catalog entry with every field in the title.
+    if (prefix && (legacyName === prefix || legacyName.startsWith(prefix + " "))) {
+      return { name: chinese, nameEn: english, note: legacyName.slice(prefix.length).trim() };
+    }
+    return { name, nameEn, note };
   }
 
   function sourceLinks(sources) {
@@ -154,6 +171,6 @@ const Syllabus = (() => {
     }),
     load,
     latest: section => request("user-courses/draft", { params: courseParams(section) }),
-    saveCourse, toSection, sourceLinks, editor, edit,
+    saveCourse, toSection, reviewTitle, sourceLinks, editor, edit,
   };
 })();

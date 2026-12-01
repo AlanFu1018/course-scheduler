@@ -43,6 +43,27 @@ class PersonalCourseTests(unittest.TestCase):
             {"session": "Mon234/E6-A204"}, URL, URL, model_result())
         self.assertNotEqual(self.analysis["course_key"], other["course_key"])
 
+    def test_catalog_reloads_unsplit_course_titles(self):
+        storage.put_semester_catalog("1151", int(pc.time()), [{"name": "舊課名"}])
+        html = ('<table><tr><td>00001<br>LN1001-A</td>'
+                '<td>日文(一)A<br><span class="engclass">Japanese(I) A</span>'
+                '<span class="notice"><br>零<span>起點</span>初級課程。大學部課程。</span>'
+                '<span class="descript"><br></span></td>'
+                '<td>老師</td><td>3</td><td>Mon3/R1</td></tr></table>')
+        with patch.dict(pc._catalogs, clear=True), patch.object(pc, "fetch", return_value=html) as fetch, patch.object(pc, "Thread") as thread:
+            self.assertEqual(pc.semester_catalog("1151"), [{"name": "舊課名"}])
+            self.assertEqual(pc.semester_catalog("1151"), [{"name": "舊課名"}])
+            fetch.assert_not_called()
+            thread.assert_called_once()
+            worker = thread.call_args.kwargs
+            worker["target"](*worker["args"])
+            course, = pc.semester_catalog("1151")
+            self.assertEqual((course["name"], course["name_en"], course["note"]),
+                             ("日文(一)A", "Japanese(I) A", "零起點初級課程。大學部課程。"))
+            self.assertEqual(pc.semester_catalog("1151"), [course])
+            fetch.assert_called_once()
+        self.assertEqual(storage.get_semester_catalog("1151", 0)[1], [course])
+
     def test_slot_catalog_loads_all_pages_and_reuses_them_for_other_slots(self):
         first = """<table><tr><td>52015 CE3007-A</td><td>First</td><td>A</td><td>3</td>
           <td>Mon123/R1 WedF/R2</td></tr></table>
@@ -64,9 +85,29 @@ class PersonalCourseTests(unittest.TestCase):
         with patch.object(pc, "time", return_value=10_001), patch.object(pc, "_catalogs", {}), patch.object(pc, "fetch") as fetch:
             self.assertEqual(pc.courses_by_slot("1151", "1", "1")[0]["serial_no"], "52015")
             fetch.assert_not_called()
-        with patch.object(pc, "time", return_value=10_002 + pc.CATALOG_TTL_SECONDS), patch.object(pc, "_catalogs", {}), patch.object(pc, "fetch", return_value=second):
+        with patch.object(pc, "time", return_value=10_002 + pc.CATALOG_TTL_SECONDS), patch.object(pc, "_catalogs", {}), patch.object(pc, "fetch", return_value=second), patch.object(pc, "Thread") as thread:
+            self.assertEqual(pc.semester_catalog("1151")[0]["serial_no"], "52015")
+            worker = thread.call_args.kwargs
+            worker["target"](*worker["args"])
             self.assertEqual(pc.semester_catalog("1151")[0]["serial_no"], "52016")
         self.assertEqual(storage.get_semester_catalog("1151", 0)[1][0]["serial_no"], "52016")
+
+    def test_timed_out_catalog_refresh_keeps_legacy_slot_results(self):
+        old_course = {
+            "name": "日文(一)A Japanese(I) A 零起點初級課程。",
+            "serial_no": "52016",
+            "sessions": extract.parse_sessions("Mon3/R1"),
+        }
+        storage.put_semester_catalog("1151", 10_000, [old_course])
+        with patch.object(pc, "_catalogs", {}), patch.object(pc, "_catalog_retry_after", {}), patch.object(pc, "Thread") as thread, patch.object(pc, "fetch", side_effect=TimeoutError):
+            self.assertEqual(pc.courses_by_slot("1151", "1", "3"), [old_course])
+            worker = thread.call_args.kwargs
+            with self.assertLogs(pc.__name__, level="WARNING"):
+                worker["target"](*worker["args"])
+            self.assertEqual(pc.courses_by_slot("1151", "1", "3"), [old_course])
+            self.assertEqual(pc.courses_by_slot("1151", "2", "3"), [])
+            thread.assert_called_once()
+        self.assertEqual(storage.get_semester_catalog("1151", 0), (10_000, [old_course]))
 
     def test_failed_catalog_is_retried(self):
         html = "<table><tr><td>52016 CE3007-A</td><td>Network</td><td>A</td><td>3</td><td>Mon2/R1</td></tr></table>"
