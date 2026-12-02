@@ -8,19 +8,18 @@
   <link rel="icon" href="/icon-192.png">
   <link rel="stylesheet" href="/app.css">
   <script src="/app.js" type="module"></script>
-  <script src="/planning-input.js" type="module"></script>
   <title>學習規劃</title>
 </head>
 <body>
   <main>
-    <header><h1>學習規劃</h1><p id="source-info" class="muted">正在讀取資料來源…</p></header>
+    <header><h1>學習規劃</h1><p id="source-info" class="muted" hidden>正在讀取資料來源…</p></header>
     <form id="planner">
-      <label>使用者 ID <input name="user_id" value="u_0001" required></label>
+      <label>使用者 ID <input name="user_id" placeholder="輸入規劃器的使用者 ID" required></label>
       <label>開始日期 <input name="from" type="date" value="2026-09-07" required></label>
       <label>結束日期 <input name="to" type="date" value="2026-09-13" required></label>
       <fieldset id="course-picker">
         <legend>要安排自習的課程</legend>
-        <div id="course-options">正在載入課程…</div>
+        <div id="course-options">請先載入使用者資料。</div>
         <small>取消勾選會略過該科的自習任務，上課時段仍會避開。</small>
       </fieldset>
       <div class="actions">
@@ -51,6 +50,7 @@
       <div id="calendar-grid" class="calendar-scroll" tabindex="0" aria-label="週行事曆時段"></div>
     </section>
     <section id="result" hidden aria-label="規劃成果">
+      <div id="course-changes" role="status"></div>
       <section id="decision" class="input-card" hidden aria-labelledby="decision-heading">
         <h2 id="decision-heading">時間不足</h2>
         <p id="decision-message"></p>
@@ -79,7 +79,7 @@
         <h2 id="input-heading">學習設定</h2>
         <button id="load-input" type="button">載入資料</button>
       </div>
-      <p id="input-status" role="status"></p>
+      <p id="input-status" role="status">請輸入使用者 ID</p>
       <div id="input-content" hidden></div>
     </section>
   </main>

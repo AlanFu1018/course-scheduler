@@ -28,6 +28,7 @@ export function showDataWarnings(warnings) {
   const section = document.querySelector('#data-warnings');
   const messages = [...(warnings?.skipped_courses ?? []).flatMap(course => course.reasons),
     ...(warnings?.excluded_assessments ?? []).map(assessment => assessment.reason),
+    ...(warnings?.ignored_mastery ?? []).map(entry => entry.reason),
     ...(warnings?.adjusted_fields ?? []).map(field => field.reason)];
   section.querySelector('ul').replaceChildren(...messages.map(message => element('li', message)));
   section.hidden = !messages.length;
@@ -164,5 +165,4 @@ userField.addEventListener('input', () => {
   status.textContent = '按「載入資料」查看此使用者的課表與設定。';
 });
 document.querySelector('#load-input').addEventListener('click', loadInput);
-document.addEventListener('DOMContentLoaded', loadInput, { once: true });
 

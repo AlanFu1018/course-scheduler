@@ -4,6 +4,8 @@ import { loadInput, showDataWarnings } from './planning-input.js';
 const form = document.querySelector('#planner');
 const result = document.querySelector('#result');
 const status = document.querySelector('#status');
+const sourceInfo = document.querySelector('#source-info');
+const currentUserKey = 'course-scheduler.current-user';
 const userField = form.elements.namedItem('user_id');
 const submit = form.querySelector('button[type="submit"]');
 const decisionPanel = document.querySelector('#decision');
@@ -15,8 +17,8 @@ let draftId = null;
 let accountRevision = 0;
 let viewRevision = 0;
 try {
-  userField.value = sessionStorage.getItem('course-scheduler.current-user') || userField.value;
-} catch { /* The default account also works without tab storage. */ }
+  userField.value = localStorage.getItem(currentUserKey) || '';
+} catch { /* Browser storage is optional. */ }
 
 userField.addEventListener('input', () => {
   accountRevision++;
@@ -44,7 +46,7 @@ async function requestJson(path, body) {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error);
+  if (!response.ok) throw Object.assign(new Error(data.error), { status: response.status });
   return data;
 }
 
@@ -127,7 +129,12 @@ async function submitFeedback(path, body, panel, describe) {
     await loadLatestPlan(user_id, revision, true);
     if (revision === viewRevision && report.user_course) await loadInput();
   } catch (error) {
-    if (revision === viewRevision) panel.textContent = error.message;
+    if (revision === viewRevision) {
+      panel.textContent = error.message;
+      if (body.block_id && error.status === 409 && error.message === '這段已回報過') {
+        await loadLatestPlan(user_id, revision, true);
+      }
+    }
   } finally {
     submit.disabled = false;
     if (revision === viewRevision) panel.focus();
@@ -281,6 +288,21 @@ function showPlan(plan, keepFeedback = false) {
   document.querySelector('#result .summary').hidden = Boolean(draftId);
   if (draftId) renderDecision(plan);
   else renderSummary(plan);
+  const courseChanges = document.querySelector('#course-changes');
+  const changeLabels = { dates_only: '課程或評量日期已變更', content_changed: '評量內容或目標成績已變更',
+    reactivated: '課程已重新啟用', deactivated: '課程已停用或無法排程', source_updated: '課程資料已更新' };
+  courseChanges.replaceChildren();
+  for (const reason of plan.reschedule?.reasons ?? []) {
+    if (reason.code !== 'course_updated') continue;
+    const row = element('p', reason.course_key + '：' + changeLabels[reason.kind] + ' ');
+    if (!draftId && ['content_changed', 'reactivated'].includes(reason.kind)) {
+      const button = element('button', '重新產生此課');
+      button.type = 'button';
+      button.onclick = () => adjustPlan(undefined, { endpoint: '/api/plans/latest/regenerate-course', course_key: reason.course_key });
+      row.append(button);
+    }
+    courseChanges.append(row);
+  }
   if (!keepFeedback) {
     completionResult.replaceChildren();
     missedResult.replaceChildren();
@@ -309,8 +331,16 @@ function showPlan(plan, keepFeedback = false) {
 
 function restorePlan() {
   const id = userField.value.trim();
-  try { sessionStorage.setItem('course-scheduler.current-user', id); } catch { /* Optional tab storage. */ }
+  try {
+    if (id) localStorage.setItem(currentUserKey, id);
+    else localStorage.removeItem(currentUserKey);
+  } catch { /* Browser storage is optional. */ }
   if (!id || submit.disabled || draftId) return;
+  if (sourceInfo.hidden) {
+    sourceInfo.hidden = false;
+    requestJson('/api/source-info').then(info => { sourceInfo.textContent = '資料來源：' + info.label; })
+      .catch(error => { sourceInfo.textContent = '無法讀取資料來源：' + error.message; });
+  }
   return loadLatestPlan(id, ++viewRevision);
 }
 
@@ -366,6 +396,11 @@ async function generatePlan(user_id, from, to, course_keys) {
 }
 
 async function adjustPlan(action, decision) {
+  if (!userField.value.trim()) {
+    status.textContent = '請輸入使用者 ID';
+    userField.focus();
+    return;
+  }
   if (submit.disabled || (action && !draftId)) return;
   const revision = ++viewRevision;
   submit.disabled = true;
@@ -374,7 +409,7 @@ async function adjustPlan(action, decision) {
   try {
     const path = action ? `/api/plans/drafts/${encodeURIComponent(draftId)}/decision` : decision?.endpoint ?? '/api/plans/latest/adjust';
     const plan = await requestJson(path, { user_id: userField.value.trim(), action,
-      trigger: decision?.trigger, trigger_ref: decision?.trigger_ref });
+      trigger: decision?.trigger, trigger_ref: decision?.trigger_ref, course_key: decision?.course_key });
     if (revision !== viewRevision) return;
     showPlan(plan);
     status.textContent = draftId ? '仍有時間不足的區間，請查看更新後的建議' : '已儲存計畫';
@@ -404,8 +439,8 @@ form.addEventListener('submit', event => {
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch(error => console.warn('Service worker:', error));
 }
-restorePlan();
-const sourceInfo = document.querySelector('#source-info');
-requestJson('/api/source-info').then(info => { sourceInfo.textContent = '資料來源：' + info.label; })
-  .catch(error => { sourceInfo.textContent = '無法讀取資料來源：' + error.message; });
+if (userField.value.trim()) {
+  restorePlan();
+  loadInput();
+}
 
