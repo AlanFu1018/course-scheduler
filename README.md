@@ -1,16 +1,24 @@
 # 學習規劃模組
 
+## 快速開始
+
+需要 Node.js 24 以上及 Python 3.10 以上。從專案根目錄操作。
+
+1. 開啟 `.env`。首次下載若缺少此檔，請複製 `.env.example` 為 `.env`。填入 `GROQ_API_KEY` 供課綱擷取使用，並填入 `GEMINI_API_KEY` 供產生計畫使用。
+2. 執行 `npm run dev`（PowerShell 也可用 `npm.cmd run dev`）。它會啟動兩個服務。已填 Groq 金鑰且 Python 缺少 SDK 時，首次啟動會用 pip 將套件安裝到專案的 `.local/`。
+3. 開啟 [讀書規劃器](http://127.0.0.1:3000/planner/) 選課、覆核課綱、設定讀書時段並產生計畫。按 Ctrl+C 即可停止兩個服務。
+
+同一個網址下，`/` 是排程檢視頁，`/review` 是獨立課綱覆核頁。三個介面請使用相同的使用者 ID。課綱與設定共用 `SYLLABUS_DB_PATH`，Python 會在首次使用時建檔。只開排程器與 viewer 可執行 `npm start`。
+
 ## 文件索引
 
 - [系統設計](doc/design.md) — 模組分工、資料流、排程與調整規則、已知問題。
 - [前端介面參考](doc/interface.md) — 本機啟動、HTTP 路由、回應欄位與操作流程。
-- [串接討論清單](doc/diff.md) — 與 PWA、Ryan、Bmy-hi 各自要確認的差異、優先順序，以及全員的發行決策。
+- [串接討論清單](doc/diff.md) — 依規格分類的待決定事項、依分工原則已定案的項目，以及非關鍵分歧的處理方式。
 - [交接文件](HANDOVER.md) — 開發決策、分支狀況與後續工作。
 - [資料格式模板](doc_template/) — 課綱、個人課程、學習狀態、計畫與任務的 JSONC 範例。
 
-需要 Node.js 24 以上。在專案目錄執行 `npm start`，開啟終端顯示的本機網址。畫面起初沒有排程或任務，首次產生成功後才顯示成果。
-
-要產生新計畫，將 `.env.example` 複製為 `.env`，填入 `GEMINI_API_KEY`，再啟動伺服器。預設模型是 `gemini-3.1-flash-lite`。測試帳號 `u_0001` 的八門課使用 `test/data/我的課表.png` 的上課時段，課號、教學進度、評量與學習狀態是模擬資料。日期預填學期第一週，可自行調整。Gemini 依目標成績、掌握度、難度與學習速度估時。可用分鐘數、行事曆的私密訂閱網址與原始事件保留在本機。程式不會要求模型為了配合容量縮短估時。
+預設模型是 `gemini-3.1-flash-lite`。測試帳號 `u_0001` 的八門課使用 `test/data/我的課表.png` 的上課時段，課號、教學進度、評量與學習狀態是模擬資料。日期預填學期第一週，可自行調整。Gemini 依目標成績、掌握度、難度與學習速度估時。可用分鐘數、行事曆的私密訂閱網址與原始事件保留在本機。程式不會要求模型為了配合容量縮短估時。
 
 ## 本機完整流程
 
@@ -32,9 +40,9 @@ PowerShell 的啟動方式是先執行 `$env:SYLLABUS_DB_PATH = '.local/syllabus
 
 ### 用實際課綱
 
-1. 在第一個終端機從專案根目錄執行 `cd syllabus_extracting`。首次使用先執行 `python -m pip install groq`，設定環境變數 `GROQ_API_KEY` 後執行 `python web.py`。開啟 `http://127.0.0.1:8765`，輸入使用者 ID，設定每週讀書時段。查詢課程後，覆核開課與結束日期、評量日期及配分，設定熟悉度、難度與目標成績，再儲存個人課程。
-2. 在第二個終端機回到專案根目錄。將 `.env.example` 複製為 `.env`，填入 `GEMINI_API_KEY`，啟用 `SYLLABUS_DB_PATH=syllabus_extracting/data/course_scheduler.sqlite3`，執行 `npm start`。兩個伺服器可以同時執行。共用 SQLite 的連線必須設定 busy timeout 等待短暫的寫入鎖，Node 等待 5 秒，Python 等待 10 秒。
-3. 開啟 `http://127.0.0.1:3000`，輸入同一個 `user_id`，按「載入資料」，選擇課程有效期間內的日期與課程後按「產生計畫」。若出現「資料不完整」，回到覆核頁依提示補資料。缺少日期的評量會暫時略過，同課其他可用內容仍會安排。
+1. 依快速開始啟動服務。在 `/planner/` 確認使用者 ID，設定每週讀書時段。也可直接開啟[課綱覆核頁](http://127.0.0.1:3000/review)。
+2. 查詢課程後，覆核開課與結束日期、評量日期及配分，設定熟悉度、難度與目標成績，再儲存個人課程。
+3. 在 PWA 產生計畫，或在[排程檢視頁](http://127.0.0.1:3000/) 輸入同一個 `user_id`，按「載入資料」，選擇課程有效期間內的日期與課程後按「產生計畫」。若出現「資料不完整」，回到覆核頁依提示補資料。
 4. 完成任務後，可直接在規劃頁回報、檢查錯過的時段並重排。若使用 PowerShell，也可執行以下範例。將帳號改成第一步使用的 ID，從清單選取實際完成的任務，填寫實際分鐘數、難度與理解程度。回報會更新該科的學習速度與章節掌握度。回到規劃頁按「依目前狀況重新排程」即可使用新狀態。
 
 ```powershell
@@ -49,7 +57,7 @@ Invoke-RestMethod "$api/tasks/$taskId/completions" -Method Post -ContentType 'ap
 
 ## 模組串接
 
-- 後端依序使用 `SYLLABUS_DB_PATH`（正式 2.0 SQLite）、`PLANNING_DB_PATH`（舊版 SQLite）、`test/data`（測試資料）。個人資料格式見 `doc_template/`，正式資料表定義見 `syllabus_extracting/storage.py`。可從 `src/syllabus-source.ts` 匯入 `syllabusDbPlanningSource(db)`。
+- 後端依序使用 `SYLLABUS_DB_PATH`（正式 2.0 SQLite）、`PLANNING_DB_PATH`（舊版 SQLite）、預設的 Ryan 課綱 DB。測試程序可顯式設定 `NODE_ENV=test` 載入 `test/data`。個人資料格式見 `doc_template/`，正式資料表定義見 `syllabus_extracting/storage.py`。可從 `src/syllabus-source.ts` 匯入 `syllabusDbPlanningSource(db)`。
 - 其他模組可直接使用 `src/data.ts` 的 `sqlitePlanningSource(db)` 或 `filePlanningSource(paths)`，再把 `load(userId)` 的回傳值交給 `src/planner.ts` 的 `generateInitialPlan(input, scope, llm)`。直接呼叫時預設在記憶體執行；要保存草稿與批次進度，可參照 `src/server.ts` 傳入 `checkpointRun`。
 - 檢視頁由 `viewer` 提供。規劃 API 是 `POST /api/plans`，接收 `{ user_id, scope: { from, to, course_keys } }`。日期使用 `YYYY-MM-DD`，空的 `course_keys` 代表該使用者在範圍內的所有啟用課程。完成的計畫包含 `schedule`、`tasks` 和 `schedule_blocks`。
 - Gemini 先分析整段期間的每週重點，再以兩個日曆週為一批產生任務。任務內容、重點對應或期限違規時，程式請模型修正一次。所有批次完成後，後端才核對各日期區間的總需求與共用容量。通過檢查後，由後端依截止日與優先度安排時段，必要時提前預習。實際排程還須滿足每段長度與休息限制。只有完整排入的任務才會輸出時段。
@@ -79,7 +87,7 @@ Invoke-RestMethod "$api/tasks/$taskId/completions" -Method Post -ContentType 'ap
 - `POST /api/tasks/{task_id}/skip` 接收 `{ "user_id": "u_0001" }`，將最新計畫中尚未完成的任務標為跳過，並取消它後續的已排時段。
 - `POST /api/tasks/{task_id}/extend` 另需 `deadline`（YYYY-MM-DD），用於已過截止日的錯過任務。新期限須介於今天與課程結束日之間。成功後任務變為待排，按重新排程即可安排。兩個端點均回傳更新後的任務。
 
-重排、跳過及延期均可使用預設測試資料，變更保存在本機 checkpoints 資料庫。完成回報需設定 `SYLLABUS_DB_PATH` 或 `PLANNING_DB_PATH` 才能保存個人學習狀況。
+重排、跳過及延期均可使用測試程序的 fixtures，變更保存在本機 checkpoints 資料庫。完成回報需設定 `SYLLABUS_DB_PATH` 或 `PLANNING_DB_PATH` 才能保存個人學習狀況。
 
 ## 歷次計畫
 

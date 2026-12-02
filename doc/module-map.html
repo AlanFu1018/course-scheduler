@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>課綱學習規劃模組圖 · course-scheduler</title>
+<style>
+  :root{--ink:#23382f;--muted:#55675e;--line:#c7cec3;--paper:#fafaf4;--forest:#214d3e;--mono:Consolas,"Microsoft JhengHei",monospace;font-family:"Segoe UI","Microsoft JhengHei",sans-serif;color:var(--ink);background:#f6f6ee}
+  *{box-sizing:border-box}body{margin:0}button,summary{font:inherit;cursor:pointer}button{color:inherit}
+  button:focus-visible,summary:focus-visible,.scroll:focus-visible{outline:3px solid #148065;outline-offset:3px}
+  .mast{background:var(--forest);color:#f3f5e9}.mast-inner,main{max-width:1536px;margin:auto;padding-inline:clamp(16px,3vw,48px)}
+  .mast-inner,.brand,.version,.top,.tabs,.legend,.board-head,.foot,.gateway{display:flex;align-items:center}
+  .mast-inner{height:48px;justify-content:space-between}.brand{gap:12px;font-weight:650;letter-spacing:.025em}.brand svg{width:26px;height:26px}
+  .version{gap:19px;font:13px var(--mono);color:#e0ebde}.version span{border:1px solid #769081;border-radius:5px;padding:3px 8px}
+  main{padding-bottom:18px}.top{justify-content:space-between;gap:20px;margin:24px 0 18px}
+  h1{font-size:clamp(26px,2.6vw,40px);line-height:1.25;letter-spacing:.03em;margin:0 0 7px}
+  .lead{margin:0;color:var(--muted);font-size:15px;line-height:1.55}.tabs{padding:4px;border:1px solid var(--line);border-radius:10px;background:#eaece3;flex-shrink:0}
+  .tabs button{padding:8px 20px;font-weight:650;background:transparent;border:0;border-radius:7px;font-size:15px}
+  .tabs button[aria-pressed=true]{background:var(--forest);color:white;box-shadow:0 1px 3px #143b2826}
+  .board{border:1px solid #b7c3b6;border-radius:13px;background:var(--paper);overflow:hidden;box-shadow:0 3px 0 #dfe3d7}
+  .board-head{min-height:48px;padding:8px 18px;justify-content:space-between;gap:10px;border-bottom:1px solid var(--line);background:#fffff9}
+  .board-head h2{font-size:16px;margin:0}.legend{gap:14px;flex-wrap:wrap;color:var(--muted);font-size:13px}
+  .legend span{display:inline-flex;align-items:center;gap:5px}.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--swatch);border:1px solid #38473745}
+  .scroll{overflow-x:auto;overscroll-behavior-x:contain;background-image:radial-gradient(#a8baa64a .7px,transparent .85px);background-size:14px 14px}
+  #map{width:100%;min-width:1160px;height:auto;display:block;font-family:inherit;color:var(--ink)}
+  .frame{fill:#fefef9;fill-opacity:.72;stroke:#69786a;stroke-width:1.4}
+  .zone-title{font-size:18px;font-weight:750;fill:#263e31;letter-spacing:1px}.zone-note{font-size:13px;fill:#57695e}
+  .node{cursor:pointer;outline:none}.node .shape{stroke:#485748;stroke-width:1.35}.node:hover .shape,.node:focus-visible .shape{stroke:#173e31;stroke-width:2.9}
+  .node-title{font-size:17px;font-weight:700;fill:#24352d}.node-sub{font-size:13px;fill:#45544c}.chip-text{font-size:11.5px;font-weight:700}
+  .wire{fill:none;stroke:#738173;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+  .edge-label{font-size:12px;fill:#536556;paint-order:stroke;stroke:var(--paper);stroke-width:4px;stroke-linejoin:round}
+  .edge.hot .wire{stroke:#006c4d;stroke-width:3}.edge.hot .edge-label{fill:#005f43;font-weight:750}
+  .foot{padding:9px 17px;justify-content:space-between;gap:12px;border-top:1px solid var(--line);background:#fffff9;color:var(--muted);font-size:13px}
+  .gateway{gap:9px;flex-wrap:wrap}.gateway button{border:0;border-bottom:1px dotted #688578;background:transparent;padding:0;font-weight:700;color:var(--forest)}
+  code,.code{font-family:var(--mono)}.gesture{display:none}.pending{margin-top:15px;border-block:1px solid var(--line)}
+  summary{display:flex;align-items:center;gap:10px;list-style:none;font-size:15px;font-weight:700;padding:13px 3px}
+  summary::-webkit-details-marker{display:none}summary:after{content:"＋";margin-left:auto;font-size:19px}details[open] summary:after{content:"−"}
+  details ul{margin:0 0 16px;padding-left:25px;display:grid;grid-template-columns:repeat(2,1fr);gap:7px 35px;font-size:14px;line-height:1.6}
+  dialog{position:fixed;inset:0 0 0 auto;margin:0;width:min(410px,100%);max-width:100%;height:100dvh;max-height:none;border:0;border-left:1px solid var(--line);padding:26px;background:#fafbf5;color:var(--ink);box-shadow:-8px 0 32px #15291f22}
+  dialog::backdrop{background:#15281e45}dialog header{display:flex;align-items:center;justify-content:space-between;color:var(--muted);font-size:14px}
+  dialog button{background:#fff;border:1px solid var(--line);border-radius:7px;padding:7px 11px}dialog h2{font-size:27px;line-height:1.4;margin:25px 0 7px}
+  dialog h3{font-size:14px;color:#44624e;margin:23px 0 8px}dialog p{line-height:1.7;margin:0}dialog ul{list-style:none;margin:0;padding:0}
+  dialog li{font:13px/1.65 var(--mono);overflow-wrap:anywhere;background:#eff1e9;border-radius:5px;padding:4px 8px;margin:4px 0}
+  #detailOwner{display:inline-block;border:1px solid var(--line);padding:3px 9px;border-radius:5px;color:var(--muted);font-size:13px;margin-bottom:15px}
+  @media(max-width:900px){.top{align-items:flex-start;flex-direction:column;gap:11px;margin-block:18px 13px}.tabs{width:100%}.tabs button{flex:1}.gesture{display:inline}.desktop-hint{display:none}.board-head{flex-wrap:wrap}.foot{align-items:flex-start;flex-direction:column}.version{gap:8px}}
+  @media(max-width:600px){.mast-inner{height:42px}.version{font-size:11px}.brand{font-size:14px;gap:7px}.brand svg{width:21px}.lead{font-size:14px}.board-head{padding:10px 12px;gap:7px}.legend{gap:6px 10px;font-size:12px}.board-head h2{font-size:15px}.foot{padding:9px 12px}.gateway{gap:4px 7px}details ul{grid-template-columns:1fr}.version time{display:none}#map{width:1290px}.top{margin-top:16px}}
+</style>
+<header class="mast"><div class="mast-inner">
+  <div class="brand"><svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m3 9 12-6 12 6-12 6Zm0 6 12 6 12-6M3 21l12 6 12-6"/></svg>course-scheduler</div>
+  <div class="version"><span>release/v1</span><time datetime="2026-12-02">2026.12.02</time></div>
+</div></header>
+<main>
+  <section class="top"><div><h1>課綱學習規劃模組圖</h1><p class="lead" id="lead"></p></div>
+    <nav class="tabs" aria-label="模組圖檢視"><button data-mode="original">原始規劃</button><button data-mode="current">現狀</button><button data-mode="diff">差異</button></nav>
+  </section>
+  <section class="board" aria-labelledby="board-title">
+    <div class="board-head"><h2 id="board-title"></h2><span class="gesture">左右滑動看全圖 ↔</span><div class="legend" id="legend" aria-label="圖例"></div></div>
+    <div class="scroll" tabindex="0" aria-label="三區模組流程圖，可左右捲動"><svg id="map" viewBox="0 0 1340 527" aria-labelledby="board-title"></svg></div>
+    <div class="foot"><div class="gateway" id="entry"></div><span class="desktop-hint">移入方塊追蹤連線 · 點選查看檔案與路由</span><span class="gesture">輕點方塊查看模組細節</span></div>
+  </section>
+  <details class="pending"><summary>目前還沒做／待決定</summary><ul>
+    <li><b>F1 單一入口</b>　Node 代理已實作，待全員確認。</li>
+    <li><b>F3 發行範圍</b>　單機、單人、同源及驗收條件待定。</li>
+    <li><b>F4 合併流程</b>　團隊仍須確認前端審查、整合與合入 main 的順序。</li>
+    <li><b>LLM 抽象化</b>　是否讓兩個模組自由替換 Groq／Gemini 待定。</li>
+    <li><b>viewer 退場</b>　PWA 已可看排程依據與單科重產，除錯頁的去留待定。</li>
+    <li><b>測試計畫</b>　已有 PWA 瀏覽器案例與雙尺寸截圖，仍須對照 doc/test-plan.md 補齊並驗收剩餘情境。</li>
+    <li><b>真實模型驗收</b>　日報記錄 Groq 已實跑，新架構的真實 Gemini 初排仍待驗證。</li>
+  </ul></details>
+</main>
+<dialog id="detail" aria-labelledby="detailTitle">
+  <header><span id="detailZone"></span><button id="close" autofocus>關閉 ✕</button></header>
+  <h2 id="detailTitle"></h2><div id="detailOwner"></div><p id="detailBody"></p>
+  <h3 id="fileTitle">檔案與路由</h3><ul id="detailFiles"></ul>
+  <h3>跟原規劃的差別</h3><p id="detailChange"></p>
+</dialog>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const originalSource = 'doc_template/課綱學習規劃模組設計.png';
+const zones = ['獲取資訊並分析儲存', '產生學習規劃', '動態調整'];
+const palette = {input:'#fff0af', ai:'#ddedf8', paper:'#fffef8', split:'#e5daf7', output:'#d8edd6', feedback:'#f9dbdd', adjust:'#f9e2c7'};
+const owners = {Ryan:['#e1f0e0','#315f44'], 我們:['#e3e8fb','#384d88'], PWA:['#ffebd0','#814d22']};
+const changes = {新增:['#d2ecd7','#225b39'], 改變:['#dae8fc','#325785'], 未實作:['#fff0c5','#76500c'], 移除:['#f5d9d8','#873e38']};
+function moduleInfo(title, sub, color, owner, status, body, files, change) {
+  return {title, sub, color, owner, status, body, files, change};
+}
+const current = {
+  profile:moduleInfo('基本資料與選課','學期起訖只登記一次','input','PWA','新增',
+    '在基本資料登記學期起日與選填的末日，末日留空採 18 週。改學期日期會一併重算該帳號同學期所有已存課程的推估值與排程資格。',
+    ['frontend/dist/planner-settings.js','syllabus_extracting/user_state.py','PUT /api/v1/user-state','GET /api/v1/courses/catalog'],
+    '原圖採用各科課綱上的日期與週次。現在學期共用一組日期，人工確認或修改的課程值會保留。'),
+  groq:moduleInfo('Groq 擷取課綱','NCU 課綱 → 結構化資料','ai','Ryan','改變',
+    'Python 查詢 NCU 課程、讀取課綱並快取分析。模型缺逐週主題時，先取原文主題，再退回推估週標籤；保留可用評分與考試，附 estimated 標記與警告。',
+    ['syllabus_extracting/extract.py','syllabus_extracting/personal_course.py','GET /api/v1/analyses'],
+    '原圖的一個 AI 方塊拆成內容擷取與規則推算。可修補的欄位缺漏能降級處理，連線或最終分析失敗仍會回報錯誤。'),
+  prepare:moduleInfo('推算缺項與可排資格','course_preparation.py','paper','Ryan','改變',
+    '依學期推算課期，再由開課週推每週日期。缺日期的考試依考別與次數分布到各週，取該週最早上課日；同類評量均分剩餘配分。',
+    ['syllabus_extracting/course_preparation.py','syllabus_extracting/personal_course.py','GET /api/v1/user-courses/draft'],
+    '推算歸 Ryan 的 Python 模組。草稿與存課時計算 readiness，推估值附上依據；排程器讀到缺件會列出原因並略過整科。'),
+  review:moduleInfo('人工覆核與編輯','/review 與 PWA 覆核視窗','ai','Ryan / PWA','改變',
+    '檢視課綱明載、推估與人工修改的欄位，確認後存成個人課程。首次存課可一併填寫熟悉度、難度與目標成績。',
+    ['syllabus_extracting/review.html','frontend/dist/syllabus-integration.js','frontend/dist/app.js','GET /review','PUT /api/v1/user-courses'],
+    '保留人工審核，現在有 Ryan 的覆核頁與 PWA 隊友維護的視窗，兩者經同一組 Python API 儲存。'),
+  course:moduleInfo('課程資料庫','SQLite · 排程器唯讀','output','Ryan','改變',
+    'Python 儲存課程、偏好及可讀時段。Node 唯讀查詢 users、courses、user_course_states；排程器在自己的資料庫更新學習結果。',
+    ['syllabus_extracting/data/course_scheduler.sqlite3','syllabus_extracting/storage.py','src/syllabus-source.ts','src/server.ts'],
+    '原圖將大綱與學習狀況合成 Course。現在課綱與偏好仍由 Ryan 管理，回報學出的速度與掌握度分開保存。'),
+  gemini:moduleInfo('Gemini 任務拆解','逐週重點 → 每兩週一批任務','split','我們','改變',
+    '使用者按「產生計畫」後，Gemini 依課綱、評量與目標列出每週重點，再按兩週一批產生任務、基準分鐘與優先度。',
+    ['src/planner.ts','src/llm.ts','POST /api/plans'],
+    'AI 拆解併入初排的生成流程。Gemini 負責讀什麼、做哪些任務，時段由 TypeScript 安排。'),
+  estimate:moduleInfo('個人化估時','基準分鐘 × 難度 × 熟悉度 × 速度','ai','我們','改變',
+    '以任務基準分鐘乘上各項倍率，按五分鐘取整。章節掌握度影響熟悉度倍率，同類任務樣本足夠時採用該類速度。',
+    ['src/estimate.ts','src/feedback.ts','src/plan-history.ts','learning_states'],
+    '原圖帶問號的估時已有公式。實際耗時更新速度，並與章節掌握度一起存入排程器的 learning_states。'),
+  capacity:moduleInfo('檢查可讀時段','缺口草稿／非常時期','input','我們','新增',
+    '比較任務分鐘與可用時間，區分整體和短期缺口。使用者可接受待排，或在 PWA 選非常時期時段，經 Ryan 儲存後再決定草稿。',
+    ['src/shortfall.ts','src/availability.ts','frontend/dist/planner-views.js','syllabus_extracting/user_state.py','PUT /api/v1/user-state','POST /api/plans/drafts/{draft_id}/decision'],
+    '原圖只有平假日時數等設定。限期規則在指定日期取代整張平常週表，期間不可重疊；固定生活行程扣週時段，單次行程用單日覆寫。'),
+  place:moduleInfo('程式安排時段','scheduler.ts · 截止日與優先度','ai','我們','改變',
+    'TypeScript 依期限、優先度與可讀空檔分段，保留休息，排不下的任務標明原因。程式依實際結果整理排程摘要。',
+    ['src/scheduler.ts','src/planner.ts','src/availability.ts'],
+    '原圖交給 LLM 產生讀書計畫。現行排時段與缺口決策都使用已生成的任務，不再請模型放置時段。'),
+  plan:moduleInfo('計畫、時段與理由','saved_plans · 任務可跨多段','output','我們','改變',
+    '最新與歷史計畫存在排程器的 SQLite。PWA 讀回 tasks、schedule_blocks、任務理由與排程摘要，分別顯示任務清單和週曆。',
+    ['.planning-checkpoints.sqlite','src/plan-history.ts','src/checkpoints.ts','frontend/dist/planner-views.js','GET /api/plans/latest'],
+    '原圖的排程表、原因與 calendar & tasks set 現在以版本保存。PWA 從伺服器載入正式計畫。'),
+  report:moduleInfo('逐段完成回報','實際分鐘、難度、理解程度','feedback','PWA','改變',
+    '從任務明細回報整項，或指定字串 block_id 只回報已完成的一段。送出後重新讀取最新計畫。',
+    ['frontend/dist/planner-views.js','frontend/dist/planner-workflow.js','POST /api/tasks/{task_id}/completions'],
+    '原本的完成紀錄細分到時段。已完成段重送得到特定 409 時，PWA 顯示已回報並刷新畫面。'),
+  feedback:moduleInfo('更新任務與複習','重送已完成時段 → 409','feedback','我們','改變',
+    '記錄耗時與理解度，更新任務或時段；低理解或要求再複習時，可衍生複習任務。重送已完成段回 409，不增加樣本。',
+    ['src/feedback.ts','src/feedback-routes.ts','POST /api/tasks/{task_id}/completions'],
+    '將原圖的「更新任務狀態」具體化。首次章節掌握度取整科熟悉度與本次理解度的平均。'),
+  learning:moduleInfo('速度與章節掌握度','learning_states · 排程器自有','output','我們','新增',
+    '同一筆交易寫入 saved_plans 的完成紀錄與 learning_states 的學習結果。再次估時時讀取新速度與章節掌握度。',
+    ['.planning-checkpoints.sqlite','src/plan-history.ts','src/feedback-routes.ts','src/estimate.ts'],
+    '原圖將個人參數寫回課程庫。現在人填的偏好由 Ryan 保存，回報算出的參數由排程器保存。'),
+  adjust:moduleInfo('重排剩餘任務','沿用任務 · 零 LLM 呼叫','adjust','我們','改變',
+    '使用者依回饋、漏做、偏好或日期變更要求重排。沿用既有任務、已完成段及仍有效的鎖定段，重算剩餘分鐘與可用時段。',
+    ['src/adjust.ts','src/feedback.ts','POST /api/plans/latest/adjust','POST /api/plans/latest/missed'],
+    '原圖的調整請求回到 AI 拆解。現在一般動態調整全程走程式規則，成案後保留前一版。'),
+  change:moduleInfo('課程變更分流','日期重排／內容單科重產','adjust','我們','新增',
+    '比對計畫中的課程指紋。只有日期或上課時段變動可直接重排；評量內容、目標成績改變或重新啟用時，PWA 提示重新產生此課。',
+    ['src/course-versions.ts','src/server.ts','frontend/dist/planner-views.js','POST /api/plans/latest/regenerate-course'],
+    '單科重產是獨立操作，只有選中的課程交給 Gemini 重拆。保留已完成回報與其他課任務，再一起安排時段。'),
+  entry:moduleInfo('Node 同源入口','npm run dev','paper','我們','新增',
+    'npm run dev 一起啟動 Node 與 Python。瀏覽器從 Node 進入，/api/v1/*、/planner/、/review 轉送 Python，其餘排程 API 由 Node 處理。',
+    ['scripts/dev.mjs','src/server.ts','src/syllabus-proxy.ts','syllabus_extracting/web.py'],
+    '原圖未指定部署入口。現以 /planner/ 的 PWA 供使用者操作，/ 是開發用 viewer；F1 仍待全員確認。'),
+  supplement:moduleInfo('補充筆記納入規劃','個人筆記與圖片','input','PWA','未實作',
+    'PWA 的課程補充可保存文字與圖片供本人參考。這些附件沒有送進正式規劃輸入。',
+    ['frontend/dist/app.js','src/planning-input-view.ts','doc/diff.md · D9'],
+    '原圖把補充資料列為分析輸入。現行可直接覆核修改結構化課綱欄位，個人筆記與圖片仍留在前端。'),
+  oldPlacement:moduleInfo('LLM 直接排時段','由程式排時段取代','ai','我們','移除',
+    '早期曾由模型安排實際時段。目前 Gemini 只產生學習重點與任務，scheduler.ts 負責放入可讀空檔。',
+    ['HANDOVER.md · §5.1','src/planner.ts','src/scheduler.ts'],
+    '移除的是模型決定哪天、幾點讀的步驟。任務拆解仍由 Gemini 執行。')
+};
+// Original nodes refer to the sketch. Files and ownership in their panels identify today's counterparts.
+function sketch(title, sub, color, step, body, counterpart, change) {
+  const now = current[counterpart];
+  return {title,sub,color,step,body,owner:now.owner,files:[originalSource,...now.files],change:change || now.change};
+}
+const original = {
+  initial:sketch('初始學習狀況設定','熟悉度、難度、目標與時數','input','#1',
+    '填寫各科熟悉度、難度與目標成績，以及平假日可讀時數、每日上限、單次讀書長度、禁排時段與考前預留天數。','profile',
+    '現在 PWA 收集這些設定，由 Ryan 的 user-state 保存；新帳號預設每天 08:00–23:00，可自行修改。'),
+  input:sketch('資訊狀態標示','NCU 課綱明載／使用者補充','input','#1',
+    '區分課綱明載的日期、週次，以及課綱未載但使用者已知的補充資料。','groq',
+    '現在以 confirmed、estimated、user_supplied 區分來源。覆核可補結構化欄位，PWA 私人筆記與圖片只供參考。'),
+  ai:sketch('AI 分析與推估','分析資料、補缺項、輸出 JSON','paper','#2',
+    '分析來源資料，預估缺失項目，例如考試日期，轉成 JSON 交給使用者確認。','prepare'),
+  edit:sketch('人工審核','使用者編輯分析結果','ai','#3',
+    '由本人檢查 AI 結果，修正內容，再儲存課程。','review'),
+  source:sketch('課程資訊 Database','Course = 資料大綱＋學習狀況','output','資料庫',
+    '以 Course 為一個資料單位，包含資料大綱與學習狀況資訊，供規劃查詢及個人參數更新。','course'),
+  split:sketch('AI 學習任務拆解','依考試範圍與配分拆小任務','split','#1',
+    '拆成閱讀、筆記、例題、歷屆試題、模擬考、錯題檢討與考前總複習。逐項標註估時、期限與科目，超過單次讀書長度就分段。','gemini'),
+  time:sketch('讀書時間估算 ？','基本時間 × 科目難度 × 熟悉度','ai','構想',
+    '以基本時間、難度與熟悉度估算，例如不熟科目每章約 60 分，再依實際耗時修正個人速度。原圖在此步驟與 LLM 之間標了問號。','estimate'),
+  llm:sketch('LLM 產生讀書計畫','查詢行事曆與任務集合','ai','#2',
+    '從拆好的任務出發，查詢現有行事曆與任務，用 LLM 產生讀書計畫。','place'),
+  reason:sketch('排程原因說明','安排理由','output','#3',
+    '說明讀書計畫如此安排的原因。','plan','PWA 顯示任務理由與排程摘要，摘要由程式依實際安排整理。'),
+  output:sketch('排程表','輸出讀書時段','output','#3',
+    '列出安排好的讀書時段，再存入或修改行事曆與任務集合。','plan'),
+  calendar:sketch('行事曆與任務集合','calendar & tasks set','output','資料庫',
+    '供規劃查詢；儲存或修改排程表，並接受完成後的任務狀態更新。','plan'),
+  done:sketch('完成紀錄與學習回饋','讀書後記錄耗時與理解','feedback','#1',
+    '記錄是否準時、實際耗時、難度、理解程度與是否再複習。實際耗時回饋估算，未理解章節自動加排複習。','feedback'),
+  manual:sketch('使用者主觀調整','手動修改學習條件','input','手動',
+    '使用者可以依自己的感受和生活變化，調整學習狀況設定。','profile',
+    '現行由 PWA 或覆核頁提交偏好給 Ryan。計畫調整由使用者另行觸發。'),
+  state:sketch('學習狀況設定','更新個人參數至課程庫','adjust','⑤',
+    '接收完成回饋與使用者主觀調整，更新各科條件、可讀時數、讀書長度與考前預留，再判斷是否重排。','learning'),
+  decide:sketch('是否需要重新排程','依目前學習狀況判斷','adjust','判斷',
+    '從更新後的學習狀況判斷是否要重排，必要時送出調整請求。','adjust'),
+  request:sketch('請求調整','回到 AI 學習任務拆解','paper','回到規劃',
+    '需要重新排程時，回到上方的 AI 拆解步驟規劃新任務。','change',
+    '一般重排沿用原任務，不呼叫 LLM。需要重拆內容時另走單科重產。')
+};
+const rows = [
+  ['profile','groq','prepare','review','course'],
+  ['plan','place','capacity','estimate','gemini'],
+  ['report','feedback','learning','adjust','change']
+];
+const sketchRows = [
+  ['initial','input','ai','edit','source'],
+  ['calendar','output','llm','time','split'],
+  ['done','manual','state','decide','request']
+];
+const captions = {
+  current:['現行資料流','從學期登記到完成回報，沿箭頭看課綱、任務與學習紀錄如何流動。'],
+  original:['手繪原案','依原圖保留步驟編號、估時問號，以及回到任務拆解的調整請求。'],
+  diff:['原案與現況對照','沿同一條流程比較職責變化。點選狀態標籤所在的方塊，可查看實作依據。']
+};
+const diffLabels = {
+  profile:'學期只填一次，全科重算', groq:'AI 分析 → Groq 擷取與降級', prepare:'AI 補缺項 → Python 規則',
+  review:'人工審核 → 兩個覆核入口', course:'Course → 課綱、偏好分表', gemini:'獨立拆解 → 併入 Gemini 初排',
+  estimate:'估時問號 → 回報校正速度', capacity:'時間不足先決定，可限期加開', place:'LLM 排表 → 程式依規則安排',
+  plan:'行事曆集合 → 版本化計畫庫', report:'任務紀錄 → 可逐段回報', feedback:'更新狀態 → 重送保護與複習',
+  learning:'課程庫回寫 → 自有學習表', adjust:'請求 AI 拆解 → 沿用任務重排', change:'依變更範圍，只重產受影響科目'
+};
+const symbols = {
+  db:'M3 5c0-3.4 16-3.4 16 0s-16 3.4-16 0Zm0 0v12c0 3.6 16 3.6 16 0V5M3 11c0 3.4 16 3.4 16 0',
+  intake:'M4 3h10l4 4v12H4zM13 3v5h5M7 12h8M7 15h6',
+  calendar:'M3 5h16v14H3zM3 9h16M7 3v4m8-4v4M7 12h3m3 0h3m-9 3h3',
+  cycle:'M3 10a8 8 0 0 1 14-5l2 2m0-5v5h-5M19 12a8 8 0 0 1-14 5l-2-2m0 5v-5h5'
+};
+const ns = 'http://www.w3.org/2000/svg';
+function svg(parent, tag, attrs = {}, value) {
+  const el = document.createElementNS(ns,tag);
+  for (const [key,v] of Object.entries(attrs)) el.setAttribute(key,v);
+  if (value !== undefined) el.textContent=value;
+  parent.append(el);
+  return el;
+}
+function label(parent,x,y,value,cl,extra={}) {
+  return svg(parent,'text',{x,y,class:cl,...extra},value);
+}
+function icon(parent,name,x,y) {
+  svg(parent,'path',{d:symbols[name],transform:'translate('+x+' '+y+')',fill:'none',stroke:'#42614e','stroke-width':1.55,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'});
+}
+let mode = 'current';
+let edges = [];
+let opener;
+const scene = $('map');
+const xs = [34,294,554,814,1074], width=212, height=78;
+const zoneTop = row => 10+175*row;
+function openInfo(id,zone,trigger) {
+  const item = (mode==='original' && original[id]) || current[id];
+  opener=trigger;
+  $('detailZone').textContent=zone;
+  $('detailTitle').textContent=item.title;
+  $('detailOwner').textContent=(mode==='original'?'現行對應分工 · ':'負責 · ')+item.owner;
+  $('detailBody').textContent=item.body;
+  $('fileTitle').textContent=mode==='original'?'原圖與現行對應檔案／路由':'檔案／路由／資料表';
+  $('detailFiles').replaceChildren(...item.files.map(file=>{const li=document.createElement('li');li.textContent=file;return li;}));
+  $('detailChange').textContent=item.change;
+  $('detail').showModal();
+}
+function highlight(id) {
+  for(const edge of edges){
+    const lit=edge.ids.includes(id);
+    edge.g.classList.toggle('hot',lit);
+    if(edge.directed) edge.path.setAttribute('marker-end',lit?'url(#hot)':'url(#arrow)');
+  }
+}
+function interactive(group,id,zone,name){
+  group.setAttribute('tabindex','0');
+  group.setAttribute('role','button');
+  group.setAttribute('aria-label',name+'，查看細節');
+  group.setAttribute('aria-haspopup','dialog');
+  group.dataset.node=id;
+  group.addEventListener('click',()=>openInfo(id,zone,group));
+  group.addEventListener('keydown',e=>{
+    if(e.key==='Enter'||e.key===' '){e.preventDefault();openInfo(id,zone,group);}
+  });
+  group.addEventListener('pointerenter',()=>highlight(id));
+  group.addEventListener('pointerleave',()=>highlight(document.activeElement?.dataset.node));
+  group.addEventListener('focus',()=>highlight(id));
+  group.addEventListener('blur',()=>highlight(null));
+}
+function chip(g,x,y,value,colors) {
+  const w=12+[...value].reduce((sum,ch)=>sum+(ch.charCodeAt(0)>255?12:7),0);
+  svg(g,'rect',{x,y,width:w,height:17,rx:4,fill:colors[0]});
+  label(g,x+w/2,y+12.5,value,'chip-text',{fill:colors[1],'text-anchor':'middle'});
+  return w;
+}
+function card(layer,item,id,col,row){
+  const x=xs[col], y=zoneTop(row)+46;
+  const g=svg(layer,'g',{class:'node',transform:'translate('+x+' '+y+')'});
+  interactive(g,id,zones[row],item.title);
+  const fill=mode==='diff'?changes[item.status][0]:palette[item.color];
+  svg(g,'path',{class:'shape',fill,d:'M12 1Q73 0 198 1Q211 1 211 13L212 64Q211 77 199 77Q100 78 13 77Q1 77 1 65L0 14Q0 2 12 1Z'});
+  let offset=12;
+  if(mode==='original') chip(g,offset,7,item.step,['#ffffffa6','#4f5c4e']);
+  else if(mode==='diff') chip(g,offset,7,item.status,['#ffffffcc',changes[item.status][1]]);
+  else for(const o of item.owner.split(' / ')) offset+=chip(g,offset,7,o,owners[o])+5;
+  if(['course','plan','learning','source','calendar'].includes(id)) icon(g,'db',181,7);
+  label(g,12,47,item.title,'node-title');
+  label(g,12,67,mode==='diff'?diffLabels[id]:item.sub,'node-sub');
+}
+function sketchOutputs(layer,col,row){
+  ['reason','output'].forEach((id,i)=>{
+    const item=original[id];
+    const g=svg(layer,'g',{class:'node',transform:'translate('+xs[col]+' '+(zoneTop(row)+46+i*43)+')'});
+    interactive(g,id,zones[row],item.title);
+    svg(g,'rect',{class:'shape',width,height:35,rx:10,fill:palette.output});
+    chip(g,12,9,item.step,['#ffffffa6','#4f5c4e']);
+    label(g,54,24,item.title,'node-title');
+  });
+}
+function addEdge(layer,from,to,d,text,x,y,options={}){
+  const g=svg(layer,'g',{class:'edge','aria-hidden':'true'});
+  const path=svg(g,'path',{d,class:'wire',...(options.dashed?{'stroke-dasharray':'4 5'}:{}),...(options.undirected?{}:{'marker-end':'url(#arrow)'})});
+  if(text) label(g,x,y,text,'edge-label',{'text-anchor':'middle'});
+  edges.push({g,path,ids:[from,to],directed:!options.undirected});
+}
+function wires(layer,grid) {
+  const orig=mode==='original';
+  const link=(r,a,b,name,opts={})=>{
+    const forward=b>a, y=zoneTop(r)+89;
+    const start=xs[a]+(forward?width+2:-2), end=xs[b]+(forward?-4:width+4);
+    addEdge(layer,grid[r][a],grid[r][b],'M'+start+' '+y+'H'+end,name,(start+end)/2,y-7,opts);
+  };
+  const below=(r,a,b,name)=>{
+    const y=zoneTop(r)+46+height, lane=y+19, x1=xs[a]+width/2, x2=xs[b]+width/2;
+    addEdge(layer,grid[r][a],grid[r][b],'M'+x1+' '+y+'V'+lane+'H'+x2+'V'+(y+3),name,(x1+x2)/2,lane-4);
+  };
+  for(let i=0;i<4;i++) link(0,i,i+1,(orig?['','資料','草稿','儲存']:['選課','分析','草稿','存課'])[i],{dashed:orig&&i===0,undirected:orig&&i===0});
+  if(!orig) below(0,0,2,'學期變更 · 同學期全科重算');
+  if(orig){
+    addEdge(layer,'split','llm','M1180 309V328H727V312','拆解後的任務',955,324);
+    link(1,3,2,'？',{dashed:true,undirected:true});
+    addEdge(layer,'llm','reason','M552 261H534V248H510','說明',530,241);
+    addEdge(layer,'llm','output','M552 279H534V291H510','製表',532,307);
+    addEdge(layer,'output','calendar','M292 291H250','存改',270,285);
+    below(1,2,0,'查詢');
+    below(2,0,2,'讀書後更新');link(2,1,2,'更新');link(2,2,3,'判斷');link(2,3,4,'需要');
+    addEdge(layer,'state','source','M725 485V503H1318V99H1290','更新個人參數',944,499);
+  }else{
+    ['基準','分鐘','可排','成案'].forEach((l,i)=>link(1,4-i,3-i,l));
+    link(2,0,1,'送出');link(2,1,2,'寫入');link(2,2,3,'重估');link(2,4,3,'日期');
+    addEdge(layer,'adjust','capacity','M883 404V348H680V312','依新估時重查缺口',781,344);
+  }
+  // The two inter-zone handoffs and the regeneration loop have dedicated lanes.
+  if(orig) addEdge(layer,'split','source','M1180 229V136','查詢課程',1215,179);
+  else addEdge(layer,'course','gemini','M1180 135V227','唯讀取用',1215,179);
+  if(orig) addEdge(layer,'done','calendar','M32 449H23V348H83V311','更新任務狀態',129,353);
+  else addEdge(layer,'plan','report','M83 310V348H23V449H31','讀回計畫',115,353);
+  addEdge(layer,grid[2][4],grid[1][4],'M1288 449H1308V274H1290',orig?'請求調整':'單科重產',1277,353);
+}
+function extra(layer,row,id){
+  const item=current[id], colors=changes[item.status],x=828,y=zoneTop(row)+9;
+  const g=svg(layer,'g',{class:'node',transform:'translate('+x+' '+y+')'});
+  interactive(g,id,zones[row],item.title);
+  svg(g,'rect',{class:'shape',width:220,height:25,rx:6,fill:colors[0],'stroke-dasharray':'4 3'});
+  label(g,10,17,item.status+' · '+item.title,'chip-text',{fill:colors[1]});
+}
+function render(newMode){
+  mode=newMode;edges=[];
+  const orig=mode==='original', grid=orig?sketchRows:rows, data=orig?original:current;
+  for(const button of document.querySelectorAll('[data-mode]')) button.setAttribute('aria-pressed',String(button.dataset.mode===mode));
+  $('board-title').textContent=captions[mode][0];$('lead').textContent=captions[mode][1];
+  const legend=orig?[['輸入',palette.input],['AI／規劃',palette.ai],['任務拆解',palette.split],['輸出',palette.output],['回饋／調整',palette.feedback]]
+    :mode==='diff'?Object.entries(changes).map(([k,v])=>[k,v[0]])
+    :[['Ryan · 課綱',owners.Ryan[0]],['我們 · 排程',owners.我們[0]],['PWA · 介面',owners.PWA[0]]];
+  $('legend').replaceChildren(...legend.map(([name,color])=>{
+    const span=document.createElement('span'),i=document.createElement('i');i.style.setProperty('--swatch',color);span.append(i,name);return span;
+  }));
+  $('entry').replaceChildren();
+  if(orig) $('entry').textContent='來源　課綱學習規劃模組設計.png';
+  else{
+    const btn=document.createElement('button');btn.textContent='Node 單一入口 · 轉送至 Python';btn.setAttribute('aria-haspopup','dialog');
+    btn.onclick=()=>openInfo('entry','服務入口',btn);
+    const cmd=document.createElement('code');cmd.textContent='npm run dev';
+    $('entry').append(btn,cmd,'· /planner/ 使用者介面　· /review 覆核　· / 開發用 viewer');
+  }
+  scene.replaceChildren();
+  const defs=svg(scene,'defs');
+  for(const [id,fill] of [['arrow','#738173'],['hot','#006c4d']]){
+    const m=svg(defs,'marker',{id,viewBox:'0 0 8 8',refX:7,refY:4,markerWidth:7,markerHeight:7,orient:'auto',markerUnits:'userSpaceOnUse'});
+    svg(m,'path',{d:'M0 0L8 4 0 8 2 4Z',fill});
+  }
+  const frames=svg(scene,'g'), lines=svg(scene,'g'), cards=svg(scene,'g');
+  const notes=orig?['課綱與個人狀況','拆任務、估時間、產生計畫','執行後回饋與調整']:['學期、課綱與個人偏好','由右向左讀 · 從生成任務到安排時段','回報後重估；課程變更另行判斷'];
+  grid.forEach((row,r)=>{
+    const y=zoneTop(r);
+    svg(frames,'path',{class:'frame',transform:'translate(0 '+y+')',d:'M33 1Q458 -1 1296 1Q1328 0 1328 24L1327 128Q1329 151 1303 151Q684 153 38 151Q12 152 12 130L11 26Q12 2 33 1Z'});
+    icon(frames,['intake','calendar','cycle'][r],34,y+10);
+    label(frames,66,y+28,zones[r],'zone-title');
+    label(frames,293,y+27,notes[r],'zone-note');
+    row.forEach((id,col)=>{
+      if(orig && id==='output') sketchOutputs(cards,col,r);
+      else card(cards,data[id],id,col,r);
+    });
+  });
+  wires(lines,grid);
+  if(mode==='diff'){extra(cards,0,'supplement');extra(cards,1,'oldPlacement');}
+}
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>render(b.dataset.mode));
+$('close').onclick=()=>$('detail').close();
+$('detail').addEventListener('click',e=>{if(e.target===$('detail') && e.clientX<$('detail').getBoundingClientRect().left) $('detail').close();});
+$('detail').addEventListener('close',()=>opener?.focus({preventScroll:true}));
+render('current');
+</script>
+</html>

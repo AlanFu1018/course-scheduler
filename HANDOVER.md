@@ -1,8 +1,8 @@
 # 學習規劃模組 交接文件
 
-最後更新：2026-11-29
+最後更新：2026-12-02
 
-`release/v1` 整合學習規劃模組與 Ryan 的課綱模組，以課綱模組的 2.0 SQLite 為正式資料來源。v1 的目標是本機單人使用，PWA 尚未合併。
+`release/v1` 工作樹已接入 PWA、學習規劃模組與 Ryan 的課綱模組。三者以課綱模組的 2.0 SQLite 為正式課綱來源，透過同一個本機瀏覽器入口使用。
 
 ### 文件索引
 
@@ -10,7 +10,9 @@
 |---|---|
 | [README.md](README.md) | 啟動、設定與本機操作流程 |
 | [doc/design.md](doc/design.md) | 資料流、排程規則與設計原因 |
+| [doc/architecture.md](doc/architecture.md) | 模組互動與資料庫關係圖（Mermaid，標出檔案與函式） |
 | [doc/interface.md](doc/interface.md) | API、欄位與前端操作順序 |
+| [doc/pwa-handover.md](doc/pwa-handover.md) | PWA 接手指南、畫面與 API 契約、待修項目及驗收方式 |
 | [doc/diff.md](doc/diff.md) | 各模組的差異與待討論事項 |
 | [doc_template/](doc_template/) | 資料格式規格與範本 |
 
@@ -49,20 +51,21 @@ Gemini 只負責「理解內容」（①②），程式核算分鐘數、檢查�
 
 ## 2. 如何執行
 
-從專案根目錄執行，需要 Node.js 24 以上。初次產生計畫前，將 `.env.example` 複製為 `.env`，填入 `GEMINI_API_KEY`。選好來源後執行 `npm start`，開啟終端機顯示的網址。
+需要 Node.js 24 以上及 Python 3.10 以上。從專案根目錄開啟 `.env`（缺少時從 `.env.example` 複製），填入 `GROQ_API_KEY` 與 `GEMINI_API_KEY`。執行 `npm run dev`，開啟 [PWA](http://127.0.0.1:3000/planner/)。同源的 `/` 提供 viewer，`/review` 提供課綱覆核頁。Ctrl+C 會停止兩個服務。只開 Node 可用 `npm start`。Node 直接提供 PWA 畫面；課綱、排程或 Gemini 暫時無法使用時，畫面會顯示原因與重試入口。固定行程、原始可讀時段與設定步驟跟隨帳號。
 
 | 模式 | 來源與操作 |
 |---|---|
-| 測試檔案（fixtures） | 不設兩個 DB 路徑，讀取 `test/data/`，帳號為 `u_0001`。可產生計畫與重排，完成回報需要可寫入的 DB。 |
+| 測試檔案（fixtures） | 測試程序設定 `NODE_ENV=test` 且未指定 DB 時讀取 `test/data/`，帳號為 `u_0001`。可產生計畫、重排與完成回報（學習結果存排程器自己的 DB）。 |
 | 測試用 2.0 DB | 執行 `python scripts/seed_syllabus_db.py --reset` 還原測試帳號 `u_0001` 的課程與學習狀態，再於 `.env` 設定 `SYLLABUS_DB_PATH=.local/syllabus-test.sqlite3`。 |
-| Ryan 的實際課綱 DB | 在 `syllabus_extracting/` 安裝 `groq`、設定 `GROQ_API_KEY`，執行 `python web.py`。到 `http://127.0.0.1:8765` 覆核並儲存課程；規劃端在根目錄的 `.env` 設定 `SYLLABUS_DB_PATH=syllabus_extracting/data/course_scheduler.sqlite3`，使用同一帳號。 |
+| Ryan 的實際課綱 DB（預設） | Python 首次讀寫時建立 `syllabus_extracting/data/course_scheduler.sqlite3`。在 PWA 或覆核頁建立使用者並儲存課程，用同一帳號就能在 viewer 載入。 |
 
-讀取順序：`SYLLABUS_DB_PATH` → `PLANNING_DB_PATH`（舊版 SQLite）→ 測試檔案。續跑進度、草稿與歷次計畫另存於 `.planning-checkpoints.sqlite`。[本機完整流程](README.md#本機完整流程)
+讀取順序：`SYLLABUS_DB_PATH` → `PLANNING_DB_PATH`（舊版 SQLite）→ 預設的 Ryan 課綱 DB。續跑進度、草稿與歷次計畫另存於 `.planning-checkpoints.sqlite`。[本機完整流程](README.md#本機完整流程)
 
-| 離線測試（根目錄執行） | 2026-11-29 實跑結果 |
+| 離線測試（根目錄執行） | 2026-12-02 實跑結果 |
 |---|---|
-| `npm test`（PowerShell 可用 `npm.cmd test`） | 66 項通過，0 項跳過 |
-| `python -m unittest discover -s syllabus_extracting -p 'test_*.py' -v` | 21 項通過，0 項跳過 |
+| `npm test`（PowerShell 可用 `npm.cmd test`） | 88 項通過，0 項跳過 |
+| `python -m unittest discover -s syllabus_extracting -p 'test_*.py' -v` | 75 項通過，0 項跳過 |
+| `npm run test:e2e` | 11 項通過，單一 headless Edge、兩種視窗尺寸 |
 
 ---
 
@@ -158,14 +161,14 @@ Gemini 只負責「理解內容」（①②），程式核算分鐘數、檢查�
 ### 5.5 速度用移動平均
 新的一次回報只佔 30%，比值限制在 0.4～2.5，係數限制在 0.3～3。例如 60 分鐘的任務實際讀了 90 分鐘，之後同類任務約變成 70 分鐘；要連續幾次都比較慢，才會逐漸接近 90 分鐘。速度以「該任務估時當時用的係數」為計算基準；逐段回報時，以那一段的長度當預估值。
 
-### 5.6 正式資料來源是課綱模組的 2.0 SQLite
-規劃器直接讀取 `users`、`courses`、`user_course_states`，沿用資料庫存好的 `course_key`。Ryan 的設定 API 禁止修改速度與章節掌握度，因此完成回報由規劃器直接寫回 `user_course_states`。計畫庫連線以 `ATTACH` 接上課綱庫，回報與學習狀態在同一筆交易提交或回滾。遇到寫入鎖，Node 最多等 5 秒，Python 等 10 秒。
+### 5.6 課綱 DB 唯讀，學習結果存排程器自己的 DB（2026-12-02 決定 A1、A2）
+排程器以唯讀連線讀取 Ryan 的 `users`、`courses`、`user_course_states`，三表的表名、主鍵、`data_json` 格式是雙方契約，Ryan 改格式要升版並附遷移。完成回報算出的速度與章節掌握度存在 `.planning-checkpoints.sqlite` 的 `learning_states` 表，與計畫在同一筆交易提交，排程器不再寫 Ryan 的 DB（已移除 `ATTACH`）。舊資料列裡的 `speed/chapter_mastery` 只在第一次回報前當作初始值。偏好（熟悉度、難度、目標、`active`）只能經 Ryan 的 `PUT /api/v1/user-state` 修改。Python 與 Node 共用 `.env` 的 `SYLLABUS_DB_PATH`。
 
-### 5.7 資料不完整時，能推算就推算
-- 評量配分為 `null` 時，若能確定類別剩餘配分，就由同類未配分的評量均分。每週日期範圍缺漏時，從開課當週的週一按週次補算。
-- 有日期的評量依日期算週次；更正既有錯誤週次才記入 `adjusted_fields`。推算只用於本次規劃，不寫回課綱。
-- 依負責人對規格的解讀，無日期或日期超出課程期間時，只將該評量列入 `excluded_assessments`，同課其餘可用內容照排。
-- 缺開課日期、配分無法推算等單科問題列入 `skipped_courses`，其他課照排。帳號不存在或使用者層級設定錯誤，整次讀取仍會失敗。
+### 5.7 資料完整性由課綱模組負責（2026-12-02 決定 B）
+- PWA 在「基本資料」（之後從「設定」進入）登記查詢學期的起訖日。開始日必填，結束日留空時以 18 週計算。PWA 與 `/review` 共用 `PUT /api/v1/user-state` 的 `state.user.semesters`。儲存日期時，同一筆交易會更新該帳號同學期已存課程的推估日期與 `readiness`。
+- 課綱模組在草稿與存課時以程式推算缺漏（`syllabus_extracting/course_preparation.py`）：課程起訖由使用者填的學期起訖推算；每週日期由開課日推算；同類評量均分配分；評分標準中的考試若沒有對應評量就自動補一筆；沒日期的考試依期中／期末／次數分散到對應週，日期取該週第一堂課；其他評量放最後一週。推算值標 `estimated` 並附依據，使用者改過的值不覆蓋。LLM 仍不准編造日期。
+- 存課時寫入 `readiness: {plannable, missing[]}`。排程器只照這個判斷：不可排就整科不排並列出缺什麼；舊資料沒有 `readiness` 時提示到覆核頁重新儲存或執行 `python syllabus_extracting/personal_course.py --recheck`。排程器不再自行推算。
+- 被略過的課，只要上課時段與起訖日有效，仍從可讀時段扣除上課時間。
 
 ### 5.8 停修的課保留紀錄，釋出時段
 停修後重排，該課未完成任務標為 `superseded`，保留任務 ID、完成回報及已完成時段，釋出未來時段（含鎖定段）。重新啟用後若要再為該課建立任務，目前須整份重新產生計畫。
@@ -174,20 +177,18 @@ Gemini 只負責「理解內容」（①②），程式核算分鐘數、檢查�
 
 ## 6. 尚未完成／已知問題
 
+2026-12-02 已解決並移出本表：單科重新產生（E6/E7）、完成回報需要資料庫（A2 後 fixture 模式也能回報）、單一永久時段規則（C1）、完成回報冪等性（E1）、覆核頁整份存檔蓋掉樣本（A2）、首次掌握度跳動（E3）、PWA 介面差異（D，PWA 已改接排程器 API）。
+
 | 項目 | 說明 |
 |---|---|
-| 合併到 `main` | 先完成第 3 節的分工討論與驗收。 |
-| 單科重新產生 | 停修後重新啟用、目標成績或評量改變而要重拆任務時，目前只能整份重產。[動態調整討論](doc/diff.md#請複核的整合改動與呼叫端) |
-| 舊計畫第一次重排 | 缺 `estimate.basis` 時依倍率反推原等級；改用實際速度後，分鐘數可能跳動。[系統設計](doc/design.md#動態調整) |
-| 完成回報需要資料庫 | 測試檔案唯讀；需回報時使用第 2 節的測試 DB 或實際 DB。 |
-| 單一永久時段規則 | Ryan 的介面只收一條永久規則，短期缺口目前只能改原規則或接受待排。[Ryan：哪些課與時段能排](doc/diff.md#哪些課與時段能排) |
-| 行事曆忙碌時段 | 正式 2.0 DB 沒有 ICS 匯入或 `calendar_events` 表，尚無法扣除訂閱行事曆的事件。[Ryan：哪些課與時段能排](doc/diff.md#哪些課與時段能排) |
-| 完成回報冪等性 | 任務仍未完成時，重送同一段回報可能重複計入速度與掌握度。[Bmy-hi：完成重送](doc/diff.md#回報如何影響下一版計畫) |
-| 覆核頁整份存檔 | Ryan 的覆核頁儲存整份學習狀態；若完成回報恰在驗證後、寫入前提交，舊值可能蓋掉新樣本。[Ryan：資料來源與寫入責任](doc/diff.md#資料來源與寫入責任) |
-| 首次掌握度跳動（已記錄，暫不修改） | 章節首次直接採用當次理解分數，遇到低分又可能新增複習，下一版負擔可能一次增加很多。[Bmy-hi：回報如何影響下一版計畫](doc/diff.md#回報如何影響下一版計畫) |
-| PWA 介面差異 | 帳號、課程鍵、任務與多段時段的表示方式仍須對齊，前端目前使用模擬排程。[PWA：計畫與回饋](doc/diff.md#計畫與回饋) |
-| 端到端驗證 | 已用種子腳本建立的 DB 搭配真實 Gemini 跑通「產生 → 完成回報 → 寫回學習狀態 → 重排」。真實 NCU 課綱搭配 Groq 的流程尚未驗證。[本機完整流程](README.md#本機完整流程) |
+| 合併到 `main` | 2026-12-02 的改動全在 `release/v1` 工作目錄，尚未 commit。PWA 前端另有分支 `feat/pwa-scheduler-api`，需 PWA 負責人審。 |
+| 單一入口（F1）為暫定 | Node 在 3000 埠轉送 `/api/v1/`、`/planner/`、`/review` 給 Python。這是建議做法，仍需全員確認。[F：部署與整合](doc/diff.md#spec-f) |
+| 舊計畫第一次重排 | 缺 `estimate.basis` 時依倍率反推原等級；改用實際速度後，分鐘數可能跳動。舊計畫沒有課程指紋，第一次調整後才開始偵測課程變更。 |
+| 行事曆忙碌時段 | v1 不做 ICS 匯入（C4）。每週固定行程從可讀時段扣掉，單次行程用 `date_overrides`。 |
+| PWA 瀏覽器自動測試 | 工作包 1 已涵蓋慢回應、重複送出、返回步驟、帳號行程保存、鍵盤焦點、長視窗及服務中斷重試。後續工作包另驗收今日、回報與課程修正入口。 |
+| 端到端驗證 | 真實 Gemini、Groq 尚未在新架構下跑過，需填入 `.env` 金鑰後驗證。透過 Node 入口查中央大學課程已驗證可用。 |
 | Gemini 遵守規則 | 任務驗證失敗時請模型修正一次，仍可能失敗；可用 `GEMINI_MODEL` 更換模型。[初次規劃](doc/design.md#從週重點到任務) |
+| E5 速度公式 | 待 Bmy-hi 複核。 |
 
 ---
 
