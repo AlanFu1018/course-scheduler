@@ -4,24 +4,19 @@
 //    是排程的「輸入」；改動後由「是否需要重新排程」判斷要不要產生新的 schedule
 //
 //    可排時段的計算（排程時由程式算，不存）：
-//      可排時段 = availability.weekly_slots   使用者「想讀書」的時間（意願）
-//               − calendar_events             匯入的 ICS 行程（有事的時間）
-//               − 2_course.course.sessions    上課時間
-//               ± date_overrides              手動補充（行事曆沒記的例外）
-//      再套用 daily_max_minutes、session_minutes、break_minutes、exam_buffer_days 切成時段
-//
-//    ICS 有兩個方向，不要混淆：
-//      匯入：calendar_sources → 避開使用者已有的行程（本檔）
-//      匯出：schedule_blocks → 產生讀書計畫的 ICS 給使用者訂閱（5_tasks）
+//      依日期取限期或永久規則的 weekly_slots。若有 date_overrides，改用該日的 slots。
+//      扣除 2_course.course.sessions 上課時間，再套用當日規則的四項讀書參數。
+//      v1 未提供 ICS 匯入。課綱服務將固定行程從 original_weekly_slots 扣除後寫入永久規則。
 //
 //    分成兩種紀錄：
-//    本範本展示完整資料設計；目前介面僅能編輯一條持續有效的每週時段規則與四項讀書參數。
-//    calendar_sources、date_overrides 與任務回饋尚未提供編輯功能。
+//    覆核頁可編輯學期日期、永久規則與四項讀書參數。限期規則及單日覆寫經 PUT /api/v1/user-state 儲存。
 //      (A) users(user_id PK, data JSON)
 //          個人層級：可用時間、外部行事曆來源、單日覆寫
 //      (B) user_course_states(user_id, course_key, data JSON, PK(user_id, course_key))
-//          每人 × 每門課的主觀狀態：熟悉度、難度、目標、速度、章節掌握度
+//          每人 × 每門課的主觀狀態：熟悉度、難度、目標成績
 //          以 (user_id, course_key) 對應 2_course
+//
+//    排程器將 speed 與 chapter_mastery 存於 .planning-checkpoints.sqlite 的 learning_states 表，格式沿用原設計。
 // ============================================================================
 {
   // --------------------------------------------------------------------------
@@ -32,17 +27,30 @@
     "user_id": "u_0001",
     "timezone": "Asia/Taipei",
 
-    // 可用時間規則；可多條，各自帶日期範圍（例如學期中 / 寒假各一條）
-    // 同一天只套用一條：取 valid_from ≤ 日期 ≤ valid_to 的那條，重疊時取 valid_from 較晚者
+    // 帳號選填欄位範例（PWA 使用 PUT /api/v1/user-state 儲存）：
+    // "setup_progress": {"stage": 2, "highest_stage": 2, "plan_id": null}
+    // stage 與 highest_stage 為 1–4。plan_id 是進入設定時的計畫，新帳號為 null。
+    // "fixed_activities": [{"title":"打工","weekday":1,"start_minutes":1080,"end_minutes":1140}]
+    // "original_weekly_slots": [{"weekday":1,"start_time":"18:00","end_time":"22:00"}]
+    // 行程整點開始，每五分鐘可結束。此例扣除打工後的週一可讀時段為 19:00–22:00。
+
+    // 選填。覆核頁依課程鍵的學期設定日期，同一帳號各學期分別儲存。
+    // 日期使用 YYYY-MM-DD，結束日不得早於開始日。null 表示起日加 18 週減 1 天。
+    "semesters": {
+      "115-1": { "start_date": "2026-09-07", "end_date": null }
+    },
+
+    // 第一條為永久規則，valid_from、valid_to 都是 null。後續限期規則須填 YYYY-MM-DD 起訖日。
+    // 限期規則含首尾日，起日不得晚於訖日，各期間不可重疊。過期規則保留。
+    // 限期內整份每週時段表與四項參數取代永久規則。加開時先帶入平常時段，再調整。
     "availability": [
       {
         "valid_from": null,
         "valid_to": null,
 
         // 每週「願意讀書」的時間段；任務只排進這些時段，不在時段內就不排
-        // ICS 只知道「有事」，不知道「想不想讀」（睡覺、吃飯、休息通常不在行事曆上），所以這欄不能省
-        // 初次設定時可分析 ICS 常空的時段自動建議一組，使用者確認／微調
-        // （平日／假日的差異直接用不同 weekday 的時段表達）
+        // 每條規則至少一格，weekday 為 1（週一）至 7（週日）。同日不可重疊。
+        // 起訖時間限整點與半點，24:00 只可作為結束時間。
         "weekly_slots": [
           { "weekday": 1, "start_time": "19:00", "end_time": "22:00" },
           { "weekday": 2, "start_time": "19:00", "end_time": "22:00" },
@@ -59,8 +67,7 @@
       }
     ],
 
-    // 外部行事曆（匯入）；事件同步到 calendar_events 表當快取，不寫進本檔
-    // calendar_events(event_id PK, user_id, source_id, start_at, end_at, all_day, uid, synced_at)
+    // 外部行事曆的預留格式範例。v1 新帳號為 []，不會同步事件。
     "calendar_sources": [
       {
         "source_id": "cal_01",
@@ -73,9 +80,9 @@
         "last_sync_status": "ok"         // ok | error（連結失效時提示使用者）
       }
     ],
-    // 行事曆有變動且影響到已排時段 → 觸發重排（4_schedule 的 trigger = calendar_update）
-
-    // 單日覆寫（手動補充）：行事曆沒記的例外才用；整天取代當日時段，slots: [] = 整天沒空
+    // 單次生活行程用單日覆寫。每個 YYYY-MM-DD 日期只可出現一次。
+    // slots 是當天剩餘可讀的完整時段，沿用半小時格線且不可重疊。[] 表示整天沒空。
+    // 當日有效規則的四項讀書參數仍適用。
     "date_overrides": [
       { "date": "2026-11-14", "slots": [], "note": "臨時想休息一天（行事曆上沒有）" },
       { "date": "2026-11-21", "slots": [ { "start_time": "09:00", "end_time": "12:00" } ], "note": null }
@@ -99,17 +106,6 @@
       "familiarity": 2,                  // 整門課熟悉度；章節沒有 mastery 資料時才用這個
       "difficulty": 4,                   // 主觀難度
       "target_grade": 85,                // 目標成績；影響 priority 與複習量
-
-      // 個人速度修正；依 actual_minutes / estimate.minutes 自動更新（例如指數移動平均）
-      // default 為整體值；by_task_type 樣本數夠多時（例如 ≥ 3）才覆蓋 default
-      "speed": {
-        "default": { "factor": 1.0, "samples": 0 },
-        "by_task_type": {}
-      },
-
-      // 章節掌握度：由 5_tasks 的完成回饋 understanding 自動更新
-      // level 1–5；need_review = true 時下次排程加排 auto_review 任務
-      "chapter_mastery": {},
 
       "created_at": "2026-11-29T20:10:00+08:00",
       "updated_at": "2026-11-29T20:10:00+08:00"

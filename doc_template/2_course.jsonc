@@ -30,9 +30,20 @@
   },
 
   // 課程有效期間；使用者資料不以學期切分，靠這個範圍判斷「目前有效」
-  // 週次以 start_date 所在週為第 1 週（start_date 應為週一）
+  // 缺開始日時，採用 user.semesters[課程鍵的學期].start_date。
+  // 缺結束日時，從開課日起算 N × 7 − 1 天，N 為最後編號的授課週，最晚至學期結束日。
+  // 沒有授課週次時採用學期結束日。第 1 週從開課日所在週的週一開始。
   "start_date": "2026-09-07",
   "end_date": "2026-12-25",
+  "start_date_meta": { "status": "estimated", "evidence": "採用 115-1 學期開始日" },
+  "end_date_meta": { "status": "user_supplied", "evidence": "使用者覆核修改" },
+
+  // Python 在草稿、存檔與重新檢查時產生。推估值也可排程。
+  // 起訖日有效、評分合計 100%（容差 0.01）、所有評量有期內日期及配分、
+  // 每週有日期範圍及主題或章節時 plannable 為 true。
+  // 否則 missing 逐欄列出提示，例如
+  // { "field": "start_date", "message": "請在覆核頁填寫 115-1 學期開始日，或填寫課程開始日" }
+  "readiness": { "plannable": true, "missing": [], "checked_at": "2026-11-12T10:00:00+00:00" },
 
   "course": {
     "code": "CE3005",
@@ -42,6 +53,8 @@
     "credits": 3,
 
     // 上課時段；前端選可用時間時這些格子標灰，排程時也會扣掉
+    // 儲存時由伺服器採用該班別的學期目錄時段；無目錄列時採用共用分析。
+    "sessions_raw": "Thu34/E6-A203",
     "sessions": [
       { "weekday": 4, "start_time": "10:00", "end_time": "11:50", "room": "E6-A203" }
     ],
@@ -62,6 +75,8 @@
   },
 
   // 配分類別；所有 category 的 weight.value 加總必須 = 100
+  // 缺單項配分時，從類別配分扣除已知單項配分，再讓未填項目均分餘額。
+  // 期中、期末、考試、測驗等類別若無對應評量，建立以類別命名的 exam，沿用類別配分。
   "grading": [
     { "category": "exam",     "weight": { "value": 60, "status": "confirmed", "evidence": "期中 30%、期末 30%" } },
     { "category": "homework", "weight": { "value": 30, "status": "confirmed", "evidence": "作業 30%" } },
@@ -76,7 +91,7 @@
       "type": "exam",
       "title": "期中考",
       "weight": { "value": 30, "status": "confirmed", "evidence": "期中考 30%" },
-      // 本人確認了 AI 推測的日期 → 改成 user_supplied
+      // 本人修改日期後改成 user_supplied
       // date.week 必須與 start_date 推算的週次一致（2026-11-05 為第 9 週週四）
       "date":   { "value": "2026-11-05", "week": 9, "status": "user_supplied", "evidence": "老師上課公告" },
       // scope 內章節必須存在於 textbook.chapters
@@ -88,7 +103,9 @@
       "type": "exam",
       "title": "期末考",
       "weight": { "value": 30, "status": "confirmed", "evidence": "期末考 30%" },
-      // 仍是 AI 推測 → 前端以黃色標示，提醒使用者確認
+      // Python 可依明示週次推算日期。否則 k 次期中考取 round(N*i/(k+1))，
+      // 期末考與非考試評量取末週，其他 k 次考試取 round(N*i/k)，i 從 1 起算。
+      // 日期取該週最早的上課日，無時段時取週一。已知日期一律用來校正 date.week。
       "date":   { "value": "2026-12-24", "week": 16, "status": "estimated", "evidence": "課綱寫第 16 週，依週四上課日推算" },
       "scope":  { "value": ["Ch4", "Ch5"], "status": "estimated", "evidence": "期中後進度，課綱未明寫是否考前半" },
       "note": null
@@ -97,18 +114,26 @@
       "id": "hw-1",
       "type": "homework",
       "title": "作業一：Socket Programming",
-      // value = null → 由 grading 中 homework 的 30% 平均分給所有 homework
-      "weight": { "value": null, "status": "estimated", "evidence": "課綱未列單次作業占比，平均分配" },
-      // 本人修改：AI 推測 10-15，助教延後到 10-17
+      "weight": { "value": 30, "status": "estimated", "evidence": "作業共 30%，由唯一的作業評量取得" },
+      // 本人依助教公告修改日期
       "date":   { "value": "2026-10-17", "week": 6, "status": "user_supplied", "evidence": "助教延後兩天（eeclass 公告）" },
       "scope":  { "value": ["Ch2"], "status": "confirmed", "evidence": "課綱：作業一 Application Layer" },
       "note": "要用 Python 寫"
+    },
+    {
+      "id": "exam-quiz", "type": "exam", "title": "quiz",
+      "status": "estimated", "evidence": "依評分類別「quiz」建立考試評量",
+      "weight": { "value": 10, "status": "estimated", "evidence": "依小考類別配分推算" },
+      "date": { "value": "2026-12-24", "week": 16, "status": "estimated", "evidence": "唯一的小考安排在第 16 週的週四上課日" },
+      "scope": { "value": [], "status": "estimated", "evidence": "評分類別未列考試範圍" },
+      "note": null
     }
   ],
 
   // 每週進度供任務規劃參考，可安排預習或補讀
   "weekly_schedule": [
-    { "week": 1, "date_range": ["2026-09-07", "2026-09-13"], "topics": ["Ch1 Introduction"], "chapters": ["Ch1"], "status": "confirmed" },
+    // date_range_meta 獨立記錄日期的依據；status 保留教學進度本身的來源。
+    { "week": 1, "date_range": ["2026-09-07", "2026-09-13"], "date_range_meta": { "status": "estimated", "evidence": "取開課當週的週一至週日" }, "topics": ["Ch1 Introduction"], "chapters": ["Ch1"], "status": "confirmed" },
     { "week": 2, "date_range": ["2026-09-14", "2026-09-20"], "topics": ["Ch1 Delay, Loss, Throughput"], "chapters": ["Ch1"], "status": "confirmed" }
     // … 其餘週次
   ],

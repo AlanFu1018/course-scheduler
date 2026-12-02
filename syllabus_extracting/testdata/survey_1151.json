@@ -1,0 +1,3504 @@
+{
+ "52006": {
+  "fields": {
+   "學期": "1151",
+   "開課單位": "資訊工程學系",
+   "流水號": "52006",
+   "課號": "CE2003-A",
+   "授課教師": "蔡孟峰",
+   "課程名稱(中文)": "離散數學",
+   "課程名稱(英文)": "Discrete Mathematics",
+   "課程學制": "學士班",
+   "學分": "3",
+   "課程目標": "\"1. To demonstrate to students how mathematics can be applied to solve nontrivial real-life problems 2. To gain more experience with mathematical thinking, arguments and proof techniques, which are essential in reasoning about computation 3. To learn about a number of different discrete structures (e.g., sets, relations, graphs, trees, etc.) that provide the mathematical formalizations for many computational problems 4. To hope that students will not only learn some powerful mathematical tools but also develop their ability to perceive, to formulate, and to solve mathematical problems 5. To provide a gateway to more advanced courses in any computer science courses, including data structures, algorithm, database automata theory, computer security, etc.\"",
+   "授課內容": "\"Topic 1: Logic and Proofs Logic(邏輯) is the study of reasoning (推理); Logic is used to prove programs do what they are alleged to do. Mathematical Induction: (King and Mathematicians problem) Topic 2: Sets and Relations Topic 3: Functions Topic 4: Integer Topic 5 Induction and Recursion Topic 6 Principle and Counting, Permutations and Combinations Topic 7 Graphs Topic 8 Paths and Circuits\"",
+   "教科書/參考書": "\"Discrete Mathematics and Its Applications Kenneth H, Rosen\"",
+   "自編教材比例": "80",
+   "授課方式": "講授",
+   "評量配分比重": "Exams * 3 : midterm 30% * 2 = 60% + final 35% Homework (5~6 homeworks) 5%",
+   "辦公時間": "\"星期三: 13:00~15:00, 星期四: 10:00~12:00\"",
+   "授課週數": "16",
+   "彈性教學說明": "授課時數為 16 星期 * 3 = 48 小時。但因有兩星期期中考，與校運會放假， 因此每上課星期實際調整為3小時30分。",
+   "課程領域": "人工智慧、資料科學與多媒體研究群 、 軟體工程與計算理論研究群"
+  },
+  "search_fields": {
+   "course_code_and_serial": "52006 CE2003-A",
+   "course_name": "離散數學 Discrete Mathematics",
+   "instructor": "蔡孟峰",
+   "credits": "3",
+   "session": "Wed567/E6-A306"
+  },
+  "url": "https://cis.ncu.edu.tw/Course/main/query/byKeywords?serialNo=52006&outline=52006&semester=1151",
+  "search_url": "https://cis.ncu.edu.tw/Course/main/query/byKeywords?year=115&fall_spring=1&selectDept=&keyword=52006&week=&day=&crs_lang_no=0&query=%E6%9F%A5%E8%A9%A2",
+  "groq_outputs": [
+   {
+    "textbook": {
+     "title": "Discrete Mathematics and Its Applications",
+     "authors": [
+      "Kenneth H. Rosen"
+     ],
+     "edition": null,
+     "chapters": []
+    },
+    "grading": [
+     {
+      "category": "Exams",
+      "weight": {
+       "value": 95,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"Exams * 3 : midterm 30% * 2 = 60% + final 35%\""
+      }
+     },
+     {
+      "category": "Homework",
+      "weight": {
+       "value": 5,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"Homework (5~6 homeworks) 5%\""
+      }
+     }
+    ],
+    "assessments": [
+     {
+      "id": "midterm",
+      "type": "exam",
+      "title": "Midterm Exam",
+      "weight": {
+       "value": 30,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"midterm 30%\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No specific date provided in syllabus"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "Scope not specified"
+      },
+      "note": null
+     },
+     {
+      "id": "final",
+      "type": "exam",
+      "title": "Final Exam",
+      "weight": {
+       "value": 35,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"final 35%\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No specific date provided in syllabus"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "Scope not specified"
+      },
+      "note": null
+     }
+    ],
+    "source_topics": [
+     "Topic 1: Logic and Proofs Logic(邏輯) is the study of reasoning (推理); Logic is used to prove programs do what they are alleged to do. Mathematical Induction: (King and Mathematicians problem)",
+     "Topic 2: Sets and Relations",
+     "Topic 3: Functions",
+     "Topic 4: Integer",
+     "Topic 5 Induction and Recursion",
+     "Topic 6 Principle and Counting, Permutations and Combinations",
+     "Topic 7 Graphs",
+     "Topic 8 Paths and Circuits"
+    ],
+    "weekly_schedule": [
+     {
+      "week": 1,
+      "status": "estimated",
+      "topics": [
+       "Topic 1: Logic and Proofs Logic(邏輯) is the study of reasoning (推理); Logic is used to prove programs do what they are alleged to do. Mathematical Induction: (King and Mathematicians problem)（1）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 2,
+      "status": "estimated",
+      "topics": [
+       "Topic 1: Logic and Proofs Logic(邏輯) is the study of reasoning (推理); Logic is used to prove programs do what they are alleged to do. Mathematical Induction: (King and Mathematicians problem)（2）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 3,
+      "status": "estimated",
+      "topics": [
+       "Topic 2: Sets and Relations（1）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 4,
+      "status": "estimated",
+      "topics": [
+       "Topic 2: Sets and Relations（2）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 5,
+      "status": "estimated",
+      "topics": [
+       "Topic 3: Functions（1）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 6,
+      "status": "estimated",
+      "topics": [
+       "Topic 3: Functions（2）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 7,
+      "status": "estimated",
+      "topics": [
+       "Topic 4: Integer（1）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 8,
+      "status": "estimated",
+      "topics": [
+       "Topic 4: Integer（2）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 9,
+      "status": "estimated",
+      "topics": [
+       "Topic 5 Induction and Recursion（1）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 10,
+      "status": "estimated",
+      "topics": [
+       "Topic 5 Induction and Recursion（2）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 11,
+      "status": "estimated",
+      "topics": [
+       "Topic 6 Principle and Counting, Permutations and Combinations（1）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 12,
+      "status": "estimated",
+      "topics": [
+       "Topic 6 Principle and Counting, Permutations and Combinations（2）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 13,
+      "status": "estimated",
+      "topics": [
+       "Topic 7 Graphs（1）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 14,
+      "status": "estimated",
+      "topics": [
+       "Topic 7 Graphs（2）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 15,
+      "status": "estimated",
+      "topics": [
+       "Topic 8 Paths and Circuits（1）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 16,
+      "status": "estimated",
+      "topics": [
+       "Topic 8 Paths and Circuits（2）"
+      ],
+      "chapters": [],
+      "date_range": []
+     }
+    ]
+   },
+   {
+    "textbook": {
+     "title": "Discrete Mathematics and Its Applications",
+     "authors": [
+      "Kenneth H. Rosen"
+     ],
+     "edition": null,
+     "chapters": []
+    },
+    "grading": [
+     {
+      "category": "midterm",
+      "weight": {
+       "value": 30,
+       "status": "estimated",
+       "evidence": "Syllabus states \"midterm 30%\""
+      }
+     },
+     {
+      "category": "final",
+      "weight": {
+       "value": 35,
+       "status": "estimated",
+       "evidence": "Syllabus states \"final 35%\""
+      }
+     },
+     {
+      "category": "homework",
+      "weight": {
+       "value": 5,
+       "status": "estimated",
+       "evidence": "Syllabus states \"Homework 5%\""
+      }
+     }
+    ],
+    "assessments": [
+     {
+      "id": "midterm",
+      "type": "exam",
+      "title": "Midterm Exam",
+      "weight": {
+       "value": 30,
+       "status": "estimated",
+       "evidence": "Syllabus states \"midterm 30%\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No date provided"
+      },
+      "scope": {
+       "value": [
+        "midterm"
+       ],
+       "status": "estimated",
+       "evidence": "Syllabus refers to \"midterm\""
+      },
+      "note": null
+     },
+     {
+      "id": "final",
+      "type": "exam",
+      "title": "Final Exam",
+      "weight": {
+       "value": 35,
+       "status": "estimated",
+       "evidence": "Syllabus states \"final 35%\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No date provided"
+      },
+      "scope": {
+       "value": [
+        "final"
+       ],
+       "status": "estimated",
+       "evidence": "Syllabus refers to \"final\""
+      },
+      "note": null
+     },
+     {
+      "id": "homework",
+      "type": "homework",
+      "title": "Homework Assignments",
+      "weight": {
+       "value": 5,
+       "status": "estimated",
+       "evidence": "Syllabus states \"Homework 5%\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No date provided"
+      },
+      "scope": {
+       "value": [
+        "homework"
+       ],
+       "status": "estimated",
+       "evidence": "Syllabus refers to \"homework\""
+      },
+      "note": null
+     }
+    ],
+    "source_topics": [
+     "Topic 1: Logic and Proofs Logic(邏輯) is the study of reasoning (推理); Logic is used to prove programs do what they are alleged to do. Mathematical Induction: (King and Mathematicians problem)",
+     "Topic 2: Sets and Relations",
+     "Topic 3: Functions",
+     "Topic 4: Integer",
+     "Topic 5 Induction and Recursion",
+     "Topic 6 Principle and Counting, Permutations and Combinations",
+     "Topic 7 Graphs",
+     "Topic 8 Paths and Circuits"
+    ],
+    "weekly_schedule": [
+     {
+      "week": 1,
+      "status": "estimated",
+      "topics": [
+       "Topic 1: Logic and Proofs Logic(邏輯) is the study of reasoning (推理); Logic is used to prove programs do what they are alleged to do. Mathematical Induction: (King and Mathematicians problem)"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 2,
+      "status": "estimated",
+      "topics": [
+       "Topic 1: Logic and Proofs Logic(邏輯) is the study of reasoning (推理); Logic is used to prove programs do what they are alleged to do. Mathematical Induction: (King and Mathematicians problem)"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 3,
+      "status": "estimated",
+      "topics": [
+       "Topic 2: Sets and Relations"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 4,
+      "status": "estimated",
+      "topics": [
+       "Topic 2: Sets and Relations"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 5,
+      "status": "estimated",
+      "topics": [
+       "Topic 3: Functions"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 6,
+      "status": "estimated",
+      "topics": [
+       "Topic 3: Functions"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 7,
+      "status": "estimated",
+      "topics": [
+       "Topic 4: Integer"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 8,
+      "status": "estimated",
+      "topics": [
+       "Topic 4: Integer"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 9,
+      "status": "estimated",
+      "topics": [
+       "Topic 5 Induction and Recursion"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 10,
+      "status": "estimated",
+      "topics": [
+       "Topic 5 Induction and Recursion"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 11,
+      "status": "estimated",
+      "topics": [
+       "Topic 6 Principle and Counting, Permutations and Combinations"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 12,
+      "status": "estimated",
+      "topics": [
+       "Topic 6 Principle and Counting, Permutations and Combinations"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 13,
+      "status": "estimated",
+      "topics": [
+       "Topic 7 Graphs"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 14,
+      "status": "estimated",
+      "topics": [
+       "Topic 7 Graphs"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 15,
+      "status": "estimated",
+      "topics": [
+       "Topic 8 Paths and Circuits"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 16,
+      "status": "estimated",
+      "topics": [
+       "Topic 8 Paths and Circuits"
+      ],
+      "chapters": [],
+      "date_range": []
+     }
+    ]
+   }
+  ]
+ },
+ "52007": {
+  "fields": {
+   "學期": "1151",
+   "開課單位": "資訊工程學系",
+   "流水號": "52007",
+   "課號": "CE2003-B",
+   "授課教師": "吳曉光",
+   "課程名稱(中文)": "離散數學",
+   "課程名稱(英文)": "Discrete Mathematics",
+   "課程學制": "學士班",
+   "學分": "3",
+   "課程目標": "By the end of this course, students will be able to: 1. Apply logical reasoning and proof techniques to solve mathematical problems. 2. Understand and manipulate sets, relations, and functions. 3. Solve counting and combinatorial problems using discrete methods. 4. Analyze sequences and solve recursive problems. 5. Understand graph theory concepts and apply them to real-world problems. 6. Develop basic algorithmic thinking for discrete structures.",
+   "授課內容": "This course introduces the fundamental concepts of discrete mathematics with an emphasis on graph theory and its applications in computer science and engineering. Topics include logic, set theory, combinatorics, functions, relations, recursion, graph theory, and algorithmic applications. The course emphasizes problem-solving, mathematical reasoning, and modeling discrete structures.",
+   "教科書/參考書": "Textbook: DISCRETE MATHEMATICS AND ITS APPLICATIONS (Kenneth H. Rosen, 8th Edition) Discrete Mathematics with Graph Theory Goodaire Parmenter (新月書局) Third Edition Handouts will be prepared each week.",
+   "自編教材比例": "0",
+   "授課方式": "講授",
+   "評量配分比重": "Grades: Exams * 3 30% * 3 = 90% Homework (5~6 homeworks) 10% Course Materials & Resources: • Lecture slides & notes • Goodaire & Parmenter, “Discrete Mathematics with Graph Theory,” 3rd Edition • Online problem sets and practice exercises Recommended Supplementary Books: • Kenneth H. Rosen, “Discrete Mathematics and Its Applications” • Ralph P. Grimaldi, “Discrete and Combinatorial Mathematics” • Douglas B. West, “Introduction to Graph Theory”",
+   "辦公時間": "星期二 星期三",
+   "授課週數": "16",
+   "彈性教學說明": "暫無",
+   "課程領域": "人工智慧、資料科學與多媒體研究群 、 資安、網路、資料庫與系統研究群 、 數位學習研究群 、 軟體工程與計算理論研究群"
+  },
+  "search_fields": {
+   "course_code_and_serial": "52007 CE2003-B",
+   "course_name": "離散數學 Discrete Mathematics",
+   "instructor": "吳曉光",
+   "credits": "3",
+   "session": "Tue567/E6-A204"
+  },
+  "url": "https://cis.ncu.edu.tw/Course/main/query/byKeywords?serialNo=52007&outline=52007&semester=1151",
+  "search_url": "https://cis.ncu.edu.tw/Course/main/query/byKeywords?year=115&fall_spring=1&selectDept=&keyword=52007&week=&day=&crs_lang_no=0&query=%E6%9F%A5%E8%A9%A2",
+  "groq_outputs": [
+   {
+    "textbook": {
+     "title": "DISCRETE MATHEMATICS AND ITS APPLICATIONS",
+     "authors": [
+      "Kenneth H. Rosen"
+     ],
+     "edition": 8,
+     "chapters": []
+    },
+    "grading": [
+     {
+      "category": "Exams",
+      "weight": {
+       "value": 90,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"Grades: Exams * 3 30% * 3 = 90%\""
+      }
+     },
+     {
+      "category": "Homework",
+      "weight": {
+       "value": 10,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"Homework (5~6 homeworks) 10%\""
+      }
+     }
+    ],
+    "assessments": [
+     {
+      "id": "exam1",
+      "type": "Exam",
+      "title": "Midterm Exam 1",
+      "weight": {
+       "value": 30,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"Grades: Exams * 3 30% * 3 = 90%\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No explicit exam dates provided"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "Scope not specified"
+      },
+      "note": null
+     },
+     {
+      "id": "exam2",
+      "type": "Exam",
+      "title": "Midterm Exam 2",
+      "weight": {
+       "value": 30,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"Grades: Exams * 3 30% * 3 = 90%\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No explicit exam dates provided"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "Scope not specified"
+      },
+      "note": null
+     },
+     {
+      "id": "exam3",
+      "type": "Exam",
+      "title": "Final Exam",
+      "weight": {
+       "value": 30,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"Grades: Exams * 3 30% * 3 = 90%\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No explicit exam dates provided"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "Scope not specified"
+      },
+      "note": null
+     },
+     {
+      "id": "homework",
+      "type": "Homework",
+      "title": "Homework Assignments",
+      "weight": {
+       "value": 10,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"Homework (5~6 homeworks) 10%\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No explicit due dates provided"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "Scope not specified"
+      },
+      "note": null
+     }
+    ],
+    "source_topics": [
+     "logic",
+     "set theory",
+     "combinatorics",
+     "functions",
+     "relations",
+     "recursion",
+     "graph theory",
+     "algorithmic applications"
+    ],
+    "weekly_schedule": [
+     {
+      "week": 1,
+      "status": "estimated",
+      "topics": [
+       "logic（1）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 2,
+      "status": "estimated",
+      "topics": [
+       "logic（2）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 3,
+      "status": "estimated",
+      "topics": [
+       "set theory（1）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 4,
+      "status": "estimated",
+      "topics": [
+       "set theory（2）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 5,
+      "status": "estimated",
+      "topics": [
+       "combinatorics（1）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 6,
+      "status": "estimated",
+      "topics": [
+       "combinatorics（2）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 7,
+      "status": "estimated",
+      "topics": [
+       "functions（1）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 8,
+      "status": "estimated",
+      "topics": [
+       "functions（2）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 9,
+      "status": "estimated",
+      "topics": [
+       "relations（1）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 10,
+      "status": "estimated",
+      "topics": [
+       "relations（2）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 11,
+      "status": "estimated",
+      "topics": [
+       "recursion（1）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 12,
+      "status": "estimated",
+      "topics": [
+       "recursion（2）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 13,
+      "status": "estimated",
+      "topics": [
+       "graph theory（1）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 14,
+      "status": "estimated",
+      "topics": [
+       "graph theory（2）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 15,
+      "status": "estimated",
+      "topics": [
+       "algorithmic applications（1）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 16,
+      "status": "estimated",
+      "topics": [
+       "algorithmic applications（2）"
+      ],
+      "chapters": [],
+      "date_range": []
+     }
+    ]
+   },
+   {
+    "textbook": {
+     "title": "DISCRETE MATHEMATICS AND ITS APPLICATIONS",
+     "authors": [
+      "Kenneth H. Rosen"
+     ],
+     "edition": 8,
+     "chapters": []
+    },
+    "grading": [
+     {
+      "category": "Exams",
+      "weight": {
+       "value": 90,
+       "status": "confirmed",
+       "evidence": "\"Grades: Exams * 3 30% * 3 = 90%\""
+      }
+     },
+     {
+      "category": "Homework",
+      "weight": {
+       "value": 10,
+       "status": "confirmed",
+       "evidence": "\"Homework (5~6 homeworks) 10%\""
+      }
+     }
+    ],
+    "assessments": [
+     {
+      "id": "Exam1",
+      "type": "Exam",
+      "title": "Exam 1",
+      "weight": {
+       "value": 30,
+       "status": "confirmed",
+       "evidence": "\"Exams * 3 30% * 3 = 90%\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No specific dates provided"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No scope specified"
+      },
+      "note": null
+     },
+     {
+      "id": "Exam2",
+      "type": "Exam",
+      "title": "Exam 2",
+      "weight": {
+       "value": 30,
+       "status": "confirmed",
+       "evidence": "\"Exams * 3 30% * 3 = 90%\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No specific dates provided"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No scope specified"
+      },
+      "note": null
+     },
+     {
+      "id": "Exam3",
+      "type": "Exam",
+      "title": "Exam 3",
+      "weight": {
+       "value": 30,
+       "status": "confirmed",
+       "evidence": "\"Exams * 3 30% * 3 = 90%\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No specific dates provided"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No scope specified"
+      },
+      "note": null
+     },
+     {
+      "id": "Homework",
+      "type": "Homework",
+      "title": "Homework",
+      "weight": {
+       "value": 10,
+       "status": "confirmed",
+       "evidence": "\"Homework (5~6 homeworks) 10%\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No specific dates provided"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No scope specified"
+      },
+      "note": null
+     }
+    ],
+    "source_topics": [
+     "logic",
+     "set theory",
+     "combinatorics",
+     "functions",
+     "relations",
+     "recursion",
+     "graph theory",
+     "algorithmic applications"
+    ],
+    "weekly_schedule": [
+     {
+      "week": 1,
+      "status": "estimated",
+      "topics": [
+       "logic"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 2,
+      "status": "estimated",
+      "topics": [
+       "logic"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 3,
+      "status": "estimated",
+      "topics": [
+       "set theory"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 4,
+      "status": "estimated",
+      "topics": [
+       "set theory"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 5,
+      "status": "estimated",
+      "topics": [
+       "combinatorics"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 6,
+      "status": "estimated",
+      "topics": [
+       "combinatorics"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 7,
+      "status": "estimated",
+      "topics": [
+       "functions"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 8,
+      "status": "estimated",
+      "topics": [
+       "functions"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 9,
+      "status": "estimated",
+      "topics": [
+       "relations"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 10,
+      "status": "estimated",
+      "topics": [
+       "relations"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 11,
+      "status": "estimated",
+      "topics": [
+       "recursion"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 12,
+      "status": "estimated",
+      "topics": [
+       "recursion"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 13,
+      "status": "estimated",
+      "topics": [
+       "graph theory"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 14,
+      "status": "estimated",
+      "topics": [
+       "graph theory"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 15,
+      "status": "estimated",
+      "topics": [
+       "algorithmic applications"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 16,
+      "status": "estimated",
+      "topics": [
+       "algorithmic applications"
+      ],
+      "chapters": [],
+      "date_range": []
+     }
+    ]
+   }
+  ]
+ },
+ "21001": {
+  "fields": {
+   "學期": "1151",
+   "開課單位": "數學系",
+   "流水號": "21001",
+   "課號": "MA1001-A",
+   "授課教師": "許正雄",
+   "課程名稱(中文)": "微積分",
+   "課程名稱(英文)": "Calculus",
+   "課程學制": "學士班",
+   "學分": "4",
+   "課程目標": "\"學習微分與積分的基本知識, 培養列式, 求解及解釋問題的應用能力\"",
+   "授課內容": "\"In this course, we will study the following topics:1. Functions and Models.2. Limits: definition of a limit, continuity.3. Derivatives: differentiation rules, derivatives of trigonometric functions, chain rule, implicit differentiation, etc.4. Applications of Differentiation: extreme values, mean-value theorem, monotonic fucntions, concavity, optimization problems, Newton method, antiderivatives, etc.5. Integrals: definite integral, fundamental theorem of calculus, indefinite integrals, substitution rule, etc.6. Applications of Integration: areas, volumes, arc length, area of a surface of revolution, work, etc.7. Inverse Functions: natural logarithms, exponential functions, inverse trigonometric functions, hyperbolic functions, etc.8. Techniques of Integration: integration by parts, partial fractions, trigonometric integrals, trigonometric substitutions, improper integrals, etc.\"",
+   "教科書/參考書": "\"G. B. Thomas, Calculus, Fourteenth Edition.\"",
+   "自編教材比例": "0",
+   "授課方式": "講授 實習/實驗",
+   "評量配分比重": "\"平時考試(20%) 期中考試(25%,25%) 期末考試(30%) 學期上課以16週原則，如課程需要將利用第 17 週及第 18 週彈性補充教學。",
+   "辦公時間": "Thursday 15:00~17:00",
+   "授課週數": "16",
+   "彈性教學說明": "期末衡量學習內容，如未達預期目標將延長授課時間。",
+   "課程領域": "理論數學"
+  },
+  "search_fields": {
+   "course_code_and_serial": "21001 MA1001-A",
+   "course_name": "微積分 Calculus",
+   "instructor": "許正雄",
+   "credits": "4",
+   "session": "Tue12/M-429 Thu34/M-429"
+  },
+  "url": "https://cis.ncu.edu.tw/Course/main/query/byKeywords?serialNo=21001&outline=21001&semester=1151",
+  "search_url": "https://cis.ncu.edu.tw/Course/main/query/byKeywords?year=115&fall_spring=1&selectDept=&keyword=21001&week=&day=&crs_lang_no=0&query=%E6%9F%A5%E8%A9%A2",
+  "groq_outputs": [
+   {
+    "textbook": {
+     "title": "Calculus",
+     "authors": [
+      "G. B. Thomas"
+     ],
+     "edition": 14,
+     "chapters": []
+    },
+    "grading": [
+     {
+      "category": "平時考試",
+      "weight": {
+       "value": 20,
+       "status": "confirmed",
+       "evidence": "\"平時考試(20%)\""
+      }
+     },
+     {
+      "category": "期中考試",
+      "weight": {
+       "value": 50,
+       "status": "confirmed",
+       "evidence": "\"期中考試(25%,25%)\""
+      }
+     },
+     {
+      "category": "期末考試",
+      "weight": {
+       "value": 30,
+       "status": "confirmed",
+       "evidence": "\"期末考試(30%)\""
+      }
+     }
+    ],
+    "assessments": [
+     {
+      "id": "midterm1",
+      "type": "midterm",
+      "title": "期中考試 1",
+      "weight": {
+       "value": 25,
+       "status": "confirmed",
+       "evidence": "\"期中考試(25%,25%)\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No specific date provided"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No scope specified"
+      },
+      "note": null
+     },
+     {
+      "id": "midterm2",
+      "type": "midterm",
+      "title": "期中考試 2",
+      "weight": {
+       "value": 25,
+       "status": "confirmed",
+       "evidence": "\"期中考試(25%,25%)\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No specific date provided"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No scope specified"
+      },
+      "note": null
+     },
+     {
+      "id": "final",
+      "type": "final",
+      "title": "期末考試",
+      "weight": {
+       "value": 30,
+       "status": "confirmed",
+       "evidence": "\"期末考試(30%)\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No specific date provided"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No scope specified"
+      },
+      "note": null
+     }
+    ],
+    "source_topics": [
+     "Functions and Models",
+     "Limits: definition of a limit, continuity",
+     "Derivatives: differentiation rules, derivatives of trigonometric functions, chain rule, implicit differentiation, etc.",
+     "Applications of Differentiation: extreme values, mean-value theorem, monotonic fucntions, concavity, optimization problems, Newton method, antiderivatives, etc.",
+     "Integrals: definite integral, fundamental theorem of calculus, indefinite integrals, substitution rule, etc.",
+     "Applications of Integration: areas, volumes, arc length, area of a surface of revolution, work, etc.",
+     "Inverse Functions: natural logarithms, exponential functions, inverse trigonometric functions, hyperbolic functions, etc.",
+     "Techniques of Integration: integration by parts, partial fractions, trigonometric integrals, trigonometric substitutions, improper integrals, etc."
+    ],
+    "weekly_schedule": [
+     {
+      "week": 1,
+      "status": "estimated",
+      "topics": [
+       "Functions and Models"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 2,
+      "status": "estimated",
+      "topics": [
+       "Functions and Models"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 3,
+      "status": "estimated",
+      "topics": [
+       "Limits: definition of a limit, continuity"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 4,
+      "status": "estimated",
+      "topics": [
+       "Limits: definition of a limit, continuity"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 5,
+      "status": "estimated",
+      "topics": [
+       "Derivatives: differentiation rules, derivatives of trigonometric functions, chain rule, implicit differentiation, etc."
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 6,
+      "status": "estimated",
+      "topics": [
+       "Derivatives: differentiation rules, derivatives of trigonometric functions, chain rule, implicit differentiation, etc."
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 7,
+      "status": "estimated",
+      "topics": [
+       "Applications of Differentiation: extreme values, mean-value theorem, monotonic fucntions, concavity, optimization problems, Newton method, antiderivatives, etc."
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 8,
+      "status": "estimated",
+      "topics": [
+       "Applications of Differentiation: extreme values, mean-value theorem, monotonic fucntions, concavity, optimization problems, Newton method, antiderivatives, etc."
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 9,
+      "status": "estimated",
+      "topics": [
+       "Integrals: definite integral, fundamental theorem of calculus, indefinite integrals, substitution rule, etc."
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 10,
+      "status": "estimated",
+      "topics": [
+       "Integrals: definite integral, fundamental theorem of calculus, indefinite integrals, substitution rule, etc."
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 11,
+      "status": "estimated",
+      "topics": [
+       "Applications of Integration: areas, volumes, arc length, area of a surface of revolution, work, etc."
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 12,
+      "status": "estimated",
+      "topics": [
+       "Applications of Integration: areas, volumes, arc length, area of a surface of revolution, work, etc."
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 13,
+      "status": "estimated",
+      "topics": [
+       "Inverse Functions: natural logarithms, exponential functions, inverse trigonometric functions, hyperbolic functions, etc."
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 14,
+      "status": "estimated",
+      "topics": [
+       "Inverse Functions: natural logarithms, exponential functions, inverse trigonometric functions, hyperbolic functions, etc."
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 15,
+      "status": "estimated",
+      "topics": [
+       "Techniques of Integration: integration by parts, partial fractions, trigonometric integrals, trigonometric substitutions, improper integrals, etc."
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 16,
+      "status": "estimated",
+      "topics": [
+       "Techniques of Integration: integration by parts, partial fractions, trigonometric integrals, trigonometric substitutions, improper integrals, etc."
+      ],
+      "chapters": [],
+      "date_range": []
+     }
+    ]
+   },
+   {
+    "textbook": {
+     "title": "Calculus",
+     "authors": [
+      "G. B. Thomas"
+     ],
+     "edition": 14,
+     "chapters": []
+    },
+    "grading": [
+     {
+      "category": "平時考試",
+      "weight": {
+       "value": 20,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"平時考試(20%) 期中考試(25%,25%) 期末考試(30%)\""
+      }
+     },
+     {
+      "category": "期中考試",
+      "weight": {
+       "value": 50,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"平時考試(20%) 期中考試(25%,25%) 期末考試(30%)\""
+      }
+     },
+     {
+      "category": "期末考試",
+      "weight": {
+       "value": 30,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"平時考試(20%) 期中考試(25%,25%) 期末考試(30%)\""
+      }
+     }
+    ],
+    "assessments": [
+     {
+      "id": "平時考試",
+      "type": "quiz",
+      "title": "平時考試",
+      "weight": {
+       "value": 20,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"平時考試(20%) 期中考試(25%,25%) 期末考試(30%)\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No date provided"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No scope specified"
+      },
+      "note": null
+     },
+     {
+      "id": "期中考試1",
+      "type": "midterm",
+      "title": "期中考試1",
+      "weight": {
+       "value": 25,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"期中考試(25%,25%)\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No date provided"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No scope specified"
+      },
+      "note": null
+     },
+     {
+      "id": "期中考試2",
+      "type": "midterm",
+      "title": "期中考試2",
+      "weight": {
+       "value": 25,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"期中考試(25%,25%)\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No date provided"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No scope specified"
+      },
+      "note": null
+     },
+     {
+      "id": "期末考試",
+      "type": "final",
+      "title": "期末考試",
+      "weight": {
+       "value": 30,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"期末考試(30%)\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No date provided"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No scope specified"
+      },
+      "note": null
+     }
+    ],
+    "source_topics": [
+     "Functions and Models",
+     "Limits: definition of a limit, continuity",
+     "Derivatives: differentiation rules, derivatives of trigonometric functions, chain rule, implicit differentiation, etc.",
+     "Applications of Differentiation: extreme values, mean-value theorem, monotonic fucntions, concavity, optimization problems, Newton method, antiderivatives, etc.",
+     "Integrals: definite integral, fundamental theorem of calculus, indefinite integrals, substitution rule, etc.",
+     "Applications of Integration: areas, volumes, arc length, area of a surface of revolution, work, etc.",
+     "Inverse Functions: natural logarithms, exponential functions, inverse trigonometric functions, hyperbolic functions, etc.",
+     "Techniques of Integration: integration by parts, partial fractions, trigonometric integrals, trigonometric substitutions, improper integrals, etc."
+    ],
+    "weekly_schedule": [
+     {
+      "week": 1,
+      "status": "estimated",
+      "topics": [
+       "Functions and Models"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 2,
+      "status": "estimated",
+      "topics": [
+       "Functions and Models"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 3,
+      "status": "estimated",
+      "topics": [
+       "Limits: definition of a limit, continuity"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 4,
+      "status": "estimated",
+      "topics": [
+       "Limits: definition of a limit, continuity"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 5,
+      "status": "estimated",
+      "topics": [
+       "Derivatives: differentiation rules, derivatives of trigonometric functions, chain rule, implicit differentiation, etc."
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 6,
+      "status": "estimated",
+      "topics": [
+       "Derivatives: differentiation rules, derivatives of trigonometric functions, chain rule, implicit differentiation, etc."
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 7,
+      "status": "estimated",
+      "topics": [
+       "Applications of Differentiation: extreme values, mean-value theorem, monotonic fucntions, concavity, optimization problems, Newton method, antiderivatives, etc."
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 8,
+      "status": "estimated",
+      "topics": [
+       "Applications of Differentiation: extreme values, mean-value theorem, monotonic fucntions, concavity, optimization problems, Newton method, antiderivatives, etc."
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 9,
+      "status": "estimated",
+      "topics": [
+       "Integrals: definite integral, fundamental theorem of calculus, indefinite integrals, substitution rule, etc."
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 10,
+      "status": "estimated",
+      "topics": [
+       "Integrals: definite integral, fundamental theorem of calculus, indefinite integrals, substitution rule, etc."
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 11,
+      "status": "estimated",
+      "topics": [
+       "Applications of Integration: areas, volumes, arc length, area of a surface of revolution, work, etc."
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 12,
+      "status": "estimated",
+      "topics": [
+       "Applications of Integration: areas, volumes, arc length, area of a surface of revolution, work, etc."
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 13,
+      "status": "estimated",
+      "topics": [
+       "Inverse Functions: natural logarithms, exponential functions, inverse trigonometric functions, hyperbolic functions, etc."
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 14,
+      "status": "estimated",
+      "topics": [
+       "Inverse Functions: natural logarithms, exponential functions, inverse trigonometric functions, hyperbolic functions, etc."
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 15,
+      "status": "estimated",
+      "topics": [
+       "Techniques of Integration: integration by parts, partial fractions, trigonometric integrals, trigonometric substitutions, improper integrals, etc."
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 16,
+      "status": "estimated",
+      "topics": [
+       "Techniques of Integration: integration by parts, partial fractions, trigonometric integrals, trigonometric substitutions, improper integrals, etc."
+      ],
+      "chapters": [],
+      "date_range": []
+     }
+    ]
+   }
+  ]
+ },
+ "09042": {
+  "fields": {
+   "學期": "1151",
+   "開課單位": "通識教育中心",
+   "流水號": "9042",
+   "課號": "GS4110-*",
+   "授課教師": "陳洲生",
+   "課程名稱(中文)": "通識地球物理",
+   "課程名稱(英文)": "Introduction to Geophysics",
+   "課程學制": "學士班",
+   "學分": "2",
+   "課程目標": "引用地球物理實習方式，使學者認識及了解我們的地球並進而愛護與我們關係最親密的生活環境地球。",
+   "授課內容": "1 說明地球物理學的定義、研究範疇、以及板塊學說。 2 闡明地球在太陽系中的地位、地球的組成、地球的構造內容。 3 實驗以及討論地震的現象與基本理論，介紹量測這些現象的方法，推論這些現象所代表的具體意義。 4 實驗以討論地電的現象與基本理論，介紹量測這些現象的方法，從此推論這些現象所代表的具體意義。 5 討論地磁的現象與基本理論，介紹量測這些現象的方法，從此推論這些現象所代表的具體意義。 期中考 6 討論重力的現象與基本理論，並且介紹量測這些現象的方法，推論這些現象所代表的具體意義。 7 討論地熱的現象與基本理論，並且介紹量測這些現象的方法，推論這些現象所代表的具體意義。 8 討論地球的變動過程，時間的掌握是不可或缺的:定年內容；完成定年作業。 9 綜合地球物理學的知識與方法，探討與我們關係最親密的地球表層岩石圈 的物理性質、變動的現象以及形成的機制。 期末考",
+   "教科書/參考書": "“指定教科書 1.Fundamentals of Geophysics, Willian Lowrie, 2010, Cambridge University Press. (ISBN 978-0-521-67596-3) 參考書目 地球物理概論，中國地球物理學會編輯，(尚未正式發行，但課堂上以講義分發參考)。“",
+   "自編教材比例": "50",
+   "授課方式": "講授 研討 實習/實驗",
+   "評量配分比重": "“報告(含平時) 60﹪ 期中考 20﹪ 期末考 20﹪“",
+   "辦公時間": "\"星期一 08:00~11:00課後與教師另行預約\"",
+   "授課週數": "16",
+   "彈性教學說明": "依地球物理學內容與教育目標，調整、濃縮課程內涵，透過數位教學的授課方式置入16週間，以符合規定1學分授滿18小時原則，全課程於16週內完成。",
+   "課程領域": "自然科學領域 、 應用科學領域"
+  },
+  "search_fields": {},
+  "url": "https://cis.ncu.edu.tw/Course/main/query/byKeywords?serialNo=09042&outline=09042&semester=1151",
+  "search_url": "https://cis.ncu.edu.tw/Course/main/query/byKeywords?year=115&fall_spring=1&selectDept=&keyword=09042&week=&day=&crs_lang_no=0&query=%E6%9F%A5%E8%A9%A2",
+  "groq_outputs": [
+   {
+    "textbook": {
+     "title": "Fundamentals of Geophysics",
+     "authors": [
+      "Willian Lowrie"
+     ],
+     "edition": null,
+     "chapters": []
+    },
+    "grading": [
+     {
+      "category": "報告(含平時)",
+      "weight": {
+       "value": 60,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"報告(含平時) 60﹪ 期中考 20﹪ 期末考 20﹪\""
+      }
+     },
+     {
+      "category": "期中考",
+      "weight": {
+       "value": 20,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"報告(含平時) 60﹪ 期中考 20﹪ 期末考 20﹪\""
+      }
+     },
+     {
+      "category": "期末考",
+      "weight": {
+       "value": 20,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"報告(含平時) 60﹪ 期中考 20﹪ 期末考 20﹪\""
+      }
+     }
+    ],
+    "assessments": [
+     {
+      "id": "midterm",
+      "type": "期中考",
+      "title": "期中考",
+      "weight": {
+       "value": 20,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"報告(含平時) 60﹪ 期中考 20﹪ 期末考 20﹪\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No explicit date provided in syllabus"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No explicit scope listed"
+      },
+      "note": null
+     },
+     {
+      "id": "final",
+      "type": "期末考",
+      "title": "期末考",
+      "weight": {
+       "value": 20,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"報告(含平時) 60﹪ 期中考 20﹪ 期末考 20﹪\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No explicit date provided in syllabus"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No explicit scope listed"
+      },
+      "note": null
+     }
+    ],
+    "source_topics": [
+     "說明地球物理學的定義、研究範疇、以及板塊學說",
+     "闡明地球在太陽系中的地位、地球的組成、地球的構造內容",
+     "實驗以及討論地震的現象與基本理論，介紹量測這些現象的方法，推論這些現象所代表的具體意義",
+     "實驗以討論地電的現象與基本理論，介紹量測這些現象的方法，從此推論這些現象所代表的具體意義",
+     "討論地磁的現象與基本理論，介紹量測這些現象的方法，從此推論這些現象所代表的具體意義",
+     "討論重力的現象與基本理論，並且介紹量測這些現象的方法，推論這些現象所代表的具體意義",
+     "討論地熱的現象與基本理論，並且介紹量測這些現象的方法，推論這些現象所代表的具體意義",
+     "討論地球的變動過程，時間的掌握是不可或缺的:定年內容；完成定年作業",
+     "綜合地球物理學的知識與方法，探討與我們關係最親密的地球表層岩石圈 的物理性質、變動的現象以及形成的機制"
+    ],
+    "weekly_schedule": [
+     {
+      "week": 1,
+      "status": "estimated",
+      "topics": [
+       "說明地球物理學的定義、研究範疇、以及板塊學說"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 2,
+      "status": "estimated",
+      "topics": [
+       "闡明地球在太陽系中的地位、地球的組成、地球的構造內容"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 3,
+      "status": "estimated",
+      "topics": [
+       "實驗以及討論地震的現象與基本理論，介紹量測這些現象的方法，推論這些現象所代表的具體意義"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 4,
+      "status": "estimated",
+      "topics": [
+       "實驗以討論地電的現象與基本理論，介紹量測這些現象的方法，從此推論這些現象所代表的具體意義"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 5,
+      "status": "estimated",
+      "topics": [
+       "討論地磁的現象與基本理論，介紹量測這些現象的方法，從此推論這些現象所代表的具體意義"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 6,
+      "status": "estimated",
+      "topics": [
+       "討論重力的現象與基本理論，並且介紹量測這些現象的方法，推論這些現象所代表的具體意義"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 7,
+      "status": "estimated",
+      "topics": [
+       "討論地熱的現象與基本理論，並且介紹量測這些現象的方法，推論這些現象所代表的具體意義"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 8,
+      "status": "estimated",
+      "topics": [
+       "討論地球的變動過程，時間的掌握是不可或缺的:定年內容；完成定年作業"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 9,
+      "status": "estimated",
+      "topics": [
+       "綜合地球物理學的知識與方法，探討與我們關係最親密的地球表層岩石圈 的物理性質、變動的現象以及形成的機制"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 10,
+      "status": "estimated",
+      "topics": [
+       "綜合地球物理學的知識與方法，探討與我們關係最親密的地球表層岩石圈 的物理性質、變動的現象以及形成的機制"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 11,
+      "status": "estimated",
+      "topics": [
+       "綜合地球物理學的知識與方法，探討與我們關係最親密的地球表層岩石圈 的物理性質、變動的現象以及形成的機制"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 12,
+      "status": "estimated",
+      "topics": [
+       "綜合地球物理學的知識與方法，探討與我們關係最親密的地球表層岩石圈 的物理性質、變動的現象以及形成的機制"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 13,
+      "status": "estimated",
+      "topics": [
+       "綜合地球物理學的知識與方法，探討與我們關係最親密的地球表層岩石圈 的物理性質、變動的現象以及形成的機制"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 14,
+      "status": "estimated",
+      "topics": [
+       "綜合地球物理學的知識與方法，探討與我們關係最親密的地球表層岩石圈 的物理性質、變動的現象以及形成的機制"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 15,
+      "status": "estimated",
+      "topics": [
+       "綜合地球物理學的知識與方法，探討與我們關係最親密的地球表層岩石圈 的物理性質、變動的現象以及形成的機制"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 16,
+      "status": "estimated",
+      "topics": [
+       "綜合地球物理學的知識與方法，探討與我們關係最親密的地球表層岩石圈 的物理性質、變動的現象以及形成的機制"
+      ],
+      "chapters": [],
+      "date_range": []
+     }
+    ]
+   },
+   {
+    "textbook": {
+     "title": "Fundamentals of Geophysics",
+     "authors": [
+      "Willian Lowrie"
+     ],
+     "edition": null,
+     "chapters": []
+    },
+    "grading": [
+     {
+      "category": "報告(含平時)",
+      "weight": {
+       "value": 60,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"報告(含平時) 60﹪ 期中考 20﹪ 期末考 20﹪\""
+      }
+     },
+     {
+      "category": "期中考",
+      "weight": {
+       "value": 20,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"報告(含平時) 60﹪ 期中考 20﹪ 期末考 20﹪\""
+      }
+     },
+     {
+      "category": "期末考",
+      "weight": {
+       "value": 20,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"報告(含平時) 60﹪ 期中考 20﹪ 期末考 20﹪\""
+      }
+     }
+    ],
+    "assessments": [
+     {
+      "id": "midterm",
+      "type": "exam",
+      "title": "期中考",
+      "weight": {
+       "value": 20,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"報告(含平時) 60﹪ 期中考 20﹪ 期末考 20﹪\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No explicit date provided in syllabus."
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "Scope not specified."
+      },
+      "note": null
+     },
+     {
+      "id": "final",
+      "type": "exam",
+      "title": "期末考",
+      "weight": {
+       "value": 20,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"報告(含平時) 60﹪ 期中考 20﹪ 期末考 20﹪\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No explicit date provided in syllabus."
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "Scope not specified."
+      },
+      "note": null
+     }
+    ],
+    "source_topics": [
+     "說明地球物理學的定義、研究範疇、以及板塊學說。",
+     "闡明地球在太陽系中的地位、地球的組成、地球的構造內容。",
+     "實驗以及討論地震的現象與基本理論，介紹量測這些現象的方法，推論這些現象所代表的具體意義。",
+     "實驗以討論地電的現象與基本理論，介紹量測這些現象的方法，從此推論這些現象所代表的具體意義。",
+     "討論地磁的現象與基本理論，介紹量測這些現象的方法，從此推論這些現象所代表的具體意義。",
+     "討論重力的現象與基本理論，並且介紹量測這些現象的方法，推論這些現象所代表的具體意義。",
+     "討論地熱的現象與基本理論，並且介紹量測這些現象的方法，推論這些現象所代表的具體意義。",
+     "討論地球的變動過程，時間的掌握是不可或缺的:定年內容；完成定年作業。",
+     "綜合地球物理學的知識與方法，探討與我們關係最親密的地球表層岩石圈 的物理性質、變動的現象以及形成的機制。"
+    ],
+    "weekly_schedule": [
+     {
+      "week": 1,
+      "status": "estimated",
+      "topics": [
+       "說明地球物理學的定義、研究範疇、以及板塊學說。（1）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 2,
+      "status": "estimated",
+      "topics": [
+       "說明地球物理學的定義、研究範疇、以及板塊學說。（2）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 3,
+      "status": "estimated",
+      "topics": [
+       "闡明地球在太陽系中的地位、地球的組成、地球的構造內容。（1）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 4,
+      "status": "estimated",
+      "topics": [
+       "闡明地球在太陽系中的地位、地球的組成、地球的構造內容。（2）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 5,
+      "status": "estimated",
+      "topics": [
+       "實驗以及討論地震的現象與基本理論，介紹量測這些現象的方法，推論這些現象所代表的具體意義。"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 6,
+      "status": "estimated",
+      "topics": [
+       "實驗以討論地電的現象與基本理論，介紹量測這些現象的方法，從此推論這些現象所代表的具體意義。"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 7,
+      "status": "estimated",
+      "topics": [
+       "討論地磁的現象與基本理論，介紹量測這些現象的方法，從此推論這些現象所代表的具體意義。"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 8,
+      "status": "estimated",
+      "topics": [
+       "討論重力的現象與基本理論，並且介紹量測這些現象的方法，推論這些現象所代表的具體意義。"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 9,
+      "status": "estimated",
+      "topics": [
+       "討論地熱的現象與基本理論，並且介紹量測這些現象的方法，推論這些現象所代表的具體意義。"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 10,
+      "status": "estimated",
+      "topics": [
+       "討論地球的變動過程，時間的掌握是不可或缺的:定年內容；完成定年作業。"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 11,
+      "status": "estimated",
+      "topics": [
+       "綜合地球物理學的知識與方法，探討與我們關係最親密的地球表層岩石圈 的物理性質、變動的現象以及形成的機制。（1）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 12,
+      "status": "estimated",
+      "topics": [
+       "綜合地球物理學的知識與方法，探討與我們關係最親密的地球表層岩石圈 的物理性質、變動的現象以及形成的機制。（2）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 13,
+      "status": "estimated",
+      "topics": [
+       "綜合地球物理學的知識與方法，探討與我們關係最親密的地球表層岩石圈 的物理性質、變動的現象以及形成的機制。（3）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 14,
+      "status": "estimated",
+      "topics": [
+       "綜合地球物理學的知識與方法，探討與我們關係最親密的地球表層岩石圈 的物理性質、變動的現象以及形成的機制。（4）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 15,
+      "status": "estimated",
+      "topics": [
+       "綜合地球物理學的知識與方法，探討與我們關係最親密的地球表層岩石圈 的物理性質、變動的現象以及形成的機制。（5）"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 16,
+      "status": "estimated",
+      "topics": [
+       "綜合地球物理學的知識與方法，探討與我們關係最親密的地球表層岩石圈 的物理性質、變動的現象以及形成的機制。（6）"
+      ],
+      "chapters": [],
+      "date_range": []
+     }
+    ]
+   }
+  ]
+ },
+ "51006": {
+  "fields": {
+   "學期": "1151",
+   "開課單位": "電機工程學系",
+   "流水號": "51006",
+   "課號": "EE2001-A",
+   "授課教師": "許鈞瓏",
+   "課程名稱(中文)": "電子學 Ｉ",
+   "課程名稱(英文)": "Electronics Ⅰ",
+   "課程學制": "學士班",
+   "學分": "3",
+   "課程目標": "培養學生具備電子電路基礎觀念，以為後續進階課程建立紮實基礎。",
+   "授課內容": "Ch1：Semiconductor & Diode p-type semiconductor  n-type semiconductor  Diode & pn Junction  Ideal & physical diode  Small-signal diode model  Case study Ch2：Bipolar Junction Transistors (BJTs)  Device structure & operation  BJT Amplifiers Ch3：MOS Field-Effect Transistor (MOSFETs)  Device structure & operation  MOS Amplifiers Ch4：Operational Amplifiers  Ideal op-amp  Non-ideal (physical) op-amp",
+   "教科書/參考書": "Microelectronic Circuits, Eight Edition, by Smith",
+   "自編教材比例": "20",
+   "授課方式": "講授 個別指導",
+   "評量配分比重": "期中考 30％ 期末考 40％ 平時考 30％",
+   "辦公時間": "每週四 10:00 - 12:00",
+   "授課週數": "16",
+   "彈性教學說明": "學生作業討論與報告 學生平時考問題討論與解析說明",
+   "課程領域": "基礎核心 、 IC設計"
+  },
+  "search_fields": {
+   "course_code_and_serial": "51006 EE2001-A",
+   "course_name": "電子學 Ｉ Electronics Ⅰ",
+   "instructor": "許鈞瓏",
+   "credits": "3",
+   "session": "Mon78/E1-121 Thu5/E1-121"
+  },
+  "url": "https://cis.ncu.edu.tw/Course/main/query/byKeywords?serialNo=51006&outline=51006&semester=1151",
+  "search_url": "https://cis.ncu.edu.tw/Course/main/query/byKeywords?year=115&fall_spring=1&selectDept=&keyword=51006&week=&day=&crs_lang_no=0&query=%E6%9F%A5%E8%A9%A2",
+  "groq_outputs": [
+   {
+    "textbook": {
+     "title": "Microelectronic Circuits, Eight Edition, by Smith",
+     "authors": [
+      "Smith"
+     ],
+     "edition": 8,
+     "chapters": []
+    },
+    "grading": [
+     {
+      "category": "期中考",
+      "weight": {
+       "value": 30,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"期中考 30％ 期末考 40％ 平時考 30％\""
+      }
+     },
+     {
+      "category": "期末考",
+      "weight": {
+       "value": 40,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"期中考 30％ 期末考 40％ 平時考 30％\""
+      }
+     },
+     {
+      "category": "平時考",
+      "weight": {
+       "value": 30,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"期中考 30％ 期末考 40％ 平時考 30％\""
+      }
+     }
+    ],
+    "assessments": [
+     {
+      "id": "midterm",
+      "type": "期中考",
+      "title": "期中考",
+      "weight": {
+       "value": 30,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"期中考 30％ 期末考 40％ 平時考 30％\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No date provided in syllabus"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No scope specified"
+      },
+      "note": null
+     },
+     {
+      "id": "final",
+      "type": "期末考",
+      "title": "期末考",
+      "weight": {
+       "value": 40,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"期中考 30％ 期末考 40％ 平時考 30％\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No date provided in syllabus"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No scope specified"
+      },
+      "note": null
+     },
+     {
+      "id": "regular",
+      "type": "平時考",
+      "title": "平時考",
+      "weight": {
+       "value": 30,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"期中考 30％ 期末考 40％ 平時考 30％\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No date provided in syllabus"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No scope specified"
+      },
+      "note": null
+     }
+    ],
+    "source_topics": [
+     "Ch1：Semiconductor & Diode p-type semiconductor n-type semiconductor Diode & pn Junction Ideal & physical diode Small-signal diode model Case study",
+     "Ch2：Bipolar Junction Transistors (BJTs) Device structure & operation BJT Amplifiers",
+     "Ch3：MOS Field-Effect Transistor (MOSFETs) Device structure & operation MOS Amplifiers",
+     "Ch4：Operational Amplifiers Ideal op-amp Non-ideal (physical) op-amp"
+    ],
+    "weekly_schedule": [
+     {
+      "week": 1,
+      "status": "estimated",
+      "topics": [
+       "Ch1：Semiconductor & Diode p-type semiconductor n-type semiconductor Diode & pn Junction Ideal & physical diode Small-signal diode model Case study"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 2,
+      "status": "estimated",
+      "topics": [
+       "Ch1：Semiconductor & Diode p-type semiconductor n-type semiconductor Diode & pn Junction Ideal & physical diode Small-signal diode model Case study"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 3,
+      "status": "estimated",
+      "topics": [
+       "Ch1：Semiconductor & Diode p-type semiconductor n-type semiconductor Diode & pn Junction Ideal & physical diode Small-signal diode model Case study"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 4,
+      "status": "estimated",
+      "topics": [
+       "Ch1：Semiconductor & Diode p-type semiconductor n-type semiconductor Diode & pn Junction Ideal & physical diode Small-signal diode model Case study"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 5,
+      "status": "estimated",
+      "topics": [
+       "Ch2：Bipolar Junction Transistors (BJTs) Device structure & operation BJT Amplifiers"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 6,
+      "status": "estimated",
+      "topics": [
+       "Ch2：Bipolar Junction Transistors (BJTs) Device structure & operation BJT Amplifiers"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 7,
+      "status": "estimated",
+      "topics": [
+       "Ch2：Bipolar Junction Transistors (BJTs) Device structure & operation BJT Amplifiers"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 8,
+      "status": "estimated",
+      "topics": [
+       "Ch2：Bipolar Junction Transistors (BJTs) Device structure & operation BJT Amplifiers"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 9,
+      "status": "estimated",
+      "topics": [
+       "Ch3：MOS Field-Effect Transistor (MOSFETs) Device structure & operation MOS Amplifiers"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 10,
+      "status": "estimated",
+      "topics": [
+       "Ch3：MOS Field-Effect Transistor (MOSFETs) Device structure & operation MOS Amplifiers"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 11,
+      "status": "estimated",
+      "topics": [
+       "Ch3：MOS Field-Effect Transistor (MOSFETs) Device structure & operation MOS Amplifiers"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 12,
+      "status": "estimated",
+      "topics": [
+       "Ch3：MOS Field-Effect Transistor (MOSFETs) Device structure & operation MOS Amplifiers"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 13,
+      "status": "estimated",
+      "topics": [
+       "Ch4：Operational Amplifiers Ideal op-amp Non-ideal (physical) op-amp"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 14,
+      "status": "estimated",
+      "topics": [
+       "Ch4：Operational Amplifiers Ideal op-amp Non-ideal (physical) op-amp"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 15,
+      "status": "estimated",
+      "topics": [
+       "Ch4：Operational Amplifiers Ideal op-amp Non-ideal (physical) op-amp"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 16,
+      "status": "estimated",
+      "topics": [
+       "Ch4：Operational Amplifiers Ideal op-amp Non-ideal (physical) op-amp"
+      ],
+      "chapters": [],
+      "date_range": []
+     }
+    ]
+   },
+   {
+    "textbook": {
+     "title": "Microelectronic Circuits, Eight Edition, by Smith",
+     "authors": [
+      "Smith"
+     ],
+     "edition": 8,
+     "chapters": []
+    },
+    "grading": [
+     {
+      "category": "期中考",
+      "weight": {
+       "value": 30,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"期中考 30％ 期末考 40％ 平時考 30％\""
+      }
+     },
+     {
+      "category": "期末考",
+      "weight": {
+       "value": 40,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"期中考 30％ 期末考 40％ 平時考 30％\""
+      }
+     },
+     {
+      "category": "平時考",
+      "weight": {
+       "value": 30,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"期中考 30％ 期末考 40％ 平時考 30％\""
+      }
+     }
+    ],
+    "assessments": [
+     {
+      "id": "midterm",
+      "type": "期中考",
+      "title": "期中考",
+      "weight": {
+       "value": 30,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"期中考 30％ 期末考 40％ 平時考 30％\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No date provided in syllabus"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No scope specified"
+      },
+      "note": null
+     },
+     {
+      "id": "final",
+      "type": "期末考",
+      "title": "期末考",
+      "weight": {
+       "value": 40,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"期中考 30％ 期末考 40％ 平時考 30％\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No date provided in syllabus"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No scope specified"
+      },
+      "note": null
+     },
+     {
+      "id": "regular",
+      "type": "平時考",
+      "title": "平時考",
+      "weight": {
+       "value": 30,
+       "status": "confirmed",
+       "evidence": "\"評量配分比重\": \"期中考 30％ 期末考 40％ 平時考 30％\""
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No date provided in syllabus"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No scope specified"
+      },
+      "note": null
+     }
+    ],
+    "source_topics": [
+     "Ch1：Semiconductor & Diode p-type semiconductor n-type semiconductor Diode & pn Junction Ideal & physical diode Small-signal diode model Case study",
+     "Ch2：Bipolar Junction Transistors (BJTs) Device structure & operation BJT Amplifiers",
+     "Ch3：MOS Field-Effect Transistor (MOSFETs) Device structure & operation MOS Amplifiers",
+     "Ch4：Operational Amplifiers Ideal op-amp Non-ideal (physical) op-amp"
+    ],
+    "weekly_schedule": [
+     {
+      "week": 1,
+      "date_range": [],
+      "topics": [
+       "Ch1：Semiconductor & Diode p-type semiconductor n-type semiconductor Diode & pn Junction Ideal & physical diode Small-signal diode model Case study"
+      ],
+      "chapters": [],
+      "status": "estimated"
+     },
+     {
+      "week": 2,
+      "date_range": [],
+      "topics": [
+       "Ch1：Semiconductor & Diode p-type semiconductor n-type semiconductor Diode & pn Junction Ideal & physical diode Small-signal diode model Case study"
+      ],
+      "chapters": [],
+      "status": "estimated"
+     },
+     {
+      "week": 3,
+      "date_range": [],
+      "topics": [
+       "Ch1：Semiconductor & Diode p-type semiconductor n-type semiconductor Diode & pn Junction Ideal & physical diode Small-signal diode model Case study"
+      ],
+      "chapters": [],
+      "status": "estimated"
+     },
+     {
+      "week": 4,
+      "date_range": [],
+      "topics": [
+       "Ch1：Semiconductor & Diode p-type semiconductor n-type semiconductor Diode & pn Junction Ideal & physical diode Small-signal diode model Case study"
+      ],
+      "chapters": [],
+      "status": "estimated"
+     },
+     {
+      "week": 5,
+      "date_range": [],
+      "topics": [
+       "Ch2：Bipolar Junction Transistors (BJTs) Device structure & operation BJT Amplifiers"
+      ],
+      "chapters": [],
+      "status": "estimated"
+     },
+     {
+      "week": 6,
+      "date_range": [],
+      "topics": [
+       "Ch2：Bipolar Junction Transistors (BJTs) Device structure & operation BJT Amplifiers"
+      ],
+      "chapters": [],
+      "status": "estimated"
+     },
+     {
+      "week": 7,
+      "date_range": [],
+      "topics": [
+       "Ch2：Bipolar Junction Transistors (BJTs) Device structure & operation BJT Amplifiers"
+      ],
+      "chapters": [],
+      "status": "estimated"
+     },
+     {
+      "week": 8,
+      "date_range": [],
+      "topics": [
+       "Ch2：Bipolar Junction Transistors (BJTs) Device structure & operation BJT Amplifiers"
+      ],
+      "chapters": [],
+      "status": "estimated"
+     },
+     {
+      "week": 9,
+      "date_range": [],
+      "topics": [
+       "Ch3：MOS Field-Effect Transistor (MOSFETs) Device structure & operation MOS Amplifiers"
+      ],
+      "chapters": [],
+      "status": "estimated"
+     },
+     {
+      "week": 10,
+      "date_range": [],
+      "topics": [
+       "Ch3：MOS Field-Effect Transistor (MOSFETs) Device structure & operation MOS Amplifiers"
+      ],
+      "chapters": [],
+      "status": "estimated"
+     },
+     {
+      "week": 11,
+      "date_range": [],
+      "topics": [
+       "Ch3：MOS Field-Effect Transistor (MOSFETs) Device structure & operation MOS Amplifiers"
+      ],
+      "chapters": [],
+      "status": "estimated"
+     },
+     {
+      "week": 12,
+      "date_range": [],
+      "topics": [
+       "Ch3：MOS Field-Effect Transistor (MOSFETs) Device structure & operation MOS Amplifiers"
+      ],
+      "chapters": [],
+      "status": "estimated"
+     },
+     {
+      "week": 13,
+      "date_range": [],
+      "topics": [
+       "Ch4：Operational Amplifiers Ideal op-amp Non-ideal (physical) op-amp"
+      ],
+      "chapters": [],
+      "status": "estimated"
+     },
+     {
+      "week": 14,
+      "date_range": [],
+      "topics": [
+       "Ch4：Operational Amplifiers Ideal op-amp Non-ideal (physical) op-amp"
+      ],
+      "chapters": [],
+      "status": "estimated"
+     },
+     {
+      "week": 15,
+      "date_range": [],
+      "topics": [
+       "Ch4：Operational Amplifiers Ideal op-amp Non-ideal (physical) op-amp"
+      ],
+      "chapters": [],
+      "status": "estimated"
+     },
+     {
+      "week": 16,
+      "date_range": [],
+      "topics": [
+       "Ch4：Operational Amplifiers Ideal op-amp Non-ideal (physical) op-amp"
+      ],
+      "chapters": [],
+      "status": "estimated"
+     }
+    ]
+   }
+  ]
+ },
+ "52001": {
+  "fields": {
+   "學期": "1151",
+   "開課單位": "資訊工程學系",
+   "流水號": "52001",
+   "課號": "CE1001-*",
+   "授課教師": "施國琛",
+   "課程名稱(中文)": "計算機概論 Ⅰ",
+   "課程名稱(英文)": "Introduction to Computer Science Ⅰ",
+   "課程學制": "學士班",
+   "學分": "3",
+   "課程目標": "\"This Semester: This course introduces fundamental concepts of Computer Science/Engineering. In addition, the class will discuss basic programming skills. Python and C++ language will be taught. The following outline is from the main textbook. This course outline could be changed if time is not allowed to complete all lectures. Additional lectures for term projects and assignments could be added to the outline. Winter Break: You need to study a part of Java Programming Next Semester (Introduction to Computer Science II): Finishing C++ programming, Java Programming\"",
+   "授課內容": "\"In each week, the class will discuss fundamental CS concepts for one hour, plus programming skills for two hours. The lab experiment class (i.e., Introduction to Computer Science Lab I and II) will discuss skills to complete assignments and projects. Lectures are given in English and Mandarin. The following outline for Computer Science Fundamentals is for both Introduction to Computer Science Ⅰand II (which will be taught in the Spring semester): 1. Introduction 2. Number System 3. Data Storage 4. Operation on Data 5. Computer Organization 6. Computer Networks 7. Operating Systems 8. Algorithms 9. Programming Languages 10. Software Engineering 11. Data Structure 12. Abstract Data Type 13. File Structure 14. Databases 15. Data Compression 16. Security 17. Theory of Computation 18. Artificial Intelligent 19. Intro. to Social Media 20. Social and Ethical Issues Four Class Modules for Programming Module I: Practice of Python Programming Module II: Foundation of Structured Programming (C and C++) Module III: Foundation of Object-Oriented Programming (C++ and Java) Module IV: Window Programming and Term Project Python Programming – ? First Semester ? Ch1: Beginnings ? Ch2: Control ? Ch3: Algorithms and Program Development ? Ch4: Working with Strings ? Ch5: Functions-QuickStart ? Ch6: Files and Exceptions I ? Ch7: Lists and Tuples ? Ch8: More on Functions ? Ch9: Dictionaries and Sets ? Ch10: More Program Development ? Ch12: More on Classes ? Ch13: Program Development with Classes ? Ch14: Files and Exceptions II ? Ch15: Recursion: Another Control Mechanism (optional) C/C++ Programming – ? First Semester and ? Second Semester ? Chapter 2: Introduction to C++ Programming ? Chapter 3: Introduction to Classes and Objects ? Chapter 4,5: Control Statements ? Chapter 6: Functions and an Introduction to Recursion ? Chapter 7: Arrays and Vectors ? Chapter 8: Pointers (Winter Break) ? Chapter 9, 10: Classes ? Chapter 11: Operator Overloading ? Chapter 12: Inheritance ? Chapter 15: Stream Input/Output ? Chapter 16: Exception Handling Java Programming – ? Second Semester Part I: Fundamentals of Programming (Ch. 1 – 8) Home Work during Winter Break Part II: Object-Oriented Programming ? Chapter 9 Objects and Classes ? Chapter 10 Thinking in Objects ? Chapter 11 Inheritance and Polymorphism ? Chapter 12 Exception Handling and Text I/O ? Chapter 13 Abstract Classes and Interfaces ? Chapter 17 Binary I/O Part III: GUI Programming ? Chapter 14 JavaFX Basics ? Chapter 15 Event-Driven Programming and Animations ? Chapter 16 JavaFX Controls and Multimedia Part IV: Data Structures and Algorithms ? Optional\" 1. All students need to wear a mask when we have face-to-face class (for lab class). 2. 1/3 of class will be presented in English (i.e., Intro to CS lectures) 3. 2/3 of class will be presented in Chinese (i.e., programming class).",
+   "教科書/參考書": "\"1.\"\"Foundations of Computer Science,” 4th Edition, Behrouz Forouzan and Firouz Mosharraf, Thomson – for One Year 2.“The practice of Computing Using Python,” 3rd Edition, Punch and Enbody, ? First Semester 3.\"\"C++ How to Program (Late Objects Version)\"\", 7th Edition, Deitel and Deitel, Prentice Hall – ? First Semester, and ? Next Semester 4.“Introduction to Java Programming,” 10th Edition (Global Edition) by Y. Daniel Liang – ? Second Semester\"",
+   "自編教材比例": "40",
+   "授課方式": "講授 研討 實習/實驗",
+   "評量配分比重": "計算機概論: 期中紙本考試 – 25% (in English) 期末紙本考試 – 25% (in English) 程式作業 – 50% 計算機實習 第一次期中上機考 – 30% 第二次期中上機考 – 30% 期末上機考/Project – 40%",
+   "辦公時間": "\"星期一：1PM - 4PM星期四：10AM - 12PM\"",
+   "授課週數": "16",
+   "彈性教學說明": "Reading assignments will be provided. The topic will include basic reading of Artificial Intelligence.",
+   "課程領域": "人工智慧、資料科學與多媒體研究群 、 軟體工程與計算理論研究群"
+  },
+  "search_fields": {
+   "course_code_and_serial": "52001 CE1001-*",
+   "course_name": "計算機概論 Ⅰ Introduction to Computer Science Ⅰ",
+   "instructor": "施國琛",
+   "credits": "3",
+   "session": "Thu567/E6-A207"
+  },
+  "url": "https://cis.ncu.edu.tw/Course/main/query/byKeywords?serialNo=52001&outline=52001&semester=1151",
+  "search_url": "https://cis.ncu.edu.tw/Course/main/query/byKeywords?year=115&fall_spring=1&selectDept=&keyword=52001&week=&day=&crs_lang_no=0&query=%E6%9F%A5%E8%A9%A2",
+  "groq_outputs": [
+   {
+    "textbook": {
+     "title": null,
+     "authors": [],
+     "edition": null,
+     "chapters": []
+    },
+    "grading": [
+     {
+      "category": "期中紙本考試",
+      "weight": {
+       "value": 25,
+       "status": "confirmed",
+       "evidence": "評量配分比重: 期中紙本考試 – 25% (in English)"
+      }
+     },
+     {
+      "category": "期末紙本考試",
+      "weight": {
+       "value": 25,
+       "status": "confirmed",
+       "evidence": "評量配分比重: 期末紙本考試 – 25% (in English)"
+      }
+     },
+     {
+      "category": "程式作業",
+      "weight": {
+       "value": 50,
+       "status": "confirmed",
+       "evidence": "評量配分比重: 程式作業 – 50%"
+      }
+     },
+     {
+      "category": "計算機實習",
+      "weight": {
+       "value": 30,
+       "status": "confirmed",
+       "evidence": "評量配分比重: 第一次期中上機考 – 30%"
+      }
+     },
+     {
+      "category": "計算機實習",
+      "weight": {
+       "value": 30,
+       "status": "confirmed",
+       "evidence": "評量配分比重: 第二次期中上機考 – 30%"
+      }
+     },
+     {
+      "category": "期末上機考/Project",
+      "weight": {
+       "value": 40,
+       "status": "confirmed",
+       "evidence": "評量配分比重: 期末上機考/Project – 40%"
+      }
+     }
+    ],
+    "assessments": [
+     {
+      "id": "midterm-paper",
+      "type": "paper",
+      "title": "期中紙本考試",
+      "weight": {
+       "value": 25,
+       "status": "confirmed",
+       "evidence": "評量配分比重: 期中紙本考試 – 25% (in English)"
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No explicit date provided in syllabus"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No explicit scope list provided"
+      },
+      "note": null
+     },
+     {
+      "id": "final-paper",
+      "type": "paper",
+      "title": "期末紙本考試",
+      "weight": {
+       "value": 25,
+       "status": "confirmed",
+       "evidence": "評量配分比重: 期末紙本考試 – 25% (in English)"
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No explicit date provided in syllabus"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No explicit scope list provided"
+      },
+      "note": null
+     },
+     {
+      "id": "program-assignments",
+      "type": "assignment",
+      "title": "程式作業",
+      "weight": {
+       "value": 50,
+       "status": "confirmed",
+       "evidence": "評量配分比重: 程式作業 – 50%"
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No explicit dates for assignments"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No explicit scope list provided"
+      },
+      "note": null
+     },
+     {
+      "id": "midterm-lab-1",
+      "type": "lab",
+      "title": "第一次期中上機考",
+      "weight": {
+       "value": 30,
+       "status": "confirmed",
+       "evidence": "評量配分比重: 第一次期中上機考 – 30%"
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No explicit date provided"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No explicit scope list provided"
+      },
+      "note": null
+     },
+     {
+      "id": "midterm-lab-2",
+      "type": "lab",
+      "title": "第二次期中上機考",
+      "weight": {
+       "value": 30,
+       "status": "confirmed",
+       "evidence": "評量配分比重: 第二次期中上機考 – 30%"
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No explicit date provided"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No explicit scope list provided"
+      },
+      "note": null
+     },
+     {
+      "id": "final-lab-project",
+      "type": "lab",
+      "title": "期末上機考/Project",
+      "weight": {
+       "value": 40,
+       "status": "confirmed",
+       "evidence": "評量配分比重: 期末上機考/Project – 40%"
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No explicit date provided"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No explicit scope list provided"
+      },
+      "note": null
+     }
+    ],
+    "source_topics": [
+     "Introduction",
+     "Number System",
+     "Data Storage",
+     "Operation on Data",
+     "Computer Organization",
+     "Computer Networks",
+     "Operating Systems",
+     "Algorithms",
+     "Programming Languages",
+     "Software Engineering",
+     "Data Structure",
+     "Abstract Data Type",
+     "File Structure",
+     "Databases",
+     "Data Compression",
+     "Security",
+     "Theory of Computation",
+     "Artificial Intelligent",
+     "Intro. to Social Media",
+     "Social and Ethical Issues"
+    ],
+    "weekly_schedule": [
+     {
+      "week": 1,
+      "status": "estimated",
+      "topics": [
+       "Introduction"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 2,
+      "status": "estimated",
+      "topics": [
+       "Number System"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 3,
+      "status": "estimated",
+      "topics": [
+       "Data Storage"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 4,
+      "status": "estimated",
+      "topics": [
+       "Operation on Data"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 5,
+      "status": "estimated",
+      "topics": [
+       "Computer Organization"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 6,
+      "status": "estimated",
+      "topics": [
+       "Computer Networks"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 7,
+      "status": "estimated",
+      "topics": [
+       "Operating Systems"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 8,
+      "status": "estimated",
+      "topics": [
+       "Algorithms"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 9,
+      "status": "estimated",
+      "topics": [
+       "Programming Languages"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 10,
+      "status": "estimated",
+      "topics": [
+       "Software Engineering"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 11,
+      "status": "estimated",
+      "topics": [
+       "Data Structure"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 12,
+      "status": "estimated",
+      "topics": [
+       "Abstract Data Type"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 13,
+      "status": "estimated",
+      "topics": [
+       "File Structure"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 14,
+      "status": "estimated",
+      "topics": [
+       "Databases"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 15,
+      "status": "estimated",
+      "topics": [
+       "Data Compression"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 16,
+      "status": "estimated",
+      "topics": [
+       "Security",
+       "Theory of Computation",
+       "Artificial Intelligent",
+       "Intro. to Social Media",
+       "Social and Ethical Issues"
+      ],
+      "chapters": [],
+      "date_range": []
+     }
+    ]
+   },
+   {
+    "textbook": {
+     "title": null,
+     "authors": [],
+     "edition": null,
+     "chapters": []
+    },
+    "grading": [
+     {
+      "category": "期中紙本考試",
+      "weight": {
+       "value": 25,
+       "status": "estimated",
+       "evidence": "評量配分比重: 期中紙本考試 – 25% (in English)"
+      }
+     },
+     {
+      "category": "期末紙本考試",
+      "weight": {
+       "value": 25,
+       "status": "estimated",
+       "evidence": "評量配分比重: 期末紙本考試 – 25% (in English)"
+      }
+     },
+     {
+      "category": "程式作業",
+      "weight": {
+       "value": 50,
+       "status": "estimated",
+       "evidence": "評量配分比重: 程式作業 – 50%"
+      }
+     },
+     {
+      "category": "計算機實習 第一次期中上機考",
+      "weight": {
+       "value": 30,
+       "status": "estimated",
+       "evidence": "評量配分比重: 第一次期中上機考 – 30%"
+      }
+     },
+     {
+      "category": "計算機實習 第二次期中上機考",
+      "weight": {
+       "value": 30,
+       "status": "estimated",
+       "evidence": "評量配分比重: 第二次期中上機考 – 30%"
+      }
+     },
+     {
+      "category": "期末上機考/Project",
+      "weight": {
+       "value": 40,
+       "status": "estimated",
+       "evidence": "評量配分比重: 期末上機考/Project – 40%"
+      }
+     }
+    ],
+    "assessments": [
+     {
+      "id": "midterm_paper",
+      "type": "paper",
+      "title": "期中紙本考試",
+      "weight": {
+       "value": 25,
+       "status": "estimated",
+       "evidence": "評量配分比重: 期中紙本考試 – 25% (in English)"
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No explicit date provided"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No explicit scope provided"
+      },
+      "note": null
+     },
+     {
+      "id": "final_paper",
+      "type": "paper",
+      "title": "期末紙本考試",
+      "weight": {
+       "value": 25,
+       "status": "estimated",
+       "evidence": "評量配分比重: 期末紙本考試 – 25% (in English)"
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No explicit date provided"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No explicit scope provided"
+      },
+      "note": null
+     },
+     {
+      "id": "programming_assignments",
+      "type": "assignment",
+      "title": "程式作業",
+      "weight": {
+       "value": 50,
+       "status": "estimated",
+       "evidence": "評量配分比重: 程式作業 – 50%"
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No explicit date provided"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No explicit scope provided"
+      },
+      "note": null
+     },
+     {
+      "id": "lab_midterm1",
+      "type": "lab",
+      "title": "計算機實習 第一次期中上機考",
+      "weight": {
+       "value": 30,
+       "status": "estimated",
+       "evidence": "評量配分比重: 第一次期中上機考 – 30%"
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No explicit date provided"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No explicit scope provided"
+      },
+      "note": null
+     },
+     {
+      "id": "lab_midterm2",
+      "type": "lab",
+      "title": "計算機實習 第二次期中上機考",
+      "weight": {
+       "value": 30,
+       "status": "estimated",
+       "evidence": "評量配分比重: 第二次期中上機考 – 30%"
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No explicit date provided"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No explicit scope provided"
+      },
+      "note": null
+     },
+     {
+      "id": "lab_final",
+      "type": "lab",
+      "title": "期末上機考/Project",
+      "weight": {
+       "value": 40,
+       "status": "estimated",
+       "evidence": "評量配分比重: 期末上機考/Project – 40%"
+      },
+      "date": {
+       "value": null,
+       "week": null,
+       "status": "estimated",
+       "evidence": "No explicit date provided"
+      },
+      "scope": {
+       "value": [],
+       "status": "estimated",
+       "evidence": "No explicit scope provided"
+      },
+      "note": null
+     }
+    ],
+    "source_topics": [
+     "Introduction",
+     "Number System",
+     "Data Storage",
+     "Operation on Data",
+     "Computer Organization",
+     "Computer Networks",
+     "Operating Systems",
+     "Algorithms",
+     "Programming Languages",
+     "Software Engineering",
+     "Data Structure",
+     "Abstract Data Type",
+     "File Structure",
+     "Databases",
+     "Data Compression",
+     "Security",
+     "Theory of Computation",
+     "Artificial Intelligent",
+     "Intro. to Social Media",
+     "Social and Ethical Issues"
+    ],
+    "weekly_schedule": [
+     {
+      "week": 1,
+      "status": "estimated",
+      "topics": [
+       "Introduction",
+       "Number System"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 2,
+      "status": "estimated",
+      "topics": [
+       "Data Storage",
+       "Operation on Data"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 3,
+      "status": "estimated",
+      "topics": [
+       "Computer Organization",
+       "Computer Networks"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 4,
+      "status": "estimated",
+      "topics": [
+       "Operating Systems",
+       "Algorithms"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 5,
+      "status": "estimated",
+      "topics": [
+       "Programming Languages"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 6,
+      "status": "estimated",
+      "topics": [
+       "Software Engineering"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 7,
+      "status": "estimated",
+      "topics": [
+       "Data Structure"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 8,
+      "status": "estimated",
+      "topics": [
+       "Abstract Data Type"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 9,
+      "status": "estimated",
+      "topics": [
+       "File Structure"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 10,
+      "status": "estimated",
+      "topics": [
+       "Databases"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 11,
+      "status": "estimated",
+      "topics": [
+       "Data Compression"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 12,
+      "status": "estimated",
+      "topics": [
+       "Security"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 13,
+      "status": "estimated",
+      "topics": [
+       "Theory of Computation"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 14,
+      "status": "estimated",
+      "topics": [
+       "Artificial Intelligent"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 15,
+      "status": "estimated",
+      "topics": [
+       "Intro. to Social Media"
+      ],
+      "chapters": [],
+      "date_range": []
+     },
+     {
+      "week": 16,
+      "status": "estimated",
+      "topics": [
+       "Social and Ethical Issues"
+      ],
+      "chapters": [],
+      "date_range": []
+     }
+    ]
+   }
+  ]
+ }
+}

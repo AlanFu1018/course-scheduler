@@ -1,0 +1,283 @@
+{
+ "semester": "1151",
+ "serial_no": "52016",
+ "fields": {
+  "學期": "1151",
+  "開課單位": "資訊工程學系",
+  "流水號": "52016",
+  "課號": "CE3007-B",
+  "授課教師": "王尉任",
+  "課程名稱(中文)": "計算機網路",
+  "課程名稱(英文)": "Computer Network",
+  "課程學制": "學士班",
+  "學分": "3",
+  "課程目標": "本課程採用由上而下的教學方式，從 Web、Email、DNS、影音串流等常見網路應用出發，說明網際網路的基本概念與服務需求，並逐步往下探討傳輸層、網路層、鏈結層、無線網路與網路安全等核心通訊機制與支援技術",
+  "授課內容": "本課程介紹現代網際網路的基本架構、協定分層與主要運作機制，採用由上而下的教學方式，從學生較熟悉的網路應用出發，逐步說明底層通訊技術如何支援各類網路服務。課程內容包括 Web、Email、DNS、影音串流等應用層協定與服務，UDP/TCP、可靠資料傳輸、流量控制與壅塞控制等傳輸層機制，IP、路由器、封包轉送、路由演算法與網路控制平面等網路層主題，以及 Ethernet、交換器、無線網路與行動網路等鏈結層與接取網路技術。課程亦將介紹網路安全的基本概念與常見安全機制，使學生能夠理解網路系統從應用到基礎傳輸架構的整體運作方式。",
+  "教科書/參考書": "Computer Networking: A Top Down Approach 8th Edition",
+  "自編教材比例": "0",
+  "授課方式": "講授",
+  "評量配分比重": "midterm 35%, final exam 35%, HWs+mini-tests 30%",
+  "辦公時間": "星期一17:00-18:00",
+  "授課週數": "16",
+  "彈性教學說明": "學生自主學習進階技術、閱讀論文",
+  "課程領域": "資安、網路、資料庫與系統研究群"
+ },
+ "search_fields": {
+  "course_code_and_serial": "52016 CE3007-B",
+  "course_name": "計算機網路 Computer Network",
+  "instructor": "王尉任",
+  "credits": "3",
+  "session": "Mon234/E6-A204"
+ },
+ "url": "https://cis.ncu.edu.tw/Course/main/query/byKeywords?serialNo=52016&outline=52016&semester=1151",
+ "search_url": "https://cis.ncu.edu.tw/Course/main/query/byKeywords?year=115&fall_spring=1&selectDept=&keyword=52016&week=&day=&crs_lang_no=0&query=%E6%9F%A5%E8%A9%A2",
+ "groq_output": {
+  "textbook": {
+   "title": "Computer Networking: A Top Down Approach",
+   "authors": [],
+   "edition": 8,
+   "chapters": []
+  },
+  "grading": [
+   {
+    "category": "midterm",
+    "weight": {
+     "value": 35,
+     "status": "confirmed",
+     "evidence": "評量配分比重: midterm 35%"
+    }
+   },
+   {
+    "category": "final exam",
+    "weight": {
+     "value": 35,
+     "status": "confirmed",
+     "evidence": "評量配分比重: final exam 35%"
+    }
+   },
+   {
+    "category": "HWs+mini-tests",
+    "weight": {
+     "value": 30,
+     "status": "confirmed",
+     "evidence": "評量配分比重: HWs+mini-tests 30%"
+    }
+   }
+  ],
+  "assessments": [
+   {
+    "id": "midterm",
+    "type": "exam",
+    "title": "Midterm Exam",
+    "weight": {
+     "value": 35,
+     "status": "confirmed",
+     "evidence": "評量配分比重: midterm 35%"
+    },
+    "date": {
+     "value": null,
+     "week": null,
+     "status": "estimated",
+     "evidence": "No explicit date provided in syllabus"
+    },
+    "scope": {
+     "value": [],
+     "status": "estimated",
+     "evidence": "No explicit scope provided"
+    },
+    "note": null
+   },
+   {
+    "id": "final",
+    "type": "exam",
+    "title": "Final Exam",
+    "weight": {
+     "value": 35,
+     "status": "confirmed",
+     "evidence": "評量配分比重: final exam 35%"
+    },
+    "date": {
+     "value": null,
+     "week": null,
+     "status": "estimated",
+     "evidence": "No explicit date provided in syllabus"
+    },
+    "scope": {
+     "value": [],
+     "status": "estimated",
+     "evidence": "No explicit scope provided"
+    },
+    "note": null
+   },
+   {
+    "id": "hw_mini",
+    "type": "assignment",
+    "title": "Homework and Mini-Tests",
+    "weight": {
+     "value": 30,
+     "status": "confirmed",
+     "evidence": "評量配分比重: HWs+mini-tests 30%"
+    },
+    "date": {
+     "value": null,
+     "week": null,
+     "status": "estimated",
+     "evidence": "No explicit dates for assignments provided"
+    },
+    "scope": {
+     "value": [],
+     "status": "estimated",
+     "evidence": "No explicit scope provided"
+    },
+    "note": null
+   }
+  ],
+  "source_topics": [],
+  "weekly_schedule": [
+   {
+    "week": 1,
+    "date_range": [],
+    "topics": [
+     "Topic 1"
+    ],
+    "chapters": [],
+    "status": "estimated"
+   },
+   {
+    "week": 2,
+    "date_range": [],
+    "topics": [
+     "Topic 2"
+    ],
+    "chapters": [],
+    "status": "estimated"
+   },
+   {
+    "week": 3,
+    "date_range": [],
+    "topics": [
+     "Topic 3"
+    ],
+    "chapters": [],
+    "status": "estimated"
+   },
+   {
+    "week": 4,
+    "date_range": [],
+    "topics": [
+     "Topic 4"
+    ],
+    "chapters": [],
+    "status": "estimated"
+   },
+   {
+    "week": 5,
+    "date_range": [],
+    "topics": [
+     "Topic 5"
+    ],
+    "chapters": [],
+    "status": "estimated"
+   },
+   {
+    "week": 6,
+    "date_range": [],
+    "topics": [
+     "Topic 6"
+    ],
+    "chapters": [],
+    "status": "estimated"
+   },
+   {
+    "week": 7,
+    "date_range": [],
+    "topics": [
+     "Topic 7"
+    ],
+    "chapters": [],
+    "status": "estimated"
+   },
+   {
+    "week": 8,
+    "date_range": [],
+    "topics": [
+     "Topic 8"
+    ],
+    "chapters": [],
+    "status": "estimated"
+   },
+   {
+    "week": 9,
+    "date_range": [],
+    "topics": [
+     "Topic 9"
+    ],
+    "chapters": [],
+    "status": "estimated"
+   },
+   {
+    "week": 10,
+    "date_range": [],
+    "topics": [
+     "Topic 10"
+    ],
+    "chapters": [],
+    "status": "estimated"
+   },
+   {
+    "week": 11,
+    "date_range": [],
+    "topics": [
+     "Topic 11"
+    ],
+    "chapters": [],
+    "status": "estimated"
+   },
+   {
+    "week": 12,
+    "date_range": [],
+    "topics": [
+     "Topic 12"
+    ],
+    "chapters": [],
+    "status": "estimated"
+   },
+   {
+    "week": 13,
+    "date_range": [],
+    "topics": [
+     "Topic 13"
+    ],
+    "chapters": [],
+    "status": "estimated"
+   },
+   {
+    "week": 14,
+    "date_range": [],
+    "topics": [
+     "Topic 14"
+    ],
+    "chapters": [],
+    "status": "estimated"
+   },
+   {
+    "week": 15,
+    "date_range": [],
+    "topics": [
+     "Topic 15"
+    ],
+    "chapters": [],
+    "status": "estimated"
+   },
+   {
+    "week": 16,
+    "date_range": [],
+    "topics": [
+     "Topic 16"
+    ],
+    "chapters": [],
+    "status": "estimated"
+   }
+  ]
+ }
+}

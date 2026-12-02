@@ -10,7 +10,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 import extract
+import personal_course
 import storage
+import user_state
 
 
 FIELDS = {"課號": "CE3007-B", "授課週數": "16", "授課內容": "網路概論、應用層、傳輸層"}
@@ -39,6 +41,16 @@ class WeeklyScheduleTests(unittest.TestCase):
         self.assertEqual(extract.explicitly_scheduled_weeks(fields), set())
         self.assertEqual(extract.explicitly_scheduled_weeks({**fields, "授課進度": "第 9 週：平假名"}), {9})
 
+    def test_explicit_week_ranges_are_recognized_and_validated(self):
+        fields = {**FIELDS, "授課內容": (
+            "概論 (Week 1) 資料 (Weeks 2-4) 出版 (Weeks 5–7) 期中專題 (Week 8) "
+            "科學傳播 (Week 9-11) 開放資源 (第１２週至第１５週) 期末專題 (Week 16)"
+        ), "評量配分比重": "第 17 週補考"}
+        weeks = set(range(1, 17))
+        self.assertEqual(extract.explicitly_scheduled_weeks(fields), weeks)
+        result = build(fields, model_result(confirmed=weeks))
+        self.assertTrue(all(week["status"] == "confirmed" for week in result["weekly_schedule"]))
+
     def test_assessment_scope_without_textbook_chapters_is_left_empty(self):
         data = model_result()
         data["assessments"] = [{"id": "midterm", "scope": {
@@ -65,12 +77,37 @@ class WeeklyScheduleTests(unittest.TestCase):
 
         completions = Completions()
         fake = types.SimpleNamespace(Groq=lambda **kwargs: types.SimpleNamespace(
-            chat=types.SimpleNamespace(completions=completions)), APIStatusError=APIStatusError)
+            chat=types.SimpleNamespace(completions=completions)), APIStatusError=APIStatusError,
+            APIConnectionError=ConnectionError)
         with patch.dict(sys.modules, {"groq": fake}), patch.object(extract.time, "sleep") as sleep:
             extract.call_groq(FIELDS, {}, "test-key", extract.DEFAULT_MODEL)
         self.assertEqual(completions.calls, 2)
         sleep.assert_called_once()
         self.assertGreater(sleep.call_args.args[0], 12.65)
+
+    def test_groq_request_too_large_retries_with_smaller_output_budget(self):
+        class APIStatusError(Exception):
+            status_code = 413
+
+        request_bodies = []
+
+        def create(**body):
+            request_bodies.append(body)
+            if len(request_bodies) == 1:
+                raise APIStatusError("on tokens per minute: Limit 8,000, Requested 8,400")
+            return types.SimpleNamespace(choices=[types.SimpleNamespace(
+                message=types.SimpleNamespace(content=json.dumps(model_result())))])
+
+        fake = types.SimpleNamespace(Groq=lambda **kwargs: types.SimpleNamespace(
+            chat=types.SimpleNamespace(completions=types.SimpleNamespace(create=create))),
+            APIStatusError=APIStatusError, APIConnectionError=ConnectionError)
+        with patch.dict(sys.modules, {"groq": fake}), patch.object(extract.time, "sleep") as sleep:
+            self.assertEqual(extract.call_groq(FIELDS, {}, "test-key", extract.DEFAULT_MODEL), model_result())
+        first, second = request_bodies
+        self.assertEqual(first["max_completion_tokens"], 4600)
+        self.assertEqual(second["max_completion_tokens"], 3944)
+        self.assertEqual(first["messages"], second["messages"])
+        sleep.assert_not_called()
 
     def test_zero_padded_serial_matches_syllabus_and_search_row(self):
         syllabus = '<table><tr><td>流水號</td><td>1</td></tr><tr><td>學期</td><td>1151</td></tr></table>'
@@ -154,15 +191,107 @@ class WeeklyScheduleTests(unittest.TestCase):
     def test_four_invalid_generations_do_not_overwrite(self):
         with tempfile.TemporaryDirectory() as directory:
             original = build(FIELDS, model_result())
-            invalid = model_result(15)
             with patch.object(storage, "DB_PATH", Path(directory) / "test.db"), \
                  patch.object(extract, "source_data", return_value=(FIELDS, {}, URL, URL)), \
-                 patch.object(extract, "call_groq", return_value=invalid) as generate:
+                 patch.object(extract, "call_groq", side_effect=ValueError("truncated JSON")) as generate:
                 storage.put_analysis("1151", "52016", original)
-                with self.assertRaisesRegex(RuntimeError, "4 次生成"):
+                with self.assertLogs("extract", level="ERROR"), self.assertRaisesRegex(RuntimeError, "AI 回傳格式不符"):
                     extract.extract("1151", "52016", "test-key")
                 self.assertEqual(storage.get_analysis("1151", "52016"), original)
             self.assertEqual(generate.call_count, 4)
+
+
+class ProseSyllabusTests(unittest.TestCase):
+    def setUp(self):
+        fixture = json.loads((Path(__file__).parent / "testdata" / "ce3007b.json").read_text(encoding="utf-8"))
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(patch.stopall)
+        patch.object(storage, "DB_PATH", Path(tmp.name) / "syllabus.sqlite3").start()
+        self.fields = fixture["fields"]
+        source = self.fields, fixture["search_fields"], fixture["url"], fixture["search_url"]
+        patch.object(extract, "source_data", return_value=source).start()
+        self.output = fixture["groq_output"]
+        self.generate = patch.object(extract, "call_groq", return_value=self.output).start()
+
+    def test_empty_topics_save_estimated_plannable_course(self):
+        result = extract.extract("1151", "52016", "test-key")
+        self.generate.assert_called_once()
+        self.assertEqual(storage.get_analysis("1151", "52016"), result)
+        self.assertEqual(result["course"]["textbook"], self.output["textbook"])
+        self.assertEqual(result["assessments"], self.output["assessments"])
+        self.assertEqual([(g["category"], g["weight"]["value"]) for g in result["grading"]],
+                         [("midterm", 35), ("final exam", 35), ("HWs+mini-tests", 30)])
+        self.assertIn("課綱未列出各週主題，週次內容為推估", result["warnings"])
+        weeks = result["weekly_schedule"]
+        self.assertEqual([row["week"] for row in weeks], list(range(1, 17)))
+        for row in weeks:
+            self.assertEqual(row["topics"], [f"第 {row['week']} 週課程內容（課綱未列週次主題）"])
+            self.assertEqual((row["status"], row["chapters"], row["date_range"]), ("estimated", [], []))
+            self.assertTrue(row["evidence"])
+
+        user_state.initialize_planner_state("demo", {})
+        state = user_state.read_state("demo")
+        state["user"]["semesters"] = {"115-1": {"start_date": "2026-09-07", "end_date": None}}
+        user_state.save_state("demo", state)
+        course = personal_course.save_course(personal_course.draft_course(result, "demo"), result)
+        self.assertTrue(course["readiness"]["plannable"], course["readiness"]["missing"])
+        self.assertEqual(course["warnings"], result["warnings"])
+
+    def test_verbatim_prose_topics_keep_valid_model_distribution(self):
+        topics = ["Web", "DNS", "UDP/TCP"]
+        self.output["source_topics"] = topics
+        labels = [f"{topic}（{i}）" for topic, count in zip(topics, (5, 6, 5)) for i in range(1, count + 1)]
+        for row, topic in zip(self.output["weekly_schedule"], labels):
+            row["topics"] = [topic]
+        result = extract.extract("1151", "52016", "test-key")
+        self.generate.assert_called_once()
+        self.assertEqual([row["topics"] for row in result["weekly_schedule"]], [[t] for t in labels])
+
+    def test_invalid_distribution_reuses_only_verified_topics_in_source_order(self):
+        self.output["source_topics"] = ["UDP/TCP", "Web", "DNS", "Web", "未列的主題"]
+        for count, expected in [(4, [["Web（1）"], ["Web（2）"], ["DNS"], ["UDP/TCP"]]),
+                                (2, [["Web", "DNS"], ["UDP/TCP"]])]:
+            with self.subTest(count=count):
+                self.fields["授課週數"] = str(count)
+                self.output["weekly_schedule"] = self.output["weekly_schedule"][:count]
+                result = extract.extract("1151", "52016", "test-key")
+                self.assertEqual([row["topics"] for row in result["weekly_schedule"]], expected)
+
+    def test_unverified_grading_with_empty_topics_saves_for_review(self):
+        self.output["grading"][0]["weight"]["value"] = 5
+        with self.assertLogs("extract", level="WARNING") as logs:
+            result = extract.extract("1151", "52016", "test-key")
+        self.assertIn("已知評分比例加總不等於 100", "\n".join(logs.output))
+        weight = result["grading"][0]["weight"]
+        self.assertEqual((weight["value"], weight["status"]), (None, "estimated"))
+        self.assertIn("5%", weight["evidence"])
+        self.assertEqual(self.generate.call_count, 4)
+        self.assertEqual(storage.get_analysis("1151", "52016"), result)
+        prepared = personal_course.prepare_course(result, {"user": {"semesters": {
+            "115-1": {"start_date": "2026-09-07"}}}})
+        self.assertEqual(prepared["grading"][0]["weight"]["value"], 35)
+        self.assertEqual(prepared["grading"][0]["weight"]["status"], "estimated")
+        self.assertTrue(prepared["readiness"]["plannable"], prepared["readiness"]["missing"])
+
+    def test_server_schema_failure_is_logged_and_localized(self):
+        self.generate.side_effect = ValueError("Generated JSON does not match the expected schema")
+        with self.assertLogs("extract", level="ERROR") as logs, self.assertRaises(RuntimeError) as error:
+            extract.extract("1151", "52016", "test-key")
+        self.assertIn("Generated JSON", logs.output[0])
+        self.assertEqual(str(error.exception), "課綱分析失敗：AI 回傳格式不符，請重試")
+        self.assertEqual(self.generate.call_count, 4)
+        self.assertIsNone(storage.get_analysis("1151", "52016"))
+
+    def test_topic_fallback_preserves_warnings_for_scope_and_week_date(self):
+        self.output["textbook"]["chapters"] = [{"id": "Ch1", "title": "Web"}]
+        self.output["assessments"][0]["scope"]["value"] = ["Ch1", "Ch2"]
+        self.output["weekly_schedule"][-1]["date_range"] = ["2026-09-07"]
+        result = extract.extract("1151", "52016", "test-key")
+        self.assertEqual(result["assessments"][0]["scope"]["value"], ["Ch1"])
+        self.assertEqual(result["weekly_schedule"][-1]["date_range"], [])
+        self.assertIn("Midterm Exam 的評量範圍", "\n".join(result["warnings"]))
+        self.assertIn("第 16 週沒有可靠日期", "\n".join(result["warnings"]))
 
 
 if __name__ == "__main__":

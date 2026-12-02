@@ -7,6 +7,7 @@ import copy
 import http.cookiejar
 import hashlib
 import json
+import logging
 import os
 import re
 import ssl
@@ -16,14 +17,20 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import unicodedata
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from html.parser import HTMLParser
+
+from course_preparation import grading_total_ok
 
 BASE = "https://cis.ncu.edu.tw"
 DEFAULT_MODEL = "openai/gpt-oss-20b"
 SCHEMA_VERSION = "2.0"
 MAX_REGENERATIONS = 3
-PERIOD_ORDER = "1234Z56789ABCD"
+GROQ_COMPLETION_TOKENS = 4600
+GROQ_MIN_COMPLETION_TOKENS = 1800
+GROQ_TOKEN_HEADROOM = 256
+PERIOD_ORDER = "1234Z56789ABCDEF"
 # NCU official timetable: https://pdc.adm.ncu.edu.tw/Course/course/COUR_U.pdf
 PERIOD_TIMES = {
     "1": ("08:00", "08:50"), "2": ("09:00", "09:50"),
@@ -33,8 +40,19 @@ PERIOD_TIMES = {
     "8": ("16:00", "16:50"), "9": ("17:00", "17:50"),
     "A": ("18:00", "18:50"), "B": ("19:00", "19:50"),
     "C": ("20:00", "20:50"), "D": ("21:00", "21:50"),
+    "E": ("22:00", "22:50"), "F": ("23:00", "23:50"),
 }
 WEEKDAYS = {"Mon": 1, "Tue": 2, "Wed": 3, "Thu": 4, "Fri": 5, "Sat": 6, "Sun": 7}
+WEEKLY_WARNING = "課綱未列出各週主題，週次內容為推估"
+logger = logging.getLogger(__name__)
+
+
+class WeeklyScheduleError(ValueError):
+    """The model's weekly schedule can be rebuilt from the syllabus."""
+
+
+class WeeklyTopicError(WeeklyScheduleError):
+    """Only the inferred topic list or its distribution failed validation."""
 
 
 class TableParser(HTMLParser):
@@ -43,23 +61,41 @@ class TableParser(HTMLParser):
         self.rows: list[list[dict[str, str]]] = []
         self.row: list[dict[str, str]] | None = None
         self.cell: dict[str, str] | None = None
+        self.cell_spans: list[str] = []
         self.links: list[dict[str, str]] = []
         self.link: dict[str, str] | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attr = dict(attrs)
         if tag == "br" and self.cell is not None:
-            self.cell["text"] += " "
+            self.append_cell_text(" ")
         elif tag == "tr":
             self.row = []
         elif tag in {"td", "th"} and self.row is not None:
-            self.cell = {"text": ""}
+            self.cell = {"text": "", "plain_text": "", "english": "", "note": ""}
+            self.cell_spans.clear()
+        elif tag == "span" and self.cell is not None:
+            classes = set((attr.get("class") or "").split())
+            parent = self.cell_spans[-1] if self.cell_spans else "plain_text"
+            field = parent
+            if "engclass" in classes:
+                field = "english"
+            elif classes & {"notice", "descript"}:
+                field = "note"
+            if field != parent and self.cell[field]:
+                self.cell[field] += " "
+            self.cell_spans.append(field)
         elif tag == "a" and self.cell is not None:
             self.link = {"text": "", "href": attr.get("href") or "", "onclick": attr.get("onclick") or ""}
 
-    def handle_data(self, data: str) -> None:
+    def append_cell_text(self, data: str) -> None:
         if self.cell is not None:
             self.cell["text"] += data
+            field = self.cell_spans[-1] if self.cell_spans else "plain_text"
+            self.cell[field] += data
+
+    def handle_data(self, data: str) -> None:
+        self.append_cell_text(data)
         if self.link is not None:
             self.link["text"] += data
 
@@ -67,8 +103,11 @@ class TableParser(HTMLParser):
         if tag == "a" and self.link is not None:
             self.links.append(self.link)
             self.link = None
+        elif tag == "span" and self.cell_spans:
+            self.cell_spans.pop()
         elif tag in {"td", "th"} and self.cell is not None and self.row is not None:
-            self.cell["text"] = " ".join(self.cell["text"].split())
+            for field, value in self.cell.items():
+                self.cell[field] = " ".join(value.split())
             self.row.append(self.cell)
             self.cell = None
         elif tag == "tr" and self.row is not None:
@@ -156,28 +195,33 @@ def teaching_weeks(fields: dict[str, str]) -> int | None:
     match = re.search(r"\d+", raw)
     if not match:
         return None
-    count = int(match.group())
-    if count < 1:
-        raise ValueError("授課週數必須大於 0")
-    return count
+    return int(match.group()) or None
 
 
 def explicitly_scheduled_weeks(fields: dict[str, str]) -> set[int]:
     # Exam dates and grading notes may mention a week without giving its lesson plan.
     schedule_keys = {"授課進度", "每週進度", "授課內容", "Teaching Schedule",
                      "Weekly Schedule", "Course Schedule", "Teaching Content"}
-    content = " ".join(value for key, value in fields.items() if key in schedule_keys)
-    patterns = (r"第\s*(\d+)\s*週", r"\bweek\s*(\d+)\b", r"\bW(\d+)\b")
-    return {int(match) for pattern in patterns
-            for match in re.findall(pattern, content, flags=re.IGNORECASE)}
+    content = unicodedata.normalize("NFKC", " ".join(value for key, value in fields.items() if key in schedule_keys))
+    patterns = (
+        r"第\s*(\d+)\s*(?:週?\s*[-–—~至到]\s*第?\s*(\d+)\s*)?週",
+        r"\b(?:weeks?\s*|W)(\d+)\b(?:\s*[-–—~]\s*(?:weeks?\s*|W)?(\d+)\b)?",
+    )
+    weeks = set()
+    for pattern in patterns:
+        for first, last in re.findall(pattern, content, flags=re.IGNORECASE):
+            start, end = int(first), int(last or first)
+            if 1 <= start <= end <= 53:
+                weeks.update(range(start, end + 1))
+    return weeks
 
 
 def parse_sessions(raw: str) -> list[dict]:
     """Convert NCU period codes to occupied time ranges, including short breaks."""
     sessions = []
-    for part in re.split(r"\s*[,;；，]\s*", raw.strip()):
+    for part in re.split(r"\s*[,;；，]\s*|\s+(?=(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[1-9ZA-F]+/)", raw.strip(), flags=re.IGNORECASE):
         part = re.sub(r"\s*\([^)]*\)\s*$", "", part).strip()
-        match = re.fullmatch(r"(Mon|Tue|Wed|Thu|Fri|Sat|Sun)([1-9ZA-D]+)/([^/]+)", part, re.IGNORECASE)
+        match = re.fullmatch(r"(Mon|Tue|Wed|Thu|Fri|Sat|Sun)([1-9ZA-F]+)/([^/]+)", part, re.IGNORECASE)
         if not match:
             raise ValueError(f"無法辨識上課時段：{part}")
         day, codes, room = match.groups()
@@ -252,18 +296,19 @@ def call_groq(fields: dict, search_fields: dict, api_key: str, model: str,
               "Do not treat general teaching topics as textbook chapter IDs. If the textbook has no explicit chapter list, every assessment scope.value and weekly chapters must be []. "
               "If Teaching Weeks states N, return exactly N weekly_schedule entries numbered 1 through N. "
               "First list the explicitly stated teaching topics in source_topics, copying their wording and order. "
+              "Without a list, copy topic phrases verbatim in order from the teaching content or course objectives. "
               "Distribute every source topic across all N weeks in order. Each week must have a nonempty topic. "
               "Allocate each source topic either floor(N/M) or ceil(N/M) weeks when M topics fit N weeks; you decide which topics receive the extra weeks. "
               "If one source topic occupies multiple consecutive weeks, label its entries with the original text plus （1）, （2）, etc. "
               "Do not add review, practice, extensions, or other invented activities. If there are more topics than weeks, group adjacent topics in a week. "
               "If some weeks are explicitly scheduled, preserve those exact weeks as confirmed and distribute topics only into the missing weeks. "
-              "Mark a week confirmed only if the syllabus explicitly assigns its topic to that numbered week; mark every inferred week estimated. "
+              "Mark a week confirmed only if the syllabus assigns its topic to that week, including a stated range such as Weeks 2-4. Mark every inferred week estimated. "
               "A week mentioned only for an exam or grading is not a confirmed teaching topic week. "
               "When no confirmed calendar dates are supplied, set every date_range to []. "
               "Do not invent textbook chapter IDs; use chapters:[] when no matching chapter list exists. "
               "If Teaching Weeks is missing, include only explicitly numbered weeks, with no invented total. "
               "Only include assessments explicitly mentioned. Output JSON only.")
-    body = {"model": model, "temperature": 0, "max_completion_tokens": 7600, "messages": [
+    body = {"model": model, "temperature": 0, "max_completion_tokens": GROQ_COMPLETION_TOKENS, "messages": [
         {"role": "system", "content": system},
         {"role": "user", "content": json.dumps({
             "syllabus_fields": {key: value for key, value in fields.items() if value},
@@ -271,25 +316,40 @@ def call_groq(fields: dict, search_fields: dict, api_key: str, model: str,
         }, ensure_ascii=False)},
     ], "response_format": {"type": "json_schema", "json_schema": {
         "name": "syllabus_extraction", "strict": True, "schema": model_schema()}}}
+    if model in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}:
+        body["reasoning_effort"] = "low"
     if feedback:
         body["messages"].append({"role": "user", "content":
             f"The previous generation failed validation: {feedback}. Regenerate the complete JSON using only the supplied source."})
     try:
-        from groq import Groq, APIStatusError
+        from groq import Groq, APIConnectionError, APIStatusError
     except ImportError as exc:
         raise RuntimeError("請先安裝 Groq 官方套件：python -m pip install groq") from exc
     client = Groq(api_key=api_key, timeout=90.0, max_retries=0)
-    for rate_attempt in range(4):
+    rate_retries = 0
+    size_retried = False
+    while True:
         try:
             response = client.chat.completions.create(**body)
             break
         except APIStatusError as exc:
             detail = str(exc)
+            if exc.status_code == 413:
+                token_counts = re.search(r"Limit\s+([\d,]+)\s*,\s*Requested\s+([\d,]+)", detail, re.IGNORECASE)
+                if token_counts and not size_retried:
+                    limit, requested = (int(value.replace(",", "")) for value in token_counts.groups())
+                    budget = body["max_completion_tokens"] - (requested - limit) - GROQ_TOKEN_HEADROOM
+                    if GROQ_MIN_COMPLETION_TOKENS <= budget < body["max_completion_tokens"]:
+                        body["max_completion_tokens"] = budget
+                        size_retried = True
+                        continue
+                raise RuntimeError("這份課綱超過 Groq 的單次 token 額度，需要分段分析。已保留原課表。") from exc
             if exc.status_code == 429:
-                if rate_attempt == 3:
+                if rate_retries == 3:
                     raise RuntimeError("Groq 每分鐘 token 額度仍不足；自動等待重試 3 次後失敗，請稍後再試") from exc
                 match = re.search(r"Please try again in\s+([\d.]+)s", detail, re.IGNORECASE)
                 delay = min(max(float(match.group(1)) if match else 15.0, 1.0) + 1.0, 60.0)
+                rate_retries += 1
                 time.sleep(delay)
                 continue
             if exc.status_code == 403 and "1010" in detail:
@@ -300,11 +360,183 @@ def call_groq(fields: dict, search_fields: dict, api_key: str, model: str,
                 if "max completion tokens reached" in reason:
                     raise ValueError("Groq 輸出達 token 上限，JSON 被截斷；課綱內容可能需要分段生成") from exc
                 raise ValueError(f"Groq 的 JSON 不符合格式：{reason[:240]}") from exc
-            raise RuntimeError(f"Groq HTTP {exc.status_code}: {detail[:600]}") from exc
+            logger.exception("Groq HTTP %s", exc.status_code)
+            raise RuntimeError("課綱分析服務暫時無法完成請求，請稍後重試") from exc
+        except APIConnectionError as exc:
+            logger.exception("Groq request failed")
+            raise RuntimeError("無法連線至課綱分析服務，請稍後重試") from exc
     content = response.choices[0].message.content
     if not content:
         raise ValueError("Groq 沒有回傳 JSON 內容")
     return json.loads(content)
+
+
+_PERCENT = re.compile(r"(?<![\d.-])(\d+(?:\.\d+)?)\s*(?:%|percent\b)", re.I)
+
+
+def _weight_source(text, labels, category, evidence):
+    # Bound a category by the next named category, even when evidence quotes the whole rubric.
+    pattern = "|".join(re.escape(s) + (r"(?![a-z])" if s[-1].isascii() and s[-1].isalpha() else "")
+                       for s in labels)
+    matches = list(re.finditer(pattern, text, re.I)) if pattern else []
+    for i, match in enumerate(matches):
+        if match[0].casefold() == category.casefold():
+            end = next((m.start() for m in matches[i + 1:] if m[0].casefold() != category.casefold()), len(text))
+            return text[match.start():end].strip()
+    # Translated labels often retain a verbatim excerpt in the model's evidence.
+    parts = re.split(r'["“”]|(?:評量配分比重|Grading)\s*:', evidence)
+    for part in reversed(parts):
+        part = part.strip()
+        mentioned = {m[0].casefold() for m in re.finditer(pattern, part, re.I)} if pattern else set()
+        if _PERCENT.search(part) and part in text and len(mentioned) <= 1:
+            return part
+    return ""
+
+
+def _weight_terms(source):
+    # Fold only connected terms. In "30% * 2 = 60% + final 35%" the subtotal counts once.
+    matches = list(_PERCENT.finditer(source))
+    literals, terms = [], []
+    total = Decimal(0)
+    for i, match in enumerate(matches):
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(source)
+        gap = source[match.end():end].strip()
+        term = Decimal(match[1])
+        literals.append(term)
+        product = re.match(r"[*×x]\s*(\d+)\b", gap, re.I)
+        if product:
+            term *= int(product[1])
+            gap = gap[product.end():].strip()
+        total += term
+        terms.append(match[0] + (f" × {product[1]}" if product else ""))
+        if gap == "=" and i + 1 < len(matches):
+            if term != Decimal(matches[i + 1][1]):
+                return literals, total, ""
+            # The next percentage replaces this product with its printed subtotal.
+            total -= term
+            terms.pop()
+        elif not re.fullmatch(r"[,、]|\+\s*[^\d%+]*", gap):
+            break
+    return literals, total, " + ".join(terms)
+
+
+def _check_weights(result, fields):
+    text = unicodedata.normalize("NFKC", field_value(fields, "評量配分比重", "Grading") or "")
+    grading = result["grading"]
+    labels = {unicodedata.normalize("NFKC", g["category"]) for g in grading if g["category"]}
+    warnings = result.setdefault("warnings", [])
+    for item in grading + result["assessments"]:
+        weight = item.get("weight")
+        if not weight or weight["value"] is None:
+            continue
+        value = weight["value"]
+        category = unicodedata.normalize("NFKC", item.get("category") or item.get("title") or item.get("id") or "未命名項目")
+        names = [category]
+        boundaries = labels
+        if "category" not in item:
+            exam_names = r"midterm|final|期中考試?|期末考試?"
+            names += re.findall(exam_names, category, re.I)
+            names += sorted((s for s in labels if s.casefold() in category.casefold()), key=len, reverse=True)
+            boundaries = labels.union(re.findall(exam_names, text, re.I))
+        label = next((s for s in names if s.casefold() in text.casefold()), category)
+        source = _weight_source(text, sorted(boundaries | {label}, key=len, reverse=True), label,
+                                unicodedata.normalize("NFKC", weight["evidence"]))
+        if type(value) in (int, float) and 0 <= value <= 100:
+            number = Decimal(str(value))
+            literals, total, expression = _weight_terms(source)
+            if number in literals:
+                if "category" in item:
+                    weight["evidence"] = source
+                continue
+            if expression and total == number:
+                reason = f"{category} 依課綱配分推算：{expression} = {value}%"
+                weight.update(status="estimated", evidence=f"{reason}（原文：{source}）")
+                warnings.append(reason)
+                continue
+        reason = f"{category} 的配分 {value}% 無法由課綱評分原文核對，配分留空"
+        weight.update(value=None, status="estimated", evidence=reason)
+        warnings.append(reason)
+    values = [g["weight"]["value"] for g in grading]
+    total = sum(Decimal(str(v)) for v in values if v is not None)
+    if values and abs(total - 100) > Decimal("0.01"):
+        warnings.append(f"已知評分比例加總不等於 100（合計 {total}%），請覆核")
+
+
+def _separate_lab_rubric(result, fields):
+    # Some lecture syllabi also quote the separately graded lab course.
+    text = unicodedata.normalize("NFKC", field_value(fields, "評量配分比重", "Grading") or "")
+    heading, sep, body = text.partition(":")
+    name = unicodedata.normalize("NFKC", result["course"]["name"] or "")
+    if not sep or not heading.strip() or not name.startswith(heading.strip()):
+        return
+    lab = re.search(r"(?<=\s)([^\s:]*?(?:實習|實驗)(?:課程|課)?)\s*:?\s+", body)
+    if not lab:
+        return
+    lecture_text, lab_text = body[:lab.start()], body[lab.start():]
+    sections = [{}, {}]
+    for key, label in (("grading", "category"), ("assessments", "title")):
+        sections[0][key], sections[1][key] = [], []
+        for row in result[key]:
+            # Require unambiguous source wording, independent of the order of model rows.
+            parts = [row[label], *re.split(r'["“”]|(?:評量配分比重|Grading)\s*:', row["weight"]["evidence"])]
+            hits = [any(p.strip() and p.strip() in s for p in parts) for s in (lecture_text, lab_text)]
+            if sum(hits) != 1:
+                return
+            sections[hits.index(True)][key].append(row)
+    if any(not grading_total_ok([r["weight"]["value"] for r in group["grading"]]) for group in sections):
+        return
+    result.update(sections[0])
+    result["related_rubric"] = {"name": lab[1], **sections[1]}
+    result["warnings"].append(f"原文分列「{heading.strip()}」與「{lab[1]}」兩套 100% 配分，"
+                              f"排程採用本課「{heading.strip()}」，實習配分另存於分析供覆核")
+
+
+def _check_assessments(result, fields, chapter_ids):
+    clauses = re.split(r"[\n;。；，,]", unicodedata.normalize("NFKC", "\n".join(fields.values())).casefold())
+    weeks = teaching_weeks(fields)
+    for item in result["assessments"]:
+        name = item.get("title") or item["id"]
+        scope = item["scope"]
+        valid = [chapter for chapter in scope["value"] if chapter in chapter_ids]
+        if valid != scope["value"]:
+            reason = f"{name} 的評量範圍引用不存在的教材章節，已移除無法核對的章節"
+            scope.update(value=valid, status="estimated", evidence=reason)
+            result["warnings"].append(reason)
+        when = item.get("date")
+        if not when or (when["value"] is None and when["week"] is None):
+            continue
+        names = [name.casefold(), item["id"].casefold()]
+        for aliases in (("midterm", "期中"), ("final", "期末"), ("quiz", "小考")):
+            if any(alias in name.casefold() for alias in aliases):
+                names.extend(aliases)
+        source = "\n".join(s for s in clauses if any(label and label in s for label in names))
+        day, week = when["value"], when["week"]
+        if day is not None:
+            try:
+                parsed = date.fromisoformat(day)
+                date_pattern = rf"(?<!\d){parsed.year}[-/年]0?{parsed.month}[-/月]0?{parsed.day}(?!\d)"
+                valid_day = parsed.isoformat() == day and re.search(date_pattern, source)
+            except (ValueError, TypeError):
+                valid_day = False
+            if not valid_day:
+                reason = f"{name} 的評量日期 {day} 無法由課綱核對，日期留空"
+                when.update(value=None, status="estimated", evidence=reason)
+                result["warnings"].append(reason)
+        if week is not None and (type(week) is not int or not 1 <= week <= (weeks or 53)
+                or not re.search(rf"第\s*{week}\s*週|\b(?:weeks?\s*|W){week}\b", source, re.I)):
+            reason = f"{name} 的評量週次 {week} 無法由課綱核對，週次留空"
+            when["week"] = None
+            if when["value"] is not None:
+                when["week_meta"] = {"status": "estimated", "evidence": reason}
+            else:
+                when.update(status="estimated", evidence=reason)
+            result["warnings"].append(reason)
+        if when["value"] is None and when["status"] == "confirmed":
+            if when["week"] is not None:
+                when["week_meta"] = {"status": "confirmed", "evidence": when["evidence"]}
+            reason = f"{name} 缺少確切日期，待依學期日期推估"
+            when.update(status="estimated", evidence=reason)
+            result["warnings"].append(reason)
 
 
 def validate(result: dict, fields: dict, source_topics: list[str] | None = None) -> None:
@@ -313,35 +545,33 @@ def validate(result: dict, fields: dict, source_topics: list[str] | None = None)
         raise ValueError(f"缺少欄位：{sorted(required - result.keys())}")
     if not isinstance(result["sources"], list) or not result["sources"]:
         raise ValueError("sources 必須是非空清單")
-    grading = result["grading"]
-    values = [g["weight"]["value"] for g in grading]
-    if all(v is not None for v in values) and grading and abs(sum(values) - 100) > 0.01:
-        raise ValueError("已知評分比例加總不等於 100")
-    grading_text = field_value(fields, "評量配分比重", "Grading") or ""
-    normalized_grading = unicodedata.normalize("NFKC", grading_text)
-    for item in grading:
-        weight = item["weight"]
-        if weight["value"] is not None and weight["status"] == "confirmed":
-            # The model may paraphrase its evidence. Accept a confirmed number
-            # only when that percentage appears in the source, then store the
-            # exact source sentence as the auditable evidence.
-            number = f"{weight['value']:g}"
-            if not re.search(rf"(?<![\d.]){re.escape(number)}(?:\.0+)?\s*(?:%|percent\b)", normalized_grading, re.IGNORECASE):
-                raise ValueError(f"評分 {item['category']} 的 {number}% 不在課綱評分原文中；擷取到的原文：{grading_text[:180]!r}")
-            weight["evidence"] = grading_text
     chapter_ids = {c["id"] for c in result["course"]["textbook"]["chapters"]}
-    for item in result["assessments"]:
-        if not set(item["scope"]["value"]) <= chapter_ids:
-            raise ValueError(f"評量 {item['id']} 引用不存在的章節")
     weeks = result["weekly_schedule"]
     total = teaching_weeks(fields)
     numbers = [item["week"] for item in weeks]
     if len(set(numbers)) != len(numbers):
-        raise ValueError("weekly_schedule 的週次重複")
+        raise WeeklyScheduleError("weekly_schedule 的週次重複")
     if total is not None and numbers != list(range(1, total + 1)):
-        raise ValueError(f"weekly_schedule 必須依序包含第 1 至 {total} 週")
+        raise WeeklyScheduleError(f"weekly_schedule 必須依序包含第 1 至 {total} 週")
     explicit = explicitly_scheduled_weeks(fields)
-    if total is not None and not explicit and source_topics is not None:
+    inferred = total is not None and not explicit and source_topics is not None
+    for item in weeks:
+        if not inferred and not item["topics"]:
+            raise WeeklyScheduleError(f"第 {item['week']} 週沒有主題")
+        if item["week"] < 1 or (total is not None and item["week"] > total):
+            raise WeeklyScheduleError(f"週次超出授課範圍：{item['week']}")
+        if item["status"] == "confirmed" and item["week"] not in explicit:
+            raise WeeklyScheduleError(f"第 {item['week']} 週未在課綱明載，不可標為 confirmed")
+        if item["week"] in explicit and item["status"] != "confirmed":
+            raise WeeklyScheduleError(f"第 {item['week']} 週已在課綱明載，應標為 confirmed")
+        if total is None and item["week"] not in explicit:
+            raise WeeklyScheduleError(f"未提供授課週數，不可推估第 {item['week']} 週")
+        if result["start_date"] is None and item["date_range"]:
+            raise WeeklyScheduleError(f"第 {item['week']} 週沒有可靠日期，date_range 應為空陣列")
+        if not set(item["chapters"]) <= chapter_ids:
+            raise WeeklyScheduleError(f"第 {item['week']} 週引用不存在的教材章節")
+    # Check topics last so repairing them cannot mask another validation error.
+    if inferred:
         def topic_parts(value: str) -> tuple[str, int | None]:
             text = unicodedata.normalize("NFKC", value).strip()
             match = re.search(r"\s*\(([1-9]\d*)\)$", text)
@@ -351,68 +581,89 @@ def validate(result: dict, fields: dict, source_topics: list[str] | None = None)
             text = re.sub(r"^\d+[.)]\s*", "", text)
             return text.casefold(), ordinal
 
-        if not source_topics or len(set(source_topics)) != len(source_topics):
-            raise ValueError("課綱授課主題清單為空或重複")
+        if (not source_topics or any(not topic.strip() for topic in source_topics)
+                or len(set(source_topics)) != len(source_topics)):
+            raise WeeklyTopicError("課綱授課主題清單為空或重複")
         source_text = " ".join(fields.values())
         if any(topic not in source_text for topic in source_topics):
-            raise ValueError("推估主題清單含課綱原文未列的主題")
+            raise WeeklyTopicError("推估主題清單含課綱原文未列的主題")
         assignments = []
         for item in weeks:
             if not item["topics"]:
-                raise ValueError(f"第 {item['week']} 週沒有主題")
+                raise WeeklyTopicError(f"第 {item['week']} 週沒有主題")
             indexes = []
             for topic in item["topics"]:
                 matches = [i for i, source in enumerate(source_topics)
                            if topic_parts(topic)[0] == topic_parts(source)[0]]
                 if len(matches) != 1:
-                    raise ValueError(f"第 {item['week']} 週主題不在課綱主題清單中：{topic}；清單：{source_topics[:12]}")
+                    raise WeeklyTopicError(f"第 {item['week']} 週主題不在課綱主題清單中：{topic}；清單：{source_topics[:12]}")
                 indexes.append(matches[0])
             assignments.extend(indexes)
         if assignments != sorted(assignments) or set(assignments) != set(range(len(source_topics))):
-            raise ValueError("推估主題順序錯誤或漏掉原文主題")
+            raise WeeklyTopicError("推估主題順序錯誤或漏掉原文主題")
         counts = [assignments.count(i) for i in range(len(source_topics))]
         if max(counts) - min(counts) > 1:
-            raise ValueError("推估主題分配不均勻")
+            raise WeeklyTopicError("推估主題分配不均勻")
         for index, source in enumerate(source_topics):
             labels = [topic_parts(topic)[1] for item in weeks for topic in item["topics"]
                       if topic_parts(topic)[0] == topic_parts(source)[0]]
             expected = [None] if len(labels) == 1 else list(range(1, len(labels) + 1))
             if labels != expected:
-                raise ValueError(f"主題 {source} 跨週標號錯誤")
-    for item in weeks:
-        if not item["topics"]:
-            raise ValueError(f"第 {item['week']} 週沒有主題")
-        if item["week"] < 1 or (total is not None and item["week"] > total):
-            raise ValueError(f"週次超出授課範圍：{item['week']}")
-        if item["status"] == "confirmed" and item["week"] not in explicit:
-            raise ValueError(f"第 {item['week']} 週未在課綱明載，不可標為 confirmed")
-        if item["week"] in explicit and item["status"] != "confirmed":
-            raise ValueError(f"第 {item['week']} 週已在課綱明載，應標為 confirmed")
-        if total is None and item["week"] not in explicit:
-            raise ValueError(f"未提供授課週數，不可推估第 {item['week']} 週")
-        if result["start_date"] is None and item["date_range"]:
-            raise ValueError(f"第 {item['week']} 週沒有可靠日期，date_range 應為空陣列")
-        if not set(item["chapters"]) <= chapter_ids:
-            raise ValueError(f"第 {item['week']} 週引用不存在的教材章節")
+                raise WeeklyTopicError(f"主題 {source} 跨週標號錯誤")
+
+
+def estimated_topics(topics: list[str], weeks: int) -> list[list[str]]:
+    if not topics:
+        return [[f"第 {n} 週課程內容（課綱未列週次主題）"] for n in range(1, weeks + 1)]
+    assigned = []
+    if len(topics) <= weeks:
+        count, extra = divmod(weeks, len(topics))
+        for i, topic in enumerate(topics):
+            span = count + (i < extra)
+            for n in range(1, span + 1):
+                assigned.append([f"{topic}（{n}）" if span > 1 else topic])
+    else:
+        count, extra = divmod(len(topics), weeks)
+        start = 0
+        for i in range(weeks):
+            end = start + count + (i < extra)
+            assigned.append(topics[start:end])
+            start = end
+    return assigned
+
+
+def _repair_weeks(result, fields, topics):
+    explicit = explicitly_scheduled_weeks(fields)
+    total = teaching_weeks(fields)
+    numbers = range(1, total + 1) if total else sorted(explicit)
+    old = {row["week"]: row for row in result["weekly_schedule"]}
+    text = "\n".join(fields.values())
+    verified = sorted(dict.fromkeys(t for t in topics if t.strip() and t in text), key=text.index)
+    labels = estimated_topics(verified, len(numbers)) if numbers else []
+    chapters = {c["id"] for c in result["course"]["textbook"]["chapters"]}
+    rows = []
+    for n, fallback in zip(numbers, labels):
+        row = old.get(n, {})
+        given = row.get("topics", [])
+        confirmed = n in explicit and given and all(t.strip() and t in text for t in given)
+        reason = "依課綱主題順序與授課週數分配" if verified else "依課綱週次建立，缺少可核對的主題"
+        rows.append({"week": n, "topics": given if confirmed else fallback, "date_range": [],
+                     "chapters": [c for c in row.get("chapters", []) if c in chapters],
+                     "status": "confirmed" if confirmed else "estimated",
+                     "evidence": "依課綱明列週次" if confirmed else reason})
+    result["weekly_schedule"] = rows
 
 
 def build_result(semester: str, serial_no: str, model: str, fields: dict,
-                 search_fields: dict, url: str, search_url: str, extracted: dict) -> dict:
+                 search_fields: dict, url: str, search_url: str, extracted: dict,
+                 *, allow_topic_fallback: bool = False) -> dict:
     if not isinstance(extracted, dict):
         raise ValueError("Groq 回傳的資料不是 JSON 物件")
-    expected = {"textbook": dict, "grading": list, "assessments": list, "weekly_schedule": list}
+    expected = {"textbook": dict, "grading": list, "assessments": list, "weekly_schedule": list, "source_topics": list}
     for name, kind in expected.items():
         if not isinstance(extracted.get(name), kind):
             raise ValueError(f"Groq 回傳欄位 {name} 缺失或類型錯誤")
     extracted = copy.deepcopy(extracted)
-    if extracted["textbook"].get("chapters") == []:
-        for assessment in extracted["assessments"]:
-            scope = assessment["scope"]
-            if scope["value"]:
-                scope.update(value=[], status="estimated",
-                             evidence="課綱未列教材章節，無法確認章節範圍")
-        for week in extracted["weekly_schedule"]:
-            week["chapters"] = []
     now = datetime.now(timezone(timedelta(hours=8))).isoformat(timespec="seconds")
     code = field_value(fields, "課號", "Course Code") or ""
     result = {
@@ -443,24 +694,113 @@ def build_result(semester: str, serial_no: str, model: str, fields: dict,
             result["warnings"] = [str(exc)]
     else:
         result["warnings"] = ["課程查詢結果沒有符合序號的上課時段；sessions 保持空白"]
-    validate(result, fields, extracted.get("source_topics"))
+    topics = extracted["source_topics"]
+    if not all(isinstance(topic, str) for topic in topics):
+        raise ValueError("課綱授課主題必須為文字")
+    _check_weights(result, fields)
+    chapter_ids = {c["id"] for c in extracted["textbook"]["chapters"]}
+    _check_assessments(result, fields, chapter_ids)
+    _separate_lab_rubric(result, fields)
+    for row in result["weekly_schedule"]:
+        valid = [c for c in row["chapters"] if c in chapter_ids]
+        if valid != row["chapters"]:
+            result["warnings"].append(f"第 {row['week']} 週引用不存在的教材章節，已移除無法核對的章節")
+            row["chapters"] = valid
+        if allow_topic_fallback and row["date_range"]:
+            result["warnings"].append(f"第 {row['week']} 週沒有可靠日期，週日期範圍留空")
+            row["date_range"] = []
+    try:
+        validate(result, fields, topics)
+    except WeeklyScheduleError as exc:
+        if not allow_topic_fallback:
+            raise
+        result["warnings"].append(f"已修正逐週進度：{exc}")
+        _repair_weeks(result, fields, topics)
+    weeks = result["weekly_schedule"]
+    if weeks and all(row["status"] == "estimated" for row in weeks):
+        result.setdefault("warnings", []).append(WEEKLY_WARNING)
+        for row in weeks:
+            row.setdefault("evidence", "依課綱主題順序與授課週數分配")
     return result
 
 
+def _model_fields(value, schema, path, warnings):
+    """Recover intact fields when a parseable response only partially matches the schema."""
+    kind = schema["type"]
+    if kind == "object":
+        if not isinstance(value, dict):
+            warnings.append(f"{path} 缺少物件，已補空欄位")
+            value = {}
+        row = {k: _model_fields(value.get(k), spec, f"{path}.{k}", warnings)
+               for k, spec in schema["properties"].items()}
+        if "evidence" in row and (not row["evidence"] or
+                (row.get("value") is None and not row.get("week") and row["status"] == "confirmed")):
+            reason = f"{path} 缺乏可核對的依據"
+            row.update(status="estimated", evidence=reason)
+            warnings.append(reason)
+        return row
+    if kind == "array":
+        if not isinstance(value, list):
+            warnings.append(f"{path} 缺少清單，已留空")
+            return []
+        return [_model_fields(item, schema["items"], f"{path}[{i}]", warnings) for i, item in enumerate(value)]
+    nullable = isinstance(kind, list)
+    if nullable and value is None:
+        return None
+    types = {"integer": (int,), "number": (int, float), "string": (str,)}
+    if type(value) in types[kind[0] if nullable else kind] and ("enum" not in schema or value in schema["enum"]):
+        return value
+    warnings.append(f"{path} 的值格式錯誤，已採用預設值")
+    if nullable:
+        return None
+    if "enum" in schema:
+        return "estimated"
+    return 0 if kind == "integer" else ""
+
+
 def extract(semester: str, serial_no: str, api_key: str, model: str = DEFAULT_MODEL) -> dict:
-    fields, search_fields, url, search_url = source_data(semester, serial_no)
-    feedback = None
+    if not api_key:
+        raise ValueError("首次擷取這門課需要在本機後端設定 GROQ_API_KEY")
+    try:
+        fields, search_fields, url, search_url = source_data(semester, serial_no)
+    except OSError as exc:
+        logger.exception("Failed to fetch syllabus %s/%s", semester, serial_no)
+        raise RuntimeError("無法讀取校方課綱，請稍後重試") from exc
+    feedback = best = None
+    best_score = None
     for attempt in range(MAX_REGENERATIONS + 1):
         try:
             extracted = call_groq(fields, search_fields, api_key, model, feedback)
+            if not isinstance(extracted, dict):
+                raise ValueError("Groq 回傳的資料不是 JSON 物件")
+            issues = []
+            extracted = _model_fields(extracted, model_schema(), "Groq", issues)
             result = build_result(semester, serial_no, model, fields, search_fields,
-                                  url, search_url, extracted)
-            break
+                                  url, search_url, extracted, allow_topic_fallback=True)
+            result["warnings"].extend(issues)
+            weights = [g["weight"]["value"] for g in result["grading"]]
+            incomplete = not grading_total_ok(weights)
+            score = (incomplete, len(issues), sum(v is None for v in weights))
+            if best is None or score < best_score:
+                best, best_score = result, score
+            grading_text = field_value(fields, "評量配分比重", "Grading") or ""
+            if not issues and (not incomplete or not _PERCENT.search(unicodedata.normalize("NFKC", grading_text))):
+                break
+            feedback = (issues[0] if issues else f"請依課綱列出完整評分類別與配分，目前配分為 {weights}")
+            logger.warning("Syllabus %s/%s attempt %d: %s", semester, serial_no, attempt + 1, feedback)
         except (ValueError, TypeError, KeyError) as exc:
-            if attempt == MAX_REGENERATIONS:
-                raise RuntimeError(f"Groq 回傳格式經 {MAX_REGENERATIONS + 1} 次生成仍無法通過驗證：{exc}") from exc
+            if attempt == MAX_REGENERATIONS and best is None:
+                logger.exception("Syllabus %s/%s failed validation after %d attempts", semester, serial_no, attempt + 1)
+                raise RuntimeError("課綱分析失敗：AI 回傳格式不符，請重試") from exc
             feedback = str(exc)[:300]
-    from storage import put_analysis
+            logger.warning("Syllabus %s/%s attempt %d: %s", semester, serial_no, attempt + 1, feedback)
+    result = best
+    for warning in result["warnings"]:
+        logger.warning("Syllabus %s/%s: %s", semester, serial_no, warning)
+    from storage import get_analysis, put_analysis
+    previous = get_analysis(semester, serial_no)
+    if previous:
+        result["course_key"] = previous["course_key"]
     put_analysis(semester, serial_no, result)
     return result
 
