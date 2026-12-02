@@ -1,5 +1,18 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { mergeUserCourse, type LearningState, type SourceUserCourse, type UserCourse } from './data.ts';
 import type { FinalPlan } from './planner.ts';
+
+export function transaction<T>(db: DatabaseSync, work: () => T): T {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = work();
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
 
 export function planHistory(db: DatabaseSync) {
   db.exec(`CREATE TABLE IF NOT EXISTS saved_plans (
@@ -9,7 +22,14 @@ export function planHistory(db: DatabaseSync) {
   CREATE TABLE IF NOT EXISTS saved_plan_steps (
     plan_id TEXT NOT NULL REFERENCES saved_plans(plan_id), step TEXT NOT NULL, data TEXT NOT NULL,
     PRIMARY KEY(plan_id, step)
+  );
+  CREATE TABLE IF NOT EXISTS learning_states (
+    user_id TEXT NOT NULL, course_key TEXT NOT NULL, updated_at TEXT NOT NULL, data TEXT NOT NULL,
+    PRIMARY KEY(user_id, course_key)
   );`);
+  const readLearning = db.prepare('SELECT data FROM learning_states WHERE user_id=? AND course_key=?');
+  const writeLearning = db.prepare(`INSERT INTO learning_states(user_id,course_key,updated_at,data) VALUES(?,?,?,?)
+    ON CONFLICT(user_id,course_key) DO UPDATE SET updated_at=excluded.updated_at, data=excluded.data`);
   const insert = db.prepare('INSERT INTO saved_plans(plan_id,user_id,created_at,data) VALUES(?,?,?,?)');
   if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='latest_plans'").get()) {
     db.exec(`INSERT OR IGNORE INTO saved_plans(plan_id,user_id,created_at,data)
@@ -17,6 +37,13 @@ export function planHistory(db: DatabaseSync) {
       FROM latest_plans`);
   }
   return {
+    mergeCourse(state: SourceUserCourse) {
+      const row = readLearning.get(state.user_id, state.course_key);
+      return mergeUserCourse(state, row ? JSON.parse(String(row.data)) as LearningState : state);
+    },
+    saveLearning({ user_id, course_key, speed, chapter_mastery }: UserCourse, updatedAt: string) {
+      writeLearning.run(user_id, course_key, updatedAt, JSON.stringify({ speed, chapter_mastery }));
+    },
     save(result: FinalPlan, steps: { step: string; data: string }[]) {
       const {plan_id, user_id, created_at} = result.schedule;
       if (result.schedule.supersedes) {
@@ -38,7 +65,9 @@ export function planHistory(db: DatabaseSync) {
       return row ? JSON.parse(String(row.data)) : null;
     },
     list(userId: string) {
-      return db.prepare('SELECT plan_id, created_at FROM saved_plans WHERE user_id=? ORDER BY rowid DESC').all(userId);
+      return db.prepare(`SELECT plan_id, created_at,
+        json_extract(data, '$.schedule.scope.from') AS "from", json_extract(data, '$.schedule.scope.to') AS "to"
+        FROM saved_plans WHERE user_id=? ORDER BY rowid DESC`).all(userId);
     },
     stages(userId: string, planId: string) {
       const result = this.read(userId, planId);

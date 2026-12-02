@@ -31,6 +31,7 @@ type Availability = {
 };
 export type User = {
   schema_version: string; user_id: string; timezone: string; availability: Availability[];
+  semesters?: Record<string, { start_date: string; end_date: string | null }>;
   date_overrides: { date: string; slots: Slot[] }[];
   calendar_sources: { source_id: string; treat_as: string }[];
 };
@@ -39,7 +40,9 @@ type Assessment = {
   date: { value: string; week: number }; scope: { value: string[] };
 };
 export type Course = {
+  updated_at?: string;
   schema_version: string; user_id: string; course_key: string; start_date: string; end_date: string;
+  readiness?: { plannable: boolean; missing: { field: string; message: string }[]; checked_at: string };
   source?: { analysis_id?: string | null; syllabus_url?: string | null; type?: string; raw_text_hash?: string | null;
     sources?: { type: string; role: string; url: string; fetched_at: string; raw_text_hash: string }[] };
   course: { name?: string; instructor?: string | null; sessions: (WeeklySlot & { room?: string | null })[];
@@ -55,21 +58,33 @@ export type UserCourse = {
   speed: { default: Speed; by_task_type: Record<string, Speed> };
   chapter_mastery: Record<string, { level: number; need_review: boolean }>;
 };
+export type LearningState = Pick<UserCourse, 'speed' | 'chapter_mastery'>;
+export type SourceUserCourse = Omit<UserCourse, keyof LearningState> & Partial<LearningState>;
+type MergeCourse = (state: SourceUserCourse) => UserCourse;
+export function mergeUserCourse(state: SourceUserCourse, learning: Partial<LearningState> = state): UserCourse {
+  return { ...state, speed: learning.speed ?? { default: { factor: 1, samples: 0 }, by_task_type: {} },
+    chapter_mastery: learning.chapter_mastery ?? {} };
+}
 export type CalendarEvent = {
   user_id: string; source_id: string; start_at: string; end_at: string; all_day: boolean | number;
 };
 export type DataWarnings = {
   skipped_courses: { course_key: string; name: string; reasons: string[] }[];
   excluded_assessments: { course_key: string; assessment_id: string; reason: string }[];
+  // Older saved plans may contain assessment week corrections.
   adjusted_fields?: { course_key: string; assessment_id: string; field: 'date.week'; reason: string }[];
+  ignored_mastery?: { course_key: string; chapter_id: string; reason: string }[];
 };
+export type ClassSchedule = { start_date: string; end_date: string; sessions: WeeklySlot[] };
 export type PlanningInput = {
   user: User; courses: Course[]; user_courses: UserCourse[]; calendar_events: CalendarEvent[];
+  skipped_class_schedules?: ClassSchedule[];
   data_warnings?: DataWarnings;
 };
 export interface PlanningSource {
   readonly label?: string;
-  load(userId: string): Promise<PlanningInput>;
+  load(userId: string, merge?: MergeCourse): Promise<PlanningInput>;
+  courseState(userId: string, courseKey: string): SourceUserCourse | undefined | Promise<SourceUserCourse | undefined>;
 }
 type FilePath = string | URL;
 
@@ -100,6 +115,14 @@ function validateSlots(slots: Slot[], weekly = false) {
 
 export const supportedVersion = (version: string) => version === '1.5' || version === '2.0';
 
+export function classSchedule(course: Course): ClassSchedule {
+  const { start_date, end_date } = course;
+  check(isDate(start_date) && isDate(end_date) && start_date <= end_date, '課程日期範圍錯誤');
+  const sessions = course.course?.sessions;
+  validateSlots(sessions, true);
+  return { start_date, end_date, sessions };
+}
+
 export function courseWeek(startDate: string, date: string) {
   const start = new Date(startDate + 'T00:00:00Z');
   const offset = (start.getUTCDay() + 6) % 7;
@@ -126,65 +149,91 @@ export function validateUser(user: User, userId: string) {
   }
 }
 
-export function validateCourses(courses: Course[], user_courses: UserCourse[], userId: string) {
+export function validateCourses(courses: Course[], user_courses: SourceUserCourse[], userId: string,
+  merge: MergeCourse = mergeUserCourse, warnings: DataWarnings = { skipped_courses: [], excluded_assessments: [] }): UserCourse[] {
   check(Array.isArray(courses) && Array.isArray(user_courses), '規劃輸入清單格式不符');
   const courseKeys = new Set(courses.map(course => course.course_key));
   check(courseKeys.size === courses.length, '課程識別碼重複');
   for (const course of courses) {
     check(course.user_id === userId && supportedVersion(course.schema_version), '課程使用者或版本不符');
-    check(isDate(course.start_date) && isDate(course.end_date) && course.start_date <= course.end_date, '課程日期範圍錯誤');
-    validateSlots(course.course.sessions, true);
-    check(Array.isArray(course.grading) && course.grading.every(item => Number.isFinite(item.weight.value)
-      && item.weight.value >= 0)
-      && Math.abs(course.grading.reduce((sum, item) => sum + item.weight.value, 0) - 100) < 1e-8, '課程配分總和必須為 100');
+    classSchedule(course);
+    check(Array.isArray(course.grading) && course.grading.every(item => Number.isFinite(item.weight?.value)
+      && item.weight.value >= 0 && item.weight.value <= 100), '課程配分格式錯誤');
+    const total = course.grading.reduce((sum, item) => sum + item.weight.value, 0);
+    // Allow for floating-point addition at the inclusive 0.01 boundary.
+    const roundoff = Number.EPSILON * 100 * course.grading.length;
+    check(Math.abs(total - 100) <= 0.01 + roundoff, '課程配分總和必須為 100');
+    check(Array.isArray(course.course.textbook?.chapters) && Array.isArray(course.assessments)
+      && Array.isArray(course.weekly_schedule), '課程清單格式不符');
     const chapters = new Set(course.course.textbook.chapters.map(chapter => chapter.id));
     const assessmentIds = new Set<string>();
     for (const assessment of course.assessments) {
       check(typeof assessment.id === 'string' && !assessmentIds.has(assessment.id), '評量識別碼無效或重複');
       assessmentIds.add(assessment.id);
-      check(isDate(assessment.date.value) && assessment.date.value >= course.start_date
-        && assessment.date.value <= course.end_date && assessment.scope.value.every(chapter => chapters.has(chapter)),
+      if (course.schema_version === '2.0') {
+        const weight = assessment.weight?.value;
+        check(typeof weight === 'number' && Number.isFinite(weight) && weight >= 0 && weight <= 100, '評量配分無效');
+      }
+      check(isDate(assessment.date?.value) && assessment.date.value >= course.start_date
+        && assessment.date.value <= course.end_date && Array.isArray(assessment.scope?.value)
+        && assessment.scope.value.every(chapter => chapters.has(chapter)),
       '評量日期或章節無效');
       check(assessment.date.week === courseWeek(course.start_date, assessment.date.value), '評量週次與日期不一致');
     }
     for (const week of course.weekly_schedule) {
-      check(week.date_range.length === 2 && week.date_range.every(isDate) && week.date_range[0] <= week.date_range[1]
+      check(Array.isArray(week.date_range) && week.date_range.length === 2 && week.date_range.every(isDate)
+        && week.date_range[0] <= week.date_range[1] && Array.isArray(week.chapters)
         && week.chapters.every(chapter => chapters.has(chapter)), '每週進度的日期或章節無效');
     }
   }
   const stateKeys = new Set<string>();
-  for (const state of user_courses) {
+  return user_courses.map(state => {
     check(state.user_id === userId && supportedVersion(state.schema_version) && courseKeys.has(state.course_key)
       && !stateKeys.has(state.course_key) && typeof state.active === 'boolean', '個人課程狀態的課程、使用者或版本不符');
     stateKeys.add(state.course_key);
-    const chapters = courses.find(course => course.course_key === state.course_key)!.course.textbook.chapters;
-    check(Object.keys(state.chapter_mastery).every(id => chapters.some(chapter => chapter.id === id)), '掌握度引用了未知章節');
-  }
+    const course = courses.find(course => course.course_key === state.course_key)!;
+    const chapters = new Set(course.course.textbook.chapters.map(chapter => chapter.id));
+    const merged = merge(state);
+    const chapter_mastery = { ...merged.chapter_mastery };
+    for (const id of Object.keys(chapter_mastery)) {
+      if (chapters.has(id)) continue;
+      delete chapter_mastery[id];
+      (warnings.ignored_mastery ??= []).push({ course_key: course.course_key, chapter_id: id,
+        reason: `${course.course.name || course.course_key}：章節 ${id} 已不在課程中，已略過該章節的掌握度紀錄` });
+    }
+    return { ...merged, chapter_mastery };
+  });
 }
 
-export function validate(input: PlanningInput, userId: string): PlanningInput {
+export function validate(input: Omit<PlanningInput, 'user_courses'> & { user_courses: SourceUserCourse[] },
+  userId: string, merge?: MergeCourse): PlanningInput {
   const { user, courses, user_courses, calendar_events } = input;
   validateUser(user, userId);
-  validateCourses(courses, user_courses, userId);
+  const warnings: DataWarnings = input.data_warnings ?? { skipped_courses: [], excluded_assessments: [] };
+  const states = validateCourses(courses, user_courses, userId, merge, warnings);
   check(Array.isArray(calendar_events), '規劃輸入清單格式不符');
   for (const event of calendar_events) {
     check(event.user_id === userId && Date.parse(event.start_at) < Date.parse(event.end_at), '行事曆事件的使用者或時間不符');
   }
-  return input;
+  return { ...input, user_courses: states, ...(warnings.ignored_mastery && { data_warnings: warnings }) };
 }
 
 export function filePlanningSource(paths: {
   courses: FilePath[]; userState: FilePath; calendarEvents?: FilePath;
 }): PlanningSource {
+  const readState = () => readPlanningFile(paths.userState) as Promise<{ user: User; user_courses: SourceUserCourse[] }>;
   return {
     label: '測試檔案',
-    async load(userId) {
+    async courseState(userId, courseKey) {
+      return (await readState()).user_courses.find(state => state.user_id === userId && state.course_key === courseKey);
+    },
+    async load(userId, merge) {
       const [state, courses, calendar_events] = await Promise.all([
-        readPlanningFile(paths.userState) as Promise<{ user: User; user_courses: UserCourse[] }>,
+        readState(),
         Promise.all(paths.courses.map(readPlanningFile)) as Promise<Course[]>,
         paths.calendarEvents ? readPlanningFile(paths.calendarEvents) as Promise<CalendarEvent[]> : [],
       ]);
-      return validate({ user: state.user, user_courses: state.user_courses, courses, calendar_events }, userId);
+      return validate({ user: state.user, user_courses: state.user_courses, courses, calendar_events }, userId, merge);
     },
   };
 }
@@ -192,18 +241,22 @@ export function filePlanningSource(paths: {
 export function sqlitePlanningSource(db: DatabaseSync): PlanningSource {
   return {
     label: '規劃資料庫',
-    async load(userId) {
+    courseState(userId, courseKey) {
+      const row = db.prepare('SELECT data FROM user_courses WHERE user_id = ? AND course_key = ?').get(userId, courseKey);
+      return row && parsePlanningJson(String(row.data)) as SourceUserCourse;
+    },
+    async load(userId, merge) {
       const userRow = db.prepare('SELECT data FROM users WHERE user_id = ?').get(userId);
       check(userRow, `找不到使用者：${userId}`);
       const courseRows = db.prepare('SELECT data FROM courses WHERE user_id = ? ORDER BY course_key').all(userId);
-      const stateRows = db.prepare('SELECT data FROM user_courses WHERE user_id = ? ORDER BY course_key').all(userId);
+      const states = db.prepare('SELECT data FROM user_courses WHERE user_id = ? ORDER BY course_key').all(userId);
       const events = db.prepare('SELECT * FROM calendar_events WHERE user_id = ? ORDER BY event_id').all(userId);
       return validate({
         user: parsePlanningJson(String(userRow.data)) as User,
         courses: courseRows.map(row => parsePlanningJson(String(row.data)) as Course),
-        user_courses: stateRows.map(row => parsePlanningJson(String(row.data)) as UserCourse),
+        user_courses: states.map(row => parsePlanningJson(String(row.data)) as SourceUserCourse),
         calendar_events: events.map(event => ({ ...event, all_day: Boolean(event.all_day) })) as CalendarEvent[],
-      }, userId);
+      }, userId, merge);
     },
   };
 }

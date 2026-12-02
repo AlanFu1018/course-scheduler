@@ -44,6 +44,9 @@ export function covers(rule: Bounds, date: string) {
 export function availableDays(input: PlanningInput, scope: Scope): Day[] {
   const { user } = input;
   const active = new Set(input.user_courses.filter(state => state.active).map(state => state.course_key));
+  const classes = input.courses.filter(course => active.has(course.course_key))
+    .map(({ start_date, end_date, course }) => ({ start_date, end_date, sessions: course.sessions }))
+    .concat(input.skipped_class_schedules ?? []);
   const sources = new Set(user.calendar_sources.filter(source => source.treat_as === 'busy').map(source => source.source_id));
   const local = localParts(user.timezone);
   const busy = new Map<string, Set<number>>();
@@ -84,9 +87,9 @@ export function availableDays(input: PlanningInput, scope: Scope): Day[] {
     if (!wanted.length) continue;
     const free = new Uint8Array(1440);
     for (const slot of wanted) free.fill(1, timeMinutes(slot.start_time), timeMinutes(slot.end_time));
-    for (const course of input.courses) {
-      if (!active.has(course.course_key) || date < course.start_date || date > course.end_date) continue;
-      for (const slot of course.course.sessions) {
+    for (const meeting of classes) {
+      if (date < meeting.start_date || date > meeting.end_date) continue;
+      for (const slot of meeting.sessions) {
         if (slot.weekday === weekday) free.fill(0, timeMinutes(slot.start_time), timeMinutes(slot.end_time));
       }
     }

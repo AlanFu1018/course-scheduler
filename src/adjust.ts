@@ -6,11 +6,14 @@ import { DIFFICULTY_MULT, MASTERY_MULT, estimateBasis, estimatedMinutes, inferBa
 import { markMissed, type Trigger } from './feedback.ts';
 import { planFromDraft, unavailableTask } from './planner.ts';
 import type { DraftAction, FinalPlan, PlanDraft, Task } from './planner.ts';
+import { adjustedDeadline, courseVersions } from './course-versions.ts';
+import { ConflictError } from './errors.ts';
 import { blockMinutes, reserveStudyTime, shortDate } from './scheduler.ts';
 
 type Options = {
   now: Date; trigger: Trigger; trigger_ref: string | null;
   plan_id?: string; created_at?: string;
+  regeneration?: PlanDraft;
 };
 
 export function generateAdjustedPlan(input: PlanningInput, previous: FinalPlan, options: Options, decision: DraftAction = 'reschedule') {
@@ -25,10 +28,41 @@ export function generateAdjustedPlan(input: PlanningInput, previous: FinalPlan, 
   const marked = markMissed(previous.tasks, previous.schedule_blocks, now, input.user.timezone);
   const courses = new Map(input.courses.map(course => [course.course_key, course]));
   const states = new Map(input.user_courses.map(state => [state.course_key, state]));
-  const unavailable = new Set(marked.tasks.filter(t => !states.get(t.course_key)?.active || !courses.has(t.course_key)
+  const regenerated = options.regeneration;
+  const key = regenerated?.scope.course_keys[0];
+  const baseline = previous.schedule.course_versions;
+  const current = courseVersions(input, scope, baseline);
+  if (regenerated && key) {
+    const generated = regenerated.course_versions?.[key], latest = current[key];
+    if (!latest?.active || !generated || generated.assessments_hash !== latest.assessments_hash ||
+      generated.target_grade !== latest.target_grade || generated.dates_hash !== latest.dates_hash) {
+      throw new ConflictError('這門課的資料已變更，請重新產生此課');
+    }
+  }
+  const unavailable = new Set(marked.tasks.filter(t => t.course_key === key || !states.get(t.course_key)?.active || !courses.has(t.course_key)
     || unavailableTask(input.data_warnings, t)).map(t => t.task_id));
-  const fixed = marked.blocks.filter(b => b.status === 'done'
-    || (b.locked && (b.status ?? 'planned') === 'planned' && b.date >= today && !unavailable.has(b.task_id)));
+  // Move a deadline tied to a changed course/assessment date before reserving its locked blocks.
+  const dateBounds = new Map<string, { start: string; deadline: string }>();
+  for (const task of marked.tasks) {
+    const old = baseline?.[task.course_key], next = current[task.course_key];
+    if (!old || !next || old.dates_hash === next.dates_hash || unavailable.has(task.task_id)
+      || ['done', 'skipped', 'superseded'].includes(task.status)) continue;
+    const course = courses.get(task.course_key)!;
+    const exam = course.assessments.some(a => a.id === task.assessment_id && a.type === 'exam');
+    dateBounds.set(task.task_id, { start: course.start_date, deadline: adjustedDeadline(task, old, next, exam) });
+  }
+  // A course-only regeneration must reserve the other courses' existing placements.
+  const retained = new Set(marked.tasks.filter(t => key && t.course_key !== key && t.status === 'scheduled'
+    && !unavailable.has(t.task_id) && !dateBounds.has(t.task_id)
+    && marked.blocks.some(b => b.task_id === t.task_id && b.status === 'planned')
+    && !marked.blocks.some(b => b.task_id === t.task_id && b.status === 'missed')).map(t => t.task_id));
+  const fixed = marked.blocks.filter(b => {
+    if (b.status === 'done') return true;
+    if (retained.has(b.task_id) && b.status === 'planned') return true;
+    if (!b.locked || (b.status ?? 'planned') !== 'planned' || b.date < today || unavailable.has(b.task_id)) return false;
+    const bounds = dateBounds.get(b.task_id);
+    return !bounds || (bounds.start <= b.date && b.date <= bounds.deadline);
+  });
   const retired = new Map<string, number>();
   const demand: Task[] = [];
   const focuses: PlanDraft['focuses'] = {};
@@ -36,8 +70,12 @@ export function generateAdjustedPlan(input: PlanningInput, previous: FinalPlan, 
   let oldDemand = 0, newDemand = 0, longer = 0, speedChanged = false;
   const missed = new Set<string>(), reviews = new Set<string>();
   const tasks = marked.tasks.map(original => {
-    const task = { ...original, plan_id };
-    if (['done', 'skipped', 'superseded'].includes(task.status)) return task;
+    const task = { ...original, deadline: dateBounds.get(original.task_id)?.deadline ?? original.deadline, plan_id };
+    if (retained.has(task.task_id)) {
+      targetGrades[task.course_key] = states.get(task.course_key)!.target_grade;
+      return task;
+    }
+    if (task.status === 'done' || task.status === 'superseded' || (task.status === 'skipped' && task.course_key !== key)) return task;
     if (unavailable.has(task.task_id)) {
       task.status = 'superseded';
       task.updated_at = created_at;
@@ -95,10 +133,22 @@ export function generateAdjustedPlan(input: PlanningInput, previous: FinalPlan, 
     if (minutes) demand.push({ ...task, estimate: { ...estimate, minutes } });
     return task;
   });
-  const draft = { plan_id, user_id, created_at, scope, model: previous.schedule.model, tasks, targetGrades,
+  if (regenerated && key) {
+    targetGrades[key] = states.get(key)!.target_grade;
+    Object.assign(focuses, regenerated.focuses);
+    const fresh = regenerated.tasks.map(task => ({ ...task, plan_id }));
+    tasks.push(...fresh);
+    demand.push(...fresh);
+    const generatedMinutes = fresh.reduce((sum, t) => sum + t.estimate.minutes, 0);
+    oldDemand += generatedMinutes;
+    newDemand += generatedMinutes;
+  }
+  const versions = key ? { ...(baseline ?? current), [key]: current[key] } : baseline;
+  const draft = { plan_id, user_id, created_at, scope, model: regenerated?.model ?? previous.schedule.model, tasks, targetGrades,
+    course_versions: versions,
     focuses, batches: [[{ from: scope.from, to: scope.to }]] };
   return planFromDraft(input, draft, decision, undefined, {
-    previous_plan_id: previous.schedule.plan_id, trigger, trigger_ref, fixed, demand,
+    previous_plan_id: previous.schedule.plan_id, trigger, trigger_ref, fixed, demand, versions: current,
     getDays: (input, scope) => reserveStudyTime(availableDays(input, scope), fixed, today, earliest),
     forecast(available) {
       if (!speedChanged) return '';
@@ -116,7 +166,8 @@ export function generateAdjustedPlan(input: PlanningInput, previous: FinalPlan, 
         const name = courses.get(key)?.course.name || skipped?.name || key;
         const state = states.get(key);
         let reason = '有評量已排除';
-        if (state?.active === false) reason = '已停修';
+        if (key === regenerated?.scope.course_keys[0]) reason = '已重新產生';
+        else if (state?.active === false) reason = '已停修';
         else if (skipped || !courses.has(key) || !state) reason = '的課程資料或學習設定無法使用';
         lines.push(`${name}${reason}，未完成的 ${count} 項任務不再安排。`);
       }

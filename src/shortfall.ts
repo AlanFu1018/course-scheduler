@@ -1,6 +1,7 @@
-import { availabilityRules, availableDays, covers, shiftDate } from './availability.ts';
+import { availabilityRules, availableDays, clock, covers, shiftDate } from './availability.ts';
 import type { Day } from './availability.ts';
 import type { Course, PlanningInput } from './data.ts';
+import { timeMinutes } from './data.ts';
 import type { PlanDraft } from './planner.ts';
 import { dateRestriction, dayCapacity, disjointIntervals, minimumStudyMinutes, overloadedIntervals, shortDate, taskWindow } from './scheduler.ts';
 
@@ -25,11 +26,36 @@ function smallestPassing(low: number, high: number, passes: (value: number) => b
   return low;
 }
 
+// Older sources can contain overlapping ranges or minute-level times. Keep only
+// complete half-hour cells within the user's chosen time when seeding a new rule.
+function halfHourSlots(slots: PlanningInput['user']['availability'][number]['weekly_slots']) {
+  const merged: typeof slots = [];
+  for (const slot of slots.toSorted((a, b) => a.weekday - b.weekday || a.start_time.localeCompare(b.start_time))) {
+    const last = merged.at(-1);
+    if (last && last.weekday === slot.weekday && slot.start_time <= last.end_time) {
+      if (slot.end_time > last.end_time) last.end_time = slot.end_time;
+    } else {
+      merged.push({ ...slot });
+    }
+  }
+  return merged.flatMap(({ weekday, start_time, end_time }) => {
+    const start = Math.ceil(timeMinutes(start_time) / 30) * 30;
+    const end = Math.floor(timeMinutes(end_time) / 30) * 30;
+    return start < end ? [{ weekday, start_time: clock(start), end_time: clock(end) }] : [];
+  });
+}
+
 function addTime(input: PlanningInput, interval: Demand, courses: Map<string, Course>, required: number, getDays: typeof availableDays) {
   const { from, to, tasks } = interval;
+  // The decision flow appends a rule. Existing temporary periods include both endpoints.
+  if (input.user.availability.slice(1).some(r => r.valid_from && r.valid_to && r.valid_from <= to && from <= r.valid_to)) return null;
   const rules = availabilityRules(input);
-  const base = rules.find(r => covers(r, from)) ?? emptyRule;
-  const rule = { ...base, valid_from: from, valid_to: to };
+  const base = rules.find(r => covers(r, from));
+  if (!base || base.daily_max_minutes > 1440 || base.session_minutes > 1440
+    || base.break_minutes > 1440 || base.exam_buffer_days > 365) return null;
+  const weekly_slots = halfHourSlots(base.weekly_slots);
+  if (!weekly_slots.length) return null;
+  const rule = { ...base, valid_from: from, valid_to: to, weekly_slots };
   const proposed = { ...input, user: { ...input.user, availability: [...input.user.availability, rule] } };
   const scope = { from, to, course_keys: [] };
   const days = getDays(proposed, scope);
@@ -65,7 +91,7 @@ function addTime(input: PlanningInput, interval: Demand, courses: Map<string, Co
   let extra = 0;
   while (cap < minimumStudyMinutes && !fits(cap, 0)) cap++;
   if (cap >= minimumStudyMinutes) {
-    const high = Math.max(cap, required + Math.max(0, ...days.map(d => d.reserved_minutes ?? 0)));
+    const high = Math.min(1440, Math.max(cap, required + Math.max(0, ...days.map(d => d.reserved_minutes ?? 0))));
     if (!fits(high, 0)) {
       if (!fits(high, required)) return null;
       extra = smallestPassing(1, required, n => fits(high, n));

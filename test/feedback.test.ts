@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { readdir } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { filePlanningSource, sqlitePlanningSource } from '../src/data.ts';
@@ -7,12 +9,13 @@ import type { PlanningInput, UserCourse } from '../src/data.ts';
 import { afterCompletion, afterCourseUpdate, afterUserAdjust, applyCompletion, markMissed, nextSpeed, parseCompletion,
   rescheduleScope, reviewDeadline, reviewEstimate, updateUserCourse } from '../src/feedback.ts';
 import type { Block, FeedbackTask } from '../src/feedback.ts';
-import { feedbackRoutes } from '../src/feedback-routes.ts';
+import { GeminiLlmService } from '../src/llm.ts';
 import { planHistory } from '../src/plan-history.ts';
 import { planFromDraft } from '../src/planner.ts';
 import type { PlanDraft } from '../src/planner.ts';
 import { MASTERY_MULT, estimatedMinutes, speedFor } from '../src/estimate.ts';
 import { createPlanningServer } from '../src/server.ts';
+import { withLocalServer } from './local-server.ts';
 
 const userId = 'u_0001';
 const ds = 'self_data-structures';
@@ -90,15 +93,34 @@ test('mastery averages old and new scores and low understanding triggers a revie
   assert.deepEqual(review_chapters, ['Ch8', 'Ch10']);
   assert.equal(after.chapter_mastery.Ch8.level, 3, '(4 + 1) / 2 = 2.5 → 3');
   assert.equal(after.chapter_mastery.Ch9.need_review, false);
+  assert.equal(after.chapter_mastery.Ch10.level, 3, '首次平均整科熟悉度 3 與理解 2，2.5 進位');
   assert.deepEqual([after.speed.default, after.speed.by_task_type.examples], [{ factor: 1.3, samples: 1 }, { factor: 1.3, samples: 1 }]);
   assert.equal(before.speed.default.samples, 0, '不修改傳入的狀態');
-  // 30 分 × 2 章 × 難度 4（1.1）× 最低掌握度 2（1.2）× 速度 1.3 ≈ 103 → 105
   assert.deepEqual(reviewEstimate(after, ['Ch8', 'Ch10']),
-    { base_minutes: 60, basis: { difficulty: 4, familiarity_level: 2 }, difficulty_mult: 1.1, familiarity_mult: 1.2,
-      speed_factor: 1.3, minutes: 105 });
+    { base_minutes: 60, basis: { difficulty: 4, familiarity_level: 3 }, difficulty_mult: 1.1, familiarity_mult: 1,
+      speed_factor: 1.3, minutes: 85 });
+});
+
+test('auto-review gives three days unless limited by the assessment, course or plan', () => {
+  const t = task({ task_id: 'review' });
   assert.equal(reviewDeadline(t, '2026-11-20', '2026-12-25'), '2026-12-21');
-  assert.equal(reviewDeadline({ ...t, deadline: '2026-11-19' }, '2026-11-20', '2026-12-25'), '2026-11-27');
-  assert.equal(reviewDeadline({ ...t, deadline: '2026-11-19' }, '2026-12-22', '2026-12-25'), '2026-12-25');
+  for (const deadline of ['2026-11-19', '2026-11-20', '2026-11-21']) {
+    assert.equal(reviewDeadline({ ...t, deadline }, '2026-11-20', '2026-12-25'), '2026-11-23');
+  }
+  assert.equal(reviewDeadline(t, '2026-11-20', '2026-12-25', '2026-12-24', '2026-11-21'), '2026-11-21');
+  assert.equal(reviewDeadline(t, '2026-11-20', '2026-12-25', '2026-11-22'), '2026-11-22');
+  assert.equal(reviewDeadline(t, '2026-11-20', '2026-11-21', '2026-12-25'), '2026-11-21');
+  assert.equal(reviewDeadline(t, '2026-11-20', '2026-11-19'), '2026-11-20');
+});
+
+test('a legacy completion uses the pre-report course speed for both observations', () => {
+  const t = task({ task_id: 'legacy' }), at = new Date('2026-11-20T12:00:00Z');
+  const c = parseCompletion(t, { actual_minutes: 60, difficulty: 3, understanding: 4 }, at);
+  delete c.speed_factor;
+  const before = state({ speed: { default: { factor: 1.5, samples: 6 }, by_task_type: { reading: { factor: 2, samples: 3 } } } });
+  assert.deepEqual(updateUserCourse(before, t, c, at).state.speed, {
+    default: { factor: 1.5, samples: 7 }, by_task_type: { reading: { factor: 1.85, samples: 4 } },
+  });
 });
 
 test('reschedule decisions only fire on meaningful changes', () => {
@@ -142,19 +164,22 @@ test('estimates are recomputed with the latest speed using the planner formula',
   assert.equal(speedFor(s, t.type), 1.3, '樣本 ≥ 3 才用該類型的速度');
 });
 
-/** 用 Alan 的 planFromDraft 和 test/data 產生一份真的初始計畫 */
-async function setup() {
+function legacyDatabase(input: PlanningInput) {
   const db = new DatabaseSync(':memory:');
   db.exec(`CREATE TABLE users(user_id TEXT PRIMARY KEY, data TEXT);
     CREATE TABLE courses(user_id TEXT, course_key TEXT, data TEXT);
     CREATE TABLE user_courses(user_id TEXT, course_key TEXT, data TEXT);
     CREATE TABLE calendar_events(event_id TEXT, user_id TEXT, source_id TEXT, start_at TEXT, end_at TEXT,
       all_day INTEGER, uid TEXT, synced_at TEXT);`);
-  const input = await fixtures.load(userId);
   db.prepare('INSERT INTO users VALUES (?, ?)').run(userId, JSON.stringify(input.user));
   for (const c of input.courses) db.prepare('INSERT INTO courses VALUES (?, ?, ?)').run(userId, c.course_key, JSON.stringify(c));
   for (const s of input.user_courses) db.prepare('INSERT INTO user_courses VALUES (?, ?, ?)').run(userId, s.course_key, JSON.stringify(s));
+  return db;
+}
 
+/** 用 Alan 的 planFromDraft 和 test/data 產生一份真的初始計畫 */
+async function setup(path = ':memory:') {
+  const input = await fixtures.load(userId);
   const created = '2026-11-15T12:00:00.000Z';
   const est = (minutes: number) => ({ base_minutes: minutes, difficulty_mult: 1, familiarity_mult: 1, speed_factor: 1, minutes });
   const planTask = (id: string, over: Record<string, unknown>) => ({
@@ -182,17 +207,47 @@ async function setup() {
   } as unknown as PlanDraft;
   const initial = planFromDraft(input, draft, 'accept_pending');
   assert.ok('schedule' in initial);
-  const plans = new DatabaseSync(':memory:');
+  const plans = new DatabaseSync(path);
   planHistory(plans).save(initial, []);
-  return { db, plans, initial, input };
+  return { plans, initial, input };
 }
 
-test('HTTP flow: report → update speed and mastery → adjust keeps done work and locked blocks', async () => {
-  const { db, plans, initial } = await setup();
+test('fixture completion rolls back both writes on failure and accumulates samples after retry', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'fixture-feedback-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { plans, initial } = await setup(join(dir, '.planning-checkpoints.sqlite'));
+  try {
+    await withLocalServer(dir, {}, async base => {
+      const complete = (taskId: string) => fetch(new URL(`api/tasks/${taskId}/completions`, base), {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ user_id: userId, actual_minutes: 60, difficulty: 3, understanding: 4 }),
+      });
+      plans.exec("CREATE TRIGGER fail_learning BEFORE INSERT ON learning_states BEGIN SELECT RAISE(ABORT,'write failed'); END");
+      assert.equal((await complete('t_read')).status, 500);
+      assert.deepEqual(planHistory(plans).read(userId), initial);
+      assert.equal(plans.prepare('SELECT count(*) AS n FROM learning_states').get()!.n, 0);
+      plans.exec('DROP TRIGGER fail_learning');
+      for (const [taskId, samples] of [['t_read', 1], ['t_ex', 2]] as const) {
+        const res = await complete(taskId);
+        assert.equal(res.status, 200);
+        assert.equal((await res.json()).user_course.speed.default.samples, samples);
+      }
+      const response = await fetch(new URL(`api/users/${userId}/courses/${ds}`, base), {
+        method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{"active":false}',
+      });
+      assert.equal(response.status, 409);
+      assert.match((await response.json()).error, /課綱覆核頁/);
+    });
+  } finally { plans.close(); }
+});
+
+test('HTTP flow: report → update speed and mastery → adjust keeps done work and locked blocks', async t => {
+  const llm = t.mock.method(GeminiLlmService.prototype, 'generate', () => { throw new Error('unexpected Gemini call'); });
+  const { plans, initial, input } = await setup();
+  const db = legacyDatabase(input);
   assert.deepEqual(initial.tasks.map(t => t.status), ['scheduled', 'scheduled', 'scheduled']);
   let clock = new Date('2026-11-17T14:30:00Z'); // 台灣 11/17（二）22:30
-  const routes = feedbackRoutes(plans, db, { now: () => clock });
-  const server = createPlanningServer(sqlitePlanningSource(db), plans, routes, () => clock);
+  const server = createPlanningServer(sqlitePlanningSource(db), plans, { legacyDb: db, now: () => clock });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const call = async (method: string, path: string, body: unknown) => {
@@ -214,12 +269,11 @@ test('HTTP flow: report → update speed and mastery → adjust keeps done work 
     assert.match(report.data.reschedule.reasons.join(), /多 100%.*Ch8 需要複習/);
     assert.deepEqual(report.data.reschedule.scope.from, '2026-11-17');
     assert.equal((await call('POST', '/api/tasks/t_hw/completions', { user_id: userId, actual_minutes: 10, difficulty: 1,
-      understanding: 5 })).status, 400, '完成的任務不能再回報');
+      understanding: 5 })).status, 409, '完成的任務不能再回報');
     assert.equal((await call('POST', '/api/tasks/t_nope/completions', { user_id: userId, actual_minutes: 10, difficulty: 1,
       understanding: 5 })).status, 404);
-    // 學習狀況真的寫進 user_courses，而且排程的讀取檢查仍然通過
-    const loaded = await sqlitePlanningSource(db).load(userId);
-    assert.equal(loaded.user_courses.find(s => s.course_key === ds)!.speed.default.factor, 1.3);
+    const legacyState = () => sqlitePlanningSource(db).courseState(userId, ds);
+    assert.equal((await legacyState())!.speed!.default.samples, 0);
 
     // 2. 使用者把 t_ex 的一個時段鎖住
     const stored = latest();
@@ -271,6 +325,9 @@ test('HTTP flow: report → update speed and mastery → adjust keeps done work 
     // 5. 使用者調整熟悉度
     const adjust = await call('PUT', `/api/users/${userId}/courses/${ds}`, { familiarity: 2 });
     assert.deepEqual([adjust.status, adjust.data.user_course.familiarity, adjust.data.reschedule.reasons], [200, 2, ['熟悉度改變']]);
+    assert.deepEqual(adjust.data.user_course.speed, report.data.user_course.speed);
+    assert.equal((await legacyState())!.familiarity, 2);
+    assert.equal((await legacyState())!.speed!.default.samples, 0);
     const carried: FeedbackTask = again.data.tasks.find((t: FeedbackTask) => t.task_id === 't_read');
     assert.equal(carried.course_key, ds);
     assert.ok(carried.chapters.every(id => !adjust.data.user_course.chapter_mastery[id]));
@@ -288,5 +345,6 @@ test('HTTP flow: report → update speed and mastery → adjust keeps done work 
     await new Promise(resolve => server.close(resolve));
     plans.close();
     db.close();
+    assert.equal(llm.mock.callCount(), 0);
   }
 });

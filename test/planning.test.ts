@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mock, test } from 'node:test';
 import { availableDays, shiftDate } from '../src/availability.ts';
 import { overloadedIntervals, scheduleTasks } from '../src/scheduler.ts';
-import { check, filePlanningSource, parsePlanningJson, readPlanningFile, sqlitePlanningSource, timeMinutes } from '../src/data.ts';
+import { check, filePlanningSource, parsePlanningJson, readPlanningFile, sqlitePlanningSource, timeMinutes, validate } from '../src/data.ts';
 import { errorStatus } from '../src/errors.ts';
 import type { PlanningInput } from '../src/data.ts';
 import { GeminiLlmService } from '../src/llm.ts';
@@ -32,16 +32,15 @@ function addCalendarConflict(input: PlanningInput) {
 }
 
 test('reads JSONC comments without modifying URLs, Unicode, or null values', async () => {
-  assert.deepEqual(parsePlanningJson('{"url":"https://example.test", /* note */ "test":null,}', true),
-    { url: 'https://example.test', test: null });
+  assert.deepEqual(parsePlanningJson('{"url":"https://example.test", /* note */ "測試":null,}', true),
+    { url: 'https://example.test', 測試: null });
   const course = await readPlanningFile(new URL('../doc_template/2_course.jsonc', import.meta.url)) as {
     schema_version: string; source: { sources: { url: string }[] };
-    course: { name: string }; assessments: { weight: { value: number | null } }[];
+    course: { name: string };
   };
   assert.equal(course.schema_version, '2.0');
   assert.equal(course.source.sources[0].url, 'https://cis.ncu.edu.tw/...');
   assert.equal(course.course.name, '計算機網路');
-  assert.equal(course.assessments[2].weight.value, null);
   await assert.rejects(readPlanningFile(fixture('missing')), /missing\.json/);
   assert.throws(() => parsePlanningJson('{"bad":,}', true), SyntaxError);
 });
@@ -83,6 +82,20 @@ test('SQLite and fixture sources agree and isolate users', async () => {
     await assert.rejects(source.load('u_0002'), /找不到/);
   } finally {
     db.close();
+  }
+});
+
+test('fixture courses can omit readiness and grading totals have a 0.01 percentage point tolerance', async () => {
+  const input = await source.load(userId);
+  const [course] = input.courses;
+  assert.equal(course.readiness, undefined);
+  for (const values of [[50, 49.99], [48.6, 15.64, 35.77]]) {
+    course.grading = values.map(value => ({ weight: { value } }));
+    assert.equal(validate(input, userId).courses[0], course);
+  }
+  for (const remainder of [50.011, 49.989]) {
+    course.grading = [{ weight: { value: 50 } }, { weight: { value: remainder } }];
+    assert.throws(() => validate(input, userId), /課程配分總和/);
   }
 });
 
@@ -300,6 +313,8 @@ for (const action of ['reschedule', 'accept_pending']) test(`overloaded generati
     if (++calls > 2) throw new Error('unexpected Gemini call');
     const data = JSON.parse(prompt.split('\n')[1]);
     assert.doesNotMatch(prompt, /exam_windows|上次回應不符合規則|"capacity"/);
+    assert.deepEqual(data.user_courses.find(s => s.course_key === course.course_key).speed.default,
+      { factor: 1.2, samples: 3 });
     if (data.weeks) return { weeks: [{ from: scope.from, focus: [{ course_key: course.course_key, topic: '閱讀' }] }] };
     assert.ok(data.batch_focus);
     return { tasks: [0.1, 0.8, 0.9].map(priority => ({
@@ -311,7 +326,13 @@ for (const action of ['reschedule', 'accept_pending']) test(`overloaded generati
   const originalKey = process.env.GEMINI_API_KEY;
   process.env.GEMINI_API_KEY = 'test';
   const db = new DatabaseSync(':memory:');
-  const server = createPlanningServer({ async load(id) { assert.equal(id, userId); return input; } }, db);
+  const history = planHistory(db);
+  const state = input.user_courses.find(s => s.course_key === course.course_key)!;
+  history.saveLearning({ ...state, speed: { default: { factor: 1.2, samples: 3 }, by_task_type: {} } }, new Date().toISOString());
+  const server = createPlanningServer({ ...source, async load(id, merge) {
+    assert.equal(id, userId);
+    return { ...input, user_courses: (await source.load(id, merge)).user_courses };
+  } }, db);
   t.after(async () => {
     await new Promise<void>(resolve => server.close(() => resolve()));
     db.close();
@@ -344,7 +365,6 @@ for (const action of ['reschedule', 'accept_pending']) test(`overloaded generati
   assert.equal(proposal.extra_minutes_per_day, 0);
   assert.deepEqual(proposal.availability_rule, { ...input.user.availability[0], valid_from: scope.from,
     valid_to: scope.from, daily_max_minutes: 90 });
-  const history = planHistory(db);
   assert.equal(history.read(userId), null);
   const retry = await post('/api/plans', { user_id: userId, scope });
   assert.equal((await retry.json()).draft_id, generated.draft_id);
@@ -364,6 +384,7 @@ for (const action of ['reschedule', 'accept_pending']) test(`overloaded generati
   const plan = await final.json();
   assert.deepEqual(plan.schedule.task_ids, ids);
   assert.equal(plan.schedule.plan_id, generated.draft_id);
+  assert.equal(plan.schedule.course_versions[course_key].target_grade, affected.target_grade);
   assert.equal(plan.schedule.created_at, generated.tasks[0].created_at);
   assert.deepEqual(plan.tasks.map(t => t.status), [action === 'reschedule' ? 'scheduled' : 'pending', 'scheduled', 'scheduled']);
   if (action === 'accept_pending') {
@@ -606,7 +627,11 @@ test('extra daily minutes are rounded up across uneven free slots and the propos
   scope.to = deadline;
   const rule = input.user.availability[0];
   rule.daily_max_minutes = 30;
-  rule.weekly_slots = [6, 7].map((weekday, i) => ({ weekday, start_time: '19:00', end_time: i ? '19:43' : '19:41' }));
+  // Legacy ranges may overlap and have off-grid edges. Class times stay minute-specific.
+  rule.weekly_slots = [6, 7].flatMap(weekday => [
+    { weekday, start_time: '18:57', end_time: '19:40' }, { weekday, start_time: '19:30', end_time: '20:05' },
+  ]);
+  course.course.sessions = [6, 7].map((weekday, i) => ({ weekday, start_time: i ? '19:43' : '19:41', end_time: '21:00' }));
   const result = await generateInitialPlan(input, scope, { model: 'mock', async generate(prompt) {
     const data = JSON.parse(prompt.split('\n')[1]);
     if (data.weeks) return { weeks: [{ from: scope.from, focus: [{ topic: '閱讀', course_key: course.course_key }] }] };
@@ -619,7 +644,8 @@ test('extra daily minutes are rounded up across uneven free slots and the propos
   assert.equal(proposal.raise_daily_max_to, null);
   assert.equal(proposal.extra_minutes_per_day, 6);
   assert.equal(proposal.availability_rule.daily_max_minutes, 48);
-  assert.deepEqual(proposal.availability_rule.weekly_slots, rule.weekly_slots);
+  assert.deepEqual(proposal.availability_rule.weekly_slots,
+    [6, 7].map(weekday => ({ weekday, start_time: '19:00', end_time: '20:00' })));
 });
 
 test('a cap-only proposal covers earlier deadlines inside the reported interval', async () => {
@@ -640,13 +666,13 @@ test('a cap-only proposal covers earlier deadlines inside the reported interval'
   assert.equal(result.short_term[0].suggestions.add_time!.raise_daily_max_to, 60);
 });
 
-test('an empty timetable still generates tasks and offers slots only on days that can be opened', async () => {
+test('a week with no slots in scope offers extra time only when it can seed a valid rule', async () => {
   const { input, courses: [course], scope } = await capacityFixture();
   scope.to = shiftDate(scope.from, 1);
-  input.user.availability[0].weekly_slots = [];
+  input.user.availability[0].weekly_slots = [{ weekday: 1, start_time: '19:00', end_time: '20:00' }];
   input.user.calendar_sources.push({ source_id: 'closed', treat_as: 'busy' });
   input.calendar_events.push({ user_id: userId, source_id: 'closed', all_day: true, start_at: scope.from, end_at: scope.to });
-  const result = await generateInitialPlan(input, scope, { model: 'mock', async generate(prompt) {
+  const generate = () => generateInitialPlan(input, scope, { model: 'mock', async generate(prompt) {
     const data = JSON.parse(prompt.split('\n')[1]);
     if (data.weeks) {
       assert.deepEqual(data.weeks, [{ from: scope.from, to: scope.to }]);
@@ -655,12 +681,17 @@ test('an empty timetable still generates tasks and offers slots only on days tha
     return { tasks: [{ ...draft, course_key: course.course_key, chapters: [], assessment_id: null,
       deadline: scope.to, focus_id: data.batch_focus[0].id }] };
   } });
+  const result = await generate();
   assert.ok('short_term' in result);
   const [interval] = result.short_term;
   assert.deepEqual(interval.task_ids, [result.tasks[0].task_id]);
   assert.equal(interval.available_minutes, 0);
   assert.equal(interval.suggestions.add_time!.extra_minutes_per_day, 90);
-  assert.deepEqual(interval.suggestions.add_time!.availability_rule.weekly_slots, []);
+  assert.deepEqual(interval.suggestions.add_time!.availability_rule.weekly_slots, input.user.availability[0].weekly_slots);
+  input.user.availability[0].weekly_slots = [];
+  const empty = await generate();
+  assert.ok('short_term' in empty);
+  assert.equal(empty.short_term[0].suggestions.add_time, null);
 });
 
 test('all-day events block local dates up to the exclusive end', async () => {
@@ -790,6 +821,8 @@ test('16 teaching weeks produce one outline, eight task batches and deterministi
   assert.deepEqual(stages, ['analysis', ...Array(8).fill('tasks')]);
   assert.ok('schedule' in result);
   assert.equal(result.tasks.length, 64);
+  assert.deepEqual(Object.keys(result.schedule.course_versions), scope.course_keys);
+  assert.match(result.schedule.course_versions.self_networks.assessments_hash, /^[a-f0-9]{64}$/);
   assert.ok(result.tasks.every(t => t.status === 'scheduled'));
   assert.equal(result.notes.length, 8);
   const available = availableDays(input, scope);

@@ -5,11 +5,11 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { generateAdjustedPlan } from '../src/adjust.ts';
 import { availableDays } from '../src/availability.ts';
-import type { PlanningInput, UserCourse } from '../src/data.ts';
+import { mergeUserCourse, type PlanningInput, type PlanningSource, type UserCourse } from '../src/data.ts';
 import { speedFor } from '../src/estimate.ts';
 import { afterCompletion, parseCompletion, updateUserCourse } from '../src/feedback.ts';
-import { feedbackRoutes } from '../src/feedback-routes.ts';
-import { GeminiLlmService } from '../src/llm.ts';
+import { GeminiLlmService, type LlmService } from '../src/llm.ts';
+import { courseVersions } from '../src/course-versions.ts';
 import { planHistory } from '../src/plan-history.ts';
 import { validatePlacement } from '../src/planner.ts';
 import type { Task, FinalPlan } from '../src/planner.ts';
@@ -55,7 +55,7 @@ function plan(tasks: Task[], schedule_blocks: SavedBlock[] = []): FinalPlan {
     summary: '', supersedes: null, trigger: 'initial', trigger_ref: null, task_ids: tasks.map(t => t.task_id) } };
 }
 
-async function api(t: TestContext, data: PlanningInput, previous: FinalPlan, writable = false) {
+async function api(t: TestContext, data: PlanningInput, previous: FinalPlan, writable = false, model?: LlmService) {
   const llm = t.mock.method(GeminiLlmService.prototype, 'generate', () => { throw new Error('unexpected Gemini call'); });
   const db = new DatabaseSync(':memory:');
   const states = writable ? new DatabaseSync(':memory:') : null;
@@ -66,11 +66,13 @@ async function api(t: TestContext, data: PlanningInput, previous: FinalPlan, wri
   }
   const history = planHistory(db);
   history.save(previous, []);
-  const source = { async load() {
-    return states ? { ...data, user_courses: states.prepare('SELECT data FROM user_courses').all()
-      .map(row => JSON.parse(String(row.data)) as UserCourse) } : data;
-  } };
-  const server = createPlanningServer(source, db, feedbackRoutes(db, states, { now: () => now }), () => now);
+  const courseStates = () => states ? states.prepare('SELECT data FROM user_courses').all()
+    .map(row => JSON.parse(String(row.data)) as UserCourse) : data.user_courses;
+  const source: PlanningSource = {
+    courseState(id, key) { return courseStates().find(state => state.user_id === id && state.course_key === key); },
+    async load(id, merge = mergeUserCourse) { return { ...data, user_courses: courseStates().map(state => merge(state)) }; },
+  };
+  const server = createPlanningServer(source, db, { legacyDb: states ?? undefined, now: () => now, llm: model });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => {
     await new Promise<void>(resolve => server.close(() => resolve()));
@@ -86,7 +88,8 @@ async function api(t: TestContext, data: PlanningInput, previous: FinalPlan, wri
     assert.equal(response.status, expected, JSON.stringify(value));
     return value;
   };
-  return { url, post, history, db };
+  const latest = async () => (await fetch(url + '/api/plans/latest?user_id=' + user_id)).json();
+  return { url, post, latest, history, db };
 }
 
 test('block feedback snapshots duration and speed, and blends the same observation into both averages', () => {
@@ -122,6 +125,29 @@ test('the completion endpoint uses the reported block in its speed update and de
   assert.equal(saved.tasks[0].completions[0].estimated_minutes, 30);
   assert.equal(saved.tasks[0].completions[0].speed_factor, 1);
   assert.deepEqual(saved.schedule_blocks.map(b => b.status), ['done', 'planned']);
+});
+
+test('duplicate block and whole-task reports return 409 and leave both database rows untouched', async t => {
+  const data = input();
+  data.courses[0].end_date = '2026-12-31';
+  data.courses[0].assessments = [{ id: 'mid', type: 'exam', date: { value: tomorrow, week: 1 }, scope: { value: ['Ch1'] } }];
+  const blocks = [block('split', today, '01:00', '01:30'), block('split', today, '02:00', '02:30')];
+  const previous = plan([task('split', { assessment_id: 'mid', deadline: yesterday })], blocks);
+  previous.schedule.scope.to = '2026-12-15';
+  const { post, db } = await api(t, data, previous);
+  const path = '/api/tasks/split/completions';
+  const report = { actual_minutes: 40, difficulty: 3, understanding: 2 };
+  const snapshot = () => ['saved_plans', 'learning_states'].map(table => db.prepare('SELECT * FROM ' + table).all());
+  for (const b of blocks) {
+    const result = await post(path, { ...report, block_id: b.block_id });
+    if (b === blocks[0]) assert.equal(result.review_task.deadline, tomorrow, 'exam caps a review before today + 3');
+    const saved = snapshot();
+    assert.deepEqual(await post(path, { ...report, block_id: b.block_id }, 409), { error: '這段已回報過' });
+    assert.deepEqual(snapshot(), saved);
+  }
+  const done = snapshot();
+  await post(path, report, 409);
+  assert.deepEqual(snapshot(), done);
 });
 
 test('slow completion creates a review and lengthens only its course in the next saved version', async t => {
@@ -290,9 +316,9 @@ test('fixture routes reschedule eligible missed work and let the user skip or ex
   assert.equal(extended.status, 'pending');
   assert.equal(extended.deadline, today);
   assert.deepEqual(history.read(user_id)!.notes[0].issues, []);
-  await post('/api/tasks/overdue/completions', { actual_minutes: 60, difficulty: 3, understanding: 3 }, 400);
+  await post('/api/tasks/overdue/completions', { actual_minutes: 60, difficulty: 3, understanding: 3 });
   const next: FinalPlan = await post('/api/plans/latest/adjust');
-  assert.deepEqual(next.tasks.map(t => t.status), ['scheduled', 'skipped', 'scheduled']);
+  assert.deepEqual(next.tasks.map(t => t.status), ['done', 'skipped', 'scheduled']);
 });
 
 for (const action of ['reschedule', 'accept_pending']) test(`adjustment shortfall forecasts remaining work and supports ${action}`, async t => {
@@ -370,3 +396,156 @@ test('an adjustment retires tasks when either the course or its personal setting
   assert.deepEqual(adjusted.tasks.map(t => t.status), ['superseded', 'superseded']);
   assert.deepEqual(adjusted.schedule_blocks, []);
 });
+
+test('latest identifies per-course changes and adjustment applies dates while keeping outstanding regeneration visible', async t => {
+  const data = input(), exam = { id: 'final', type: 'exam', date: { value: '2026-11-24', week: 1 }, scope: { value: ['Ch1'] } };
+  data.courses[0].end_date = '2026-11-26';
+  data.courses[0].assessments = [exam];
+  const previous = plan([task('study', { assessment_id: 'final' })]);
+  previous.schedule.course_versions = courseVersions(data, previous.schedule.scope);
+  const { latest, post } = await api(t, data, previous);
+  const reason = (course_key: string, kind: string) => ({ code: 'course_updated', course_key, kind });
+  assert.deepEqual((await latest()).reschedule.reasons, []);
+  exam.date.value = tomorrow;
+  data.user_courses[1].target_grade++;
+  const reasons = [reason('math', 'dates_only'), reason('english', 'content_changed')];
+  assert.deepEqual((await latest()).reschedule.reasons, reasons);
+  const adjusted = await post('/api/plans/latest/adjust');
+  assert.deepEqual(adjusted.reschedule.reasons, reasons);
+  assert.equal(adjusted.tasks[0].deadline, today);
+  assert.ok(adjusted.schedule_blocks.every((b: SavedBlock) => b.date === today));
+  assert.equal(adjusted.schedule.course_versions.english.target_grade, 81);
+  assert.deepEqual((await latest()).reschedule.reasons, [reasons[1]]);
+  data.user_courses[1].target_grade--; // Reverting the edit restores the generation basis.
+  data.courses[0].updated_at = now.toISOString();
+  assert.deepEqual((await latest()).reschedule.reasons, [reason('math', 'source_updated')]);
+  const changed = [reason('math', 'content_changed')];
+  exam.scope.value = [];
+  assert.deepEqual((await latest()).reschedule.reasons, changed);
+  data.courses[0].assessments = [];
+  assert.deepEqual((await latest()).reschedule.reasons, changed);
+  data.courses[0].assessments = [{ ...exam, scope: { value: ['Ch1'] } }, { ...exam, id: 'quiz' }];
+  assert.deepEqual((await latest()).reschedule.reasons, changed);
+});
+
+for (const shortfall of [false, true]) test('single-course regeneration preserves learning and schedules all remaining work' +
+  (shortfall ? ' after a shortfall decision' : ' immediately'), async t => {
+  const data = input();
+  const blocks = [block('finished', yesterday, '08:00', '09:00'), block('partial', yesterday, '09:30', '10:00'),
+    block('partial', tomorrow, '06:00', '06:30', 'planned', true)];
+  const previous = plan([task('finished'), task('partial'), task('other', { course_key: 'english' })], blocks);
+  previous.schedule.course_versions = courseVersions(data, previous.schedule.scope);
+  let calls = 0;
+  const model = { model: 'test-regeneration', async generate(prompt: string) {
+    calls++;
+    const payload = JSON.parse(prompt.split('\n')[1]);
+    assert.deepEqual(payload.courses.map((c: { course_key: string }) => c.course_key), ['math']);
+    assert.deepEqual(payload.user_courses.map((s: UserCourse) => s.course_key), ['math']);
+    assert.deepEqual(payload.completed_tasks.map((t: Task) => t.title), ['finished']);
+    assert.doesNotMatch(prompt, /english/);
+    if (payload.weeks) {
+      assert.equal(payload.weeks[0].from, today);
+      assert.equal(payload.weeks.at(-1).to, tomorrow);
+      return { weeks: payload.weeks.map(({ from }: { from: string }) => ({ from, focus: [{ course_key: 'math', topic: '閱讀' }] })) };
+    }
+    assert.deepEqual(payload.scope, { from: today, to: tomorrow, course_keys: ['math'] });
+    return { tasks: payload.batch_focus.map((f: { id: string }) => ({ ...task('fresh'), focus_id: f.id })) };
+  } };
+  const { latest, post, history, db } = await api(t, data, previous, false, model);
+  const report = { actual_minutes: 60, difficulty: 3, understanding: 4 };
+  await post('/api/tasks/finished/completions', report);
+  await post('/api/tasks/partial/completions', { ...report, block_id: blocks[1].block_id, actual_minutes: 30 });
+  const before = history.read(user_id)!;
+  const learning = db.prepare('SELECT * FROM learning_states').all();
+  if (shortfall) {
+    data.user_courses[0].active = false;
+    await post('/api/plans/latest/adjust');
+    data.user_courses[0].active = true;
+    data.user.availability[0].daily_max_minutes = 20;
+    assert.deepEqual((await latest()).reschedule.reasons, [{ code: 'course_updated', course_key: 'math', kind: 'reactivated' }]);
+  } else {
+    for (const state of data.user_courses) state.target_grade++;
+  }
+  const base = history.read(user_id)!;
+  let result = await post('/api/plans/latest/regenerate-course', { course_key: 'math' });
+  if (shortfall) {
+    assert.equal(result.status, 'needs_decision');
+    assert.deepEqual(history.read(user_id), base);
+    const path = '/api/plans/drafts/' + result.draft_id + '/decision';
+    data.user_courses[0].target_grade++;
+    await post(path, { action: 'accept_pending' }, 409);
+    assert.deepEqual(history.read(user_id), base);
+    data.user_courses[0].target_grade--;
+    const retry = await post(path, { action: 'reschedule' });
+    assert.equal(retry.draft_id, result.draft_id);
+    result = await post(path, { action: 'accept_pending' });
+    assert.ok(result.tasks.some((t: Task) => t.title === 'fresh' && t.status === 'pending'));
+  }
+  assert.equal(calls, 2);
+  assert.equal(result.schedule.supersedes, base.schedule.plan_id);
+  assert.equal(history.read(user_id, base.schedule.plan_id)!.schedule.status, 'superseded');
+  assert.equal(result.schedule.course_versions.math.active, true);
+  assert.equal(result.schedule.course_versions.math.target_grade, data.user_courses[0].target_grade);
+  assert.deepEqual((await latest()).reschedule.reasons, shortfall ? [] :
+    [{ code: 'course_updated', course_key: 'english', kind: 'content_changed' }]);
+  const [finished, partial, other, ...fresh] = result.tasks;
+  assert.deepEqual(finished, { ...before.tasks[0], plan_id: result.schedule.plan_id });
+  assert.equal(partial.status, 'superseded');
+  assert.deepEqual(partial.completions, before.tasks[1].completions);
+  assert.deepEqual(result.schedule_blocks.filter((b: SavedBlock) => ['finished', 'partial'].includes(b.task_id)),
+    before.schedule_blocks.filter(b => b.status === 'done'));
+  assert.equal(other.task_id, 'other');
+  assert.ok(fresh.length && fresh.every(t => t.title === 'fresh' && t.course_key === 'math'));
+  if (!shortfall) assert.ok([other, ...fresh].every(t => t.status === 'scheduled'));
+  assert.deepEqual(db.prepare('SELECT * FROM learning_states').all(), learning);
+});
+test('concurrent duplicate block commits exactly one learning sample and one review', async t => {
+  const blocks = [block('split', yesterday, '20:00', '20:30'), block('split', today, '01:00','01:30')];
+  const { url, history, db } = await api(t, input(), plan([task('split')], blocks));
+  const submit = () => fetch(url + '/api/tasks/split/completions', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({user_id, block_id: blocks[0].block_id, actual_minutes: 30, difficulty: 3, understanding: 2}) });
+  const responses = await Promise.all([submit(), submit()]);
+  assert.deepEqual(responses.map(r => r.status).sort(), [200,409]);
+  assert.equal((await responses.find(r => r.status === 409)!.json()).error, '這段已回報過');
+  const learned = (await responses.find(r => r.ok)!.json()).user_course;
+  assert.equal(learned.speed.default.samples, 1);
+  assert.equal(learned.speed.by_task_type.reading.samples, 1);
+  const stored = history.read(user_id)!;
+  assert.equal(stored.tasks[0].completions.length, 1);
+  assert.deepEqual(stored.schedule_blocks.map(b => b.status), ['done','planned']);
+  assert.equal(stored.tasks.filter(t => t.parent_task_id === 'split').length, 1);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM learning_states').get()!.n, 1);
+});
+
+test('missed checks across Taipei midnight report only newly missed IDs without creating a version', async t => {
+  const blocks = [block('old', yesterday,'23:00','23:30'), block('overnight',today,'00:00','00:30'),
+    block('later',today,'00:30','01:00'), block('finished',yesterday,'19:00','19:30','done')];
+  const {post, history} = await api(t, input(), plan(blocks.map(b => task(b.task_id,
+    b.status === 'done' ? {status:'done'} : {})),blocks));
+  const first = await post('/api/plans/latest/missed');
+  assert.deepEqual(first.missed_blocks, blocks.slice(0,2).map(b => b.block_id));
+  assert.deepEqual(first.missed_tasks, ['old','overnight']);
+  const snapshot = history.read(user_id)!;
+  const second = await post('/api/plans/latest/missed');
+  assert.deepEqual(second.missed_blocks, []);
+  assert.deepEqual(second.missed_tasks, []);
+  assert.deepEqual(history.read(user_id),snapshot);
+  assert.deepEqual(snapshot.schedule_blocks, blocks.map((b,i) => i < 2 ? {...b,status:'missed'} : b));
+  assert.equal(history.list(user_id).length,1);
+});
+
+test('legacy plans gain a version baseline and a failed regeneration leaves it usable', async t => {
+  const data = input();
+  const { post, latest, history } = await api(t,data,plan([task('existing')]),false,{
+    model:'offline-failure', async generate() { throw Error('injected failure'); },
+  });
+  assert.equal((await latest()).schedule.course_versions, undefined);
+  const baseline = await post('/api/plans/latest/adjust');
+  assert.deepEqual(baseline.schedule.course_versions, courseVersions(data,baseline.schedule.scope));
+  const before = history.read(user_id);
+  await post('/api/plans/latest/regenerate-course',{course_key:'math'},500);
+  assert.deepEqual(history.read(user_id), before);
+  assert.equal(history.list(user_id).length,2);
+});
+

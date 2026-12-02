@@ -1,24 +1,26 @@
 import { readFile, readdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { check, filePlanningSource, isDate, sqlitePlanningSource } from './data.ts';
 import type { PlanningSource } from './data.ts';
-import { GeminiLlmService, GeminiUnavailable } from './llm.ts';
-import { errorStatus, RequestError } from './errors.ts';
-import { generateInitialPlan, planFromDraft } from './planner.ts';
+import { GeminiLlmService, GeminiUnavailable, type LlmService } from './llm.ts';
+import { errorStatus, RequestError, SyllabusUnavailable } from './errors.ts';
+import { generateInitialPlan, generateTaskDraft, planFromDraft } from './planner.ts';
 import type { DraftAction, FinalPlan } from './planner.ts';
+import { courseChanges, courseVersions } from './course-versions.ts';
 import { generateAdjustedPlan } from './adjust.ts';
 import { localParts } from './availability.ts';
 import type { Trigger } from './feedback.ts';
 import { checkpointRun, loadDraft } from './checkpoints.ts';
-import { planHistory } from './plan-history.ts';
+import { planHistory, transaction } from './plan-history.ts';
 import { planningInputView } from './planning-input-view.ts';
 import type { Scope } from './availability.ts';
-import { feedbackRoutes, learningStateStore } from './feedback-routes.ts';
+import { feedbackRoutes } from './feedback-routes.ts';
 import { syllabusDbPlanningSource } from './syllabus-source.ts';
-import type { RouteHandler } from './feedback-routes.ts';
+import { proxySyllabus } from './syllabus-proxy.ts';
 
 const viewer = (name: string) => new URL(`../viewer/${name}`, import.meta.url);
 const assets = new Map([
@@ -31,6 +33,16 @@ const assets = new Map([
   ['/manifest.webmanifest', ['manifest.webmanifest', 'application/manifest+json']],
   ['/icon-192.png', ['icon-192.png', 'image/png']],
   ['/icon-512.png', ['icon-512.png', 'image/png']],
+]);
+
+// The PWA must be able to render its retry screen while the syllabus service is offline.
+const plannerAssets = new Map<string, string>([
+  ['index.html', 'text/html; charset=utf-8'], ['manifest.webmanifest', 'application/manifest+json'],
+  ['styles.css', 'text/css; charset=utf-8'], ['pine-mist-background.jpg', 'image/jpeg'],
+  ...['app', 'planner-api', 'planner-settings', 'planner-views', 'planner-workflow', 'syllabus-integration', 'sw']
+    .map((name): [string, string] => [name + '.js', 'text/javascript; charset=utf-8']),
+  ...['red-bellied-squirrel', 'squirrel-pinecone', 'taiwan-blue-magpie', 'taiwan-blue-magpie-flight']
+    .map((name): [string, string] => [name + '.png', 'image/png']),
 ]);
 
 function json(response: ServerResponse, status: number, data: unknown) {
@@ -48,27 +60,28 @@ async function requestBody(request: IncomingMessage) {
   }
   try {
     return JSON.parse(body) as { user_id?: string; scope?: Scope; action?: DraftAction; trigger?: Trigger;
-      trigger_ref?: string | null; deadline?: string };
+      trigger_ref?: string | null; deadline?: string; course_key?: string };
   } catch (error) {
     throw new RequestError('請求不是有效的 JSON', { cause: error });
   }
 }
 
-export function createPlanningServer(source: PlanningSource, checkpoints: DatabaseSync, extraRoutes?: RouteHandler,
-  now = () => new Date()) {
+export function createPlanningServer(source: PlanningSource, checkpoints: DatabaseSync,
+  options: { legacyDb?: DatabaseSync; now?: () => Date; llm?: LlmService; syllabusService?: URL } = {}) {
   const progress = new Map<string, string>();
+  const syllabusService = options.syllabusService ?? new URL(process.env.SYLLABUS_SERVICE_URL ||
+    `http://127.0.0.1:${process.env.NCU_PLANNER_PORT || 8765}`);
   const history = planHistory(checkpoints);
 
-  function transaction<T>(work: () => T): T {
-    checkpoints.exec('BEGIN IMMEDIATE');
-    try {
-      const result = work();
-      checkpoints.exec('COMMIT');
-      return result;
-    } catch (error) {
-      checkpoints.exec('ROLLBACK');
-      throw error;
+  const now = options.now ?? (() => new Date());
+  const feedback = feedbackRoutes(checkpoints, history, source, options.legacyDb, now);
+  const loadInput = (userId: string) => source.load(userId, history.mergeCourse);
+  function model(notify?: (message: string) => void) {
+    if (options.llm) return options.llm;
+    if (!process.env.GEMINI_API_KEY?.trim()) {
+      throw new GeminiUnavailable('請在 .env 設定 GEMINI_API_KEY，並重新啟動本機伺服器。', 503, 0);
     }
+    return new GeminiLlmService(process.env.GEMINI_API_KEY, process.env.GEMINI_MODEL?.trim() || undefined, notify);
   }
 
   function saveFinal(plan: FinalPlan, run: ReturnType<typeof checkpointRun>) {
@@ -79,12 +92,29 @@ export function createPlanningServer(source: PlanningSource, checkpoints: Databa
   return createServer(async (request, response) => {
     const host = request.headers.host ?? '';
     if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host)
-      || (request.headers.origin && request.headers.origin !== `http://${host}`)) {
+      || (request.headers.origin !== undefined && request.headers.origin !== `http://${host}`)) {
       json(response, 403, { error: '只接受本機同源請求。' });
       return;
     }
     const path = request.url?.split('?')[0] ?? '';
     try {
+      if (request.method === 'GET' && path === '/planner') {
+        response.writeHead(302, { Location: '/planner/' }).end();
+        return;
+      }
+      if (request.method === 'GET' && path.startsWith('/planner/')) {
+        const name = path.slice('/planner/'.length) || 'index.html';
+        const mime = plannerAssets.get(name);
+        if (!mime) return json(response, 404, { error: '找不到檔案' });
+        const body = await readFile(new URL('../frontend/dist/' + name, import.meta.url));
+        response.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
+        response.end(body);
+        return;
+      }
+      if (path.startsWith('/api/v1/') || path === '/review') {
+        proxySyllabus(request, response, syllabusService, path === '/review' ? '/' : request.url!);
+        return;
+      }
       const asset = assets.get(path);
       if (request.method === 'GET' && asset) {
         const [name, contentType] = asset;
@@ -96,10 +126,6 @@ export function createPlanningServer(source: PlanningSource, checkpoints: Databa
       if (request.method === 'POST' && path === '/api/plans') {
         const body = await requestBody(request);
         check(typeof body?.user_id === 'string' && body.user_id.trim() && body.scope, '需要使用者 ID 和規劃範圍');
-        if (!process.env.GEMINI_API_KEY?.trim()) {
-          json(response, 503, { error: '請在 .env 設定 GEMINI_API_KEY，並重新啟動本機伺服器。' });
-          return;
-        }
         const id = body.user_id;
         if (progress.has(id)) {
           json(response, 409, { error: '此帳號已有規劃進行中。' });
@@ -110,20 +136,19 @@ export function createPlanningServer(source: PlanningSource, checkpoints: Databa
         log(`開始規劃 ${body.scope.from} 至 ${body.scope.to}`);
         progress.set(id, stage);
         try {
-          const llm = new GeminiLlmService(process.env.GEMINI_API_KEY, process.env.GEMINI_MODEL?.trim() || undefined,
-            message => {
-              progress.set(id, `${stage} · ${message}`);
-              log(message);
-            });
-          const input = await source.load(id);
+          const llm = model(message => {
+            progress.set(id, `${stage} · ${message}`);
+            log(message);
+          });
+          const input = await loadInput(id);
           const run = checkpointRun(checkpoints, [5, llm.model, body.scope, input], message => {
             stage = message;
             progress.set(id, stage);
             log('開始');
           }, log);
-          const result = await generateInitialPlan(input, body.scope, llm, new Date(), run);
+          const result = await generateInitialPlan(input, body.scope, llm, now(), run);
           if ('schedule' in result) {
-            transaction(() => saveFinal(result, run));
+            transaction(checkpoints, () => saveFinal(result, run));
             log(`規劃完成：${result.tasks.length} 項任務、${result.schedule_blocks.length} 個時段`);
           } else {
             log(result.message);
@@ -138,7 +163,8 @@ export function createPlanningServer(source: PlanningSource, checkpoints: Databa
         return;
       }
       const decision = /^\/api\/plans\/drafts\/([^/]+)\/decision$/.exec(path);
-      if (request.method === 'POST' && (decision || path === '/api/plans/latest/adjust')) {
+      const regenerate = path === '/api/plans/latest/regenerate-course';
+      if (request.method === 'POST' && (decision || regenerate || path === '/api/plans/latest/adjust')) {
         const body = await requestBody(request);
         const id = body?.user_id;
         check(typeof id === 'string' && id.trim(), '需要使用者 ID');
@@ -158,9 +184,33 @@ export function createPlanningServer(source: PlanningSource, checkpoints: Databa
         }
         progress.set(id, '讀取目前設定並重新排程');
         try {
-          const input = await source.load(id);
-          const reply = transaction(() => {
-            const draft = saved?.draft;
+          let input = await loadInput(id);
+          let draft = saved?.draft;
+          let generationRun: ReturnType<typeof checkpointRun> | undefined;
+          if (regenerate) {
+            const key = body.course_key;
+            const previous = history.read(id)!;
+            const { scope } = previous.schedule;
+            const at = now(), from = localParts(input.user.timezone).format(at).slice(0, 10);
+            check(typeof key === 'string' && key.trim() && (!scope.course_keys.length || scope.course_keys.includes(key)),
+              '需要計畫範圍內的課程鍵');
+            const course = input.courses.find(c => c.course_key === key);
+            const state = input.user_courses.find(s => s.course_key === key);
+            check(course && state?.active && course.start_date <= scope.to && course.end_date >= from && from <= scope.to,
+              '這門課在剩餘規劃期間無法排程');
+            const completed = previous.tasks.filter(t => t.course_key === key && t.status === 'done')
+              .map(({ title, chapters, assessment_id }) => ({ title, chapters, assessment_id }));
+            const llm = model(message => progress.set(id, message));
+            const remaining = { from, to: scope.to, course_keys: [key] };
+            generationRun = checkpointRun(checkpoints, ['regenerate', previous.schedule.plan_id, llm.model, course, state, remaining, completed],
+              message => progress.set(id, message));
+            const regeneration = await generateTaskDraft({ ...input, courses: [course], user_courses: [state] },
+              remaining, llm, at, generationRun, completed);
+            draft = { plan_id: regeneration.plan_id, user_id: id, created_at: regeneration.created_at,
+              previous_plan_id: previous.schedule.plan_id, trigger: 'course_update', trigger_ref: key, regeneration };
+            input = await loadInput(id);
+          }
+          const reply = transaction(checkpoints, () => {
             if (draft && !('previous_plan_id' in draft)) {
               const result = planFromDraft(input, draft, body.action!);
               if ('schedule' in result) saveFinal(result, saved!.run);
@@ -178,10 +228,11 @@ export function createPlanningServer(source: PlanningSource, checkpoints: Databa
             const result = generateAdjustedPlan(input, previous, { ...draft, now: at, trigger, trigger_ref },
               decision ? body.action : 'reschedule');
             const plan_id = 'schedule' in result ? result.schedule.plan_id : result.draft_id;
-            const run = saved?.run ?? checkpointRun(checkpoints, ['adjust', id, plan_id], () => {});
+            const run = saved?.run ?? generationRun ?? checkpointRun(checkpoints, ['adjust', id, plan_id], () => {});
             if ('schedule' in result) saveFinal(result, run);
             else run.saveDraft({ plan_id, user_id: id, created_at: draft?.created_at ?? at.toISOString(),
-              previous_plan_id: previous.schedule.plan_id, trigger, trigger_ref });
+              previous_plan_id: previous.schedule.plan_id, trigger, trigger_ref,
+              ...(draft?.regeneration && { regeneration: draft.regeneration }) });
             return { status: 200, data: result };
           });
           json(response, reply.status, reply.data);
@@ -200,8 +251,8 @@ export function createPlanningServer(source: PlanningSource, checkpoints: Databa
           json(response, 404, { error: '在最新的計畫裡找不到這個任務' });
           return;
         }
-        const input = await source.load(id);
-        const updated = transaction(() => {
+        const input = await loadInput(id);
+        const updated = transaction(checkpoints, () => {
           const plan = history.read(id)!;
           const task = plan.tasks.find(t => t.task_id === taskId);
           if (!task) return null;
@@ -250,7 +301,15 @@ export function createPlanningServer(source: PlanningSource, checkpoints: Databa
         const id = new URLSearchParams(request.url?.split('?')[1]).get('user_id')?.trim();
         check(id, '請輸入使用者 ID');
         if (path === '/api/plans') json(response, 200, history.list(id));
-        else if (path === '/api/plans/latest') json(response, 200, history.read(id));
+        else if (path === '/api/plans/latest') {
+          const plan = history.read(id);
+          if (plan?.schedule.course_versions) {
+            const { scope, course_versions } = plan.schedule;
+            const reasons = courseChanges(course_versions, courseVersions(await loadInput(id), scope, course_versions));
+            plan.reschedule = { needed: reasons.length > 0, reasons };
+          }
+          json(response, 200, plan);
+        }
         else {
           const route = path.slice('/api/plans/'.length);
           const result = route.endsWith('/stages')
@@ -262,35 +321,40 @@ export function createPlanningServer(source: PlanningSource, checkpoints: Databa
       if (request.method === 'GET' && path === '/api/planning-input') {
         const userId = new URLSearchParams(request.url?.split('?')[1]).get('user_id')?.trim();
         check(userId, '請輸入使用者 ID');
-        json(response, 200, planningInputView(await source.load(userId)));
+        json(response, 200, planningInputView(await loadInput(userId)));
         return;
       }
-      if (extraRoutes && await extraRoutes(request, response, path)) return;
+      if (await feedback(request, response, path)) return;
       json(response, 404, { error: '找不到頁面' });
     } catch (error) {
-      if (error instanceof GeminiUnavailable) response.setHeader('Retry-After', error.retryAfter);
+      if (error instanceof GeminiUnavailable && error.retryAfter > 0) response.setHeader('Retry-After', error.retryAfter);
       json(response, errorStatus(error), { error: error instanceof Error ? error.message : '伺服器錯誤' });
     }
   });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const syllabusPath = process.env.SYLLABUS_DB_PATH;
-  const dbPath = syllabusPath || process.env.PLANNING_DB_PATH;
-  const db = dbPath ? new DatabaseSync(dbPath, { readOnly: true }) : null;
+  const legacyPath = process.env.PLANNING_DB_PATH;
+  const syllabusPath = process.env.SYLLABUS_DB_PATH || (!legacyPath && process.env.NODE_ENV !== 'test'
+    ? fileURLToPath(new URL('../syllabus_extracting/data/course_scheduler.sqlite3', import.meta.url)) : undefined);
+  let db = !syllabusPath && legacyPath ? new DatabaseSync(legacyPath) : null;
   db?.exec('PRAGMA busy_timeout = 5000');
   const fixtureDir = new URL('../test/data/', import.meta.url);
-  const source = db ? (syllabusPath ? syllabusDbPlanningSource(db) : sqlitePlanningSource(db)) : filePlanningSource({
+  const source = syllabusPath ? syllabusDbPlanningSource(() => {
+    if (!db) {
+      if (!existsSync(syllabusPath)) throw new SyllabusUnavailable('課綱資料庫尚未建立，請先開啟讀書規劃器或課綱覆核頁建立使用者，再重新載入。');
+      db = new DatabaseSync(syllabusPath, { readOnly: true });
+      db.exec('PRAGMA busy_timeout = 5000');
+    }
+    return db;
+  }) : db ? sqlitePlanningSource(db) : filePlanningSource({
     courses: (await readdir(fixtureDir)).filter(name => /^2_course\..+\.json$/.test(name))
       .sort().map(name => new URL(name, fixtureDir)),
     userState: new URL('3_user_state.json', fixtureDir),
   });
   const checkpoints = new DatabaseSync('.planning-checkpoints.sqlite');
   checkpoints.exec('PRAGMA busy_timeout = 5000');
-  // The task completion and learning state in the attached file commit together.
-  if (dbPath) checkpoints.prepare('ATTACH DATABASE ? AS learning').run(dbPath);
-  const store = dbPath ? learningStateStore(checkpoints, syllabusPath ? 'syllabus' : 'legacy', 'learning') : null;
-  const server = createPlanningServer(source, checkpoints, feedbackRoutes(checkpoints, store));
+  const server = createPlanningServer(source, checkpoints, { legacyDb: !syllabusPath && db ? db : undefined });
   const port = Number(process.env.PORT ?? 3000);
   server.listen(port, '127.0.0.1', () => {
     console.log(`http://127.0.0.1:${(server.address() as { port: number }).port}/`);

@@ -5,7 +5,8 @@ import { isDate, timeMinutes } from './data.ts';
 import { DIFFICULTY_MULT, MASTERY_MULT, estimateBasis, estimatedMinutes, speedFor } from './estimate.ts';
 import type { Estimate } from './estimate.ts';
 import type { UserCourse } from './data.ts';
-import { RequestError } from './errors.ts';
+import { ConflictError, RequestError } from './errors.ts';
+import { shiftDate } from './availability.ts';
 
 export type Completion = {
   block_id: string | null;
@@ -92,11 +93,19 @@ export function localDate(iso: string, timeZone = 'Asia/Taipei') {
     .format(new Date(iso));
 }
 
-/** 把回報寫進任務與時段；逐段回報時，所有時段都完成才算任務完成 */
-export function applyCompletion(task: FeedbackTask, blocks: Block[], completion: Completion, now: Date) {
-  if (['done', 'skipped', 'superseded'].includes(task.status)) {
+export function checkCompletionStatus(task: FeedbackTask, blocks: Block[], blockId: unknown) {
+  if (blocks.some(block => block.task_id === task.task_id && block.block_id === blockId && block.status === 'done')) {
+    throw new ConflictError('這段已回報過');
+  }
+  if (task.status === 'done') throw new ConflictError('這個任務目前是 done，不能再回報完成');
+  if (['skipped', 'superseded'].includes(task.status)) {
     throw new RequestError(`這個任務目前是 ${task.status}，不能再回報完成`);
   }
+}
+
+/** 把回報寫進任務與時段；逐段回報時，所有時段都完成才算任務完成 */
+export function applyCompletion(task: FeedbackTask, blocks: Block[], completion: Completion, now: Date) {
+  checkCompletionStatus(task, blocks, completion.block_id);
   const mine = blocks.filter(block => block.task_id === task.task_id);
   if (completion.block_id && !mine.some(block => block.block_id === completion.block_id)) {
     throw new RequestError(`時段 ${completion.block_id} 不屬於這個任務`);
@@ -139,7 +148,7 @@ export function updateUserCourse(state: UserCourse & Record<string, unknown>, ta
   const next = structuredClone(state) as UserCourse & Record<string, unknown>;
   const stamp = now.toISOString();
   const observe = (speed: Speed) => nextSpeed(speed, completion.estimated_minutes, completion.actual_minutes,
-    completion.speed_factor ?? task.estimate.speed_factor);
+    completion.speed_factor ?? state.speed.default.factor);
   const byType = state.speed.by_task_type[task.type];
   next.speed.default = observe(state.speed.default);
   next.speed.by_task_type[task.type] = observe(byType?.samples ? byType : { factor: state.speed.default.factor, samples: 0 });
@@ -150,7 +159,7 @@ export function updateUserCourse(state: UserCourse & Record<string, unknown>, ta
   const flagged: string[] = [];
   for (const [chapter, score] of Object.entries(scores)) {
     const old = next.chapter_mastery[chapter] as { level: number; need_review: boolean; updated_at?: string } | undefined;
-    const levelNow = old ? Math.round((old.level + score) / 2) : score;
+    const levelNow = Math.round(((old?.level ?? state.familiarity) + score) / 2);
     const needReview = completion.need_review || score <= REVIEW_LEVEL;
     if (needReview) flagged.push(chapter);
     next.chapter_mastery[chapter] = { level: levelNow, need_review: needReview, updated_at: stamp } as never;
@@ -197,11 +206,11 @@ export function reviewTask(parent: FeedbackTask, state: UserCourse, chapters: st
   };
 }
 
-/** 複習的期限：原任務期限還沒到就沿用，過了就給一週，都不超過課程結束日 */
-export function reviewDeadline(parent: FeedbackTask, today: string, courseEnd: string) {
-  const week = new Date(Date.parse(today + 'T00:00:00Z') + 7 * 86_400_000).toISOString().slice(0, 10);
-  const deadline = parent.deadline > today ? parent.deadline : week;
-  return deadline > courseEnd ? courseEnd : deadline;
+export function reviewDeadline(parent: FeedbackTask, today: string, scopeEnd: string, courseEnd?: string, assessmentDate?: string) {
+  const earliest = shiftDate(today, 3);
+  const preferred = parent.deadline > earliest ? parent.deadline : earliest;
+  const capped = [preferred, scopeEnd, courseEnd ?? scopeEnd, assessmentDate ?? scopeEnd].sort()[0];
+  return capped < today ? today : capped;
 }
 
 // ---------------------------------------------------------------------------

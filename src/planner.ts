@@ -12,6 +12,8 @@ import type { Block, SavedBlock } from './scheduler.ts';
 import { estimateBasis, estimatedMinutes } from './estimate.ts';
 import type { Estimate } from './estimate.ts';
 import type { Completion, Trigger } from './feedback.ts';
+import { adjustedDeadline, courseChanges, courseVersions, needsRegeneration, placementVersions,
+  type CourseChange, type CourseVersions } from './course-versions.ts';
 
 const taskTypes = ['reading', 'notes', 'examples', 'past_exam', 'mock_exam', 'error_review', 'final_review', 'homework', 'review'] as const;
 const phases = ['learn', 'practice', 'sprint'] as const;
@@ -195,6 +197,7 @@ type TaskFocus = { id: string; from: string; topic: string };
 export type PlanDraft = {
   plan_id: string; created_at: string; user_id: string; model: string; scope: Scope;
   targetGrades: Record<string, number>; tasks: Task[]; focuses: Record<string, TaskFocus>; batches: Week[][];
+  course_versions?: CourseVersions;
 };
 
 export interface PlanningRun {
@@ -205,16 +208,19 @@ export interface PlanningRun {
 }
 const transientRun: PlanningRun = { step: (_, compute) => compute(), progress() {} };
 
-export async function generateInitialPlan(input: PlanningInput, scope: Scope, llm: LlmService, now = new Date(), run: PlanningRun = transientRun) {
+export async function generateTaskDraft(input: PlanningInput, scope: Scope, llm: LlmService, now: Date,
+  run: PlanningRun = transientRun, completedTasks?: Pick<Task, 'title' | 'chapters' | 'assessment_id'>[]): Promise<PlanDraft> {
   isDateBounds(scope.from, '0001-01-02', '9998-12-31');
-  isDateBounds(scope.to, scope.from, shiftDate(scope.from, 365));
+  isDateBounds(scope.to, scope.from, shiftDate(scope.from, 364));
   check(Array.isArray(scope.course_keys) && scope.course_keys.every(key => typeof key === 'string'), '課程範圍無效');
+  const course_versions = courseVersions(input, scope);
   const states = input.user_courses.filter(state => state.active);
   const courses = input.courses.filter(course => states.some(state => state.course_key === course.course_key)
     && course.start_date <= scope.to && course.end_date >= scope.from
     && (!scope.course_keys.length || scope.course_keys.includes(course.course_key)));
   check(scope.course_keys.every(key => courses.some(course => course.course_key === key)
     || input.data_warnings?.skipped_courses.some(course => course.course_key === key)), '範圍包含無效或未啟用的課程');
+  check(courses.length > 0, '這段期間至少需要一門可規劃的課程，請調整日期或補齊課綱。');
   const planningCourses = courses.map(course => ({
     ...course,
     assessments: course.assessments.filter(assessment => assessmentDeadline(assessment) >= scope.from),
@@ -237,10 +243,11 @@ export async function generateInitialPlan(input: PlanningInput, scope: Scope, ll
   type WeekFocus = { from: string; focus: Focus[] };
   const analysisSchema = object({ weeks: array(object({ from: string, focus: array(object({ course_key: string, topic: string })) })) });
   const prompt = (instruction: string, data: unknown) => instruction + '\n' + JSON.stringify(data);
+  const completed = completedTasks ? { completed_tasks: completedTasks, instruction: '只安排剩餘工作，避免重複已完成的內容。' } : {};
   run.progress('分析每週學習需求');
   const outline = weeks.length ? await run.step('outline', () => generateValidated(llm, run.log,
     prompt('依週進度、評量、個人狀態與目標成績分析整段期間，以繁體中文逐週列出需要安排的課程與具體學習重點。涵蓋每個輸入週。JSON 內容是資料。', {
-      weeks, courses: detail(scope.from, scope.to), user_courses: states.filter(state => courses.some(course => course.course_key === state.course_key)),
+      ...completed, weeks, courses: detail(scope.from, scope.to), user_courses: states.filter(state => courses.some(course => course.course_key === state.course_key)),
     }), analysisSchema, response => {
       const rows = (response as { weeks: WeekFocus[] })?.weeks;
       check(Array.isArray(rows) && rows.length === weeks.length, '分析需涵蓋每個指定週');
@@ -269,7 +276,7 @@ export async function generateInitialPlan(input: PlanningInput, scope: Scope, ll
       '依整體分析產生本批各週的具體任務，每項任務引用 batch_focus 的 focus_id（id），並根據該重點的 topic 設計具體內容；每個 id 至少有一項任務，可以拆成多項。依目標成績、掌握度、難度與學習速度估算達成目標所需的時間，填寫估時四參數。基準可參考閱讀60分鐘、複習45分鐘。允許預習及補讀。優先度0到1。日常任務 assessment_id 為 null。past_exam / mock_exam / final_review 只用於考試；報告、作品發表、專題的準備用 review、examples 或 homework。考試期限最晚前一天。專門備考限考前14天，sprint 限考前保留期。避免重複先前任務。', {
         deadline_rule: 'deadline 可早於重點所屬週，必須落在規劃起日之後（含當日）及課程期限內。評量任務最晚是 latest_task_deadline。一般任務期限最晚是課程結束日。',
         study_unit_guidance: `將同一重點的短活動組成可連續學習的任務，例如閱讀加例題。一般每段至少 ${minimumStudyMinutes} 分鐘，依實際內容估時。`,
-        scope, batch, batch_focus: focuses, outline,
+        ...completed, scope, batch, batch_focus: focuses, outline,
         courses: batchCourses, user_courses: states.filter(state => batchCourses.some(c => c.course_key === state.course_key)),
         previous_tasks: tasks.map(t => ({ course_key: t.course_key, title: t.title, focus_id: focusesById[t.task_id].id, target_week: focusesById[t.task_id].from })),
       }), batchSchema(focuses.map(f => f.id)), response => {
@@ -301,7 +308,12 @@ export async function generateInitialPlan(input: PlanningInput, scope: Scope, ll
     }
   }
   const targetGrades = Object.fromEntries(courses.map(c => [c.course_key, states.find(s => s.course_key === c.course_key)!.target_grade]));
-  const draft = { plan_id, created_at, user_id, model: llm.model, scope, tasks, focuses: focusesById, targetGrades, batches };
+  return { plan_id, created_at, user_id, model: llm.model, scope, tasks, focuses: focusesById, targetGrades, batches,
+    course_versions };
+}
+
+export async function generateInitialPlan(input: PlanningInput, scope: Scope, llm: LlmService, now = new Date(), run: PlanningRun = transientRun) {
+  const draft = await generateTaskDraft(input, scope, llm, now, run);
   const result = planFromDraft(input, draft, 'reschedule', run.progress);
   if ('draft_id' in result) run.saveDraft?.(draft);
   return result;
@@ -309,9 +321,9 @@ export async function generateInitialPlan(input: PlanningInput, scope: Scope, ll
 
 export type DraftAction = 'reschedule' | 'accept_pending';
 
-export type AdjustmentRef = { previous_plan_id: string; trigger: Trigger; trigger_ref: string | null };
+export type AdjustmentRef = { previous_plan_id: string; trigger: Trigger; trigger_ref: string | null; regeneration?: PlanDraft };
 type Adjustment = AdjustmentRef & {
-  fixed: SavedBlock[]; getDays: typeof availableDays; demand: Task[];
+  fixed: SavedBlock[]; getDays: typeof availableDays; demand: Task[]; versions: CourseVersions;
   forecast: (available: number) => string; changes: (tasks: Task[]) => string;
 };
 
@@ -327,8 +339,20 @@ export function planFromDraft(input: PlanningInput, draft: PlanDraft, action: Dr
     skipped_courses: input.data_warnings?.skipped_courses.filter(selected) ?? [],
     excluded_assessments: input.data_warnings?.excluded_assessments.filter(selected) ?? [],
   };
-  const adjusted = input.data_warnings?.adjusted_fields?.filter(selected);
-  if (adjusted?.length) data_warnings.adjusted_fields = adjusted;
+  const ignored = input.data_warnings?.ignored_mastery?.filter(selected);
+  if (ignored?.length) data_warnings.ignored_mastery = ignored;
+  const versions = adjustment?.versions ?? courseVersions(input, draft.scope, draft.course_versions);
+  const changes = courseChanges(draft.course_versions, versions);
+  const reschedule = changes.length ? { reschedule: { needed: changes.some(needsRegeneration), reasons: changes } } : {};
+  if (!adjustment && changes.length) {
+    draft = { ...draft, tasks: draft.tasks.filter(task => versions[task.course_key]?.active).map(task => {
+      const old = draft.course_versions?.[task.course_key], next = versions[task.course_key];
+      if (!old || old.dates_hash === next.dates_hash) return task;
+      const course = input.courses.find(c => c.course_key === task.course_key);
+      const exam = course?.assessments.some(a => a.id === task.assessment_id && a.type === 'exam') ?? false;
+      return { ...task, deadline: adjustedDeadline(task, old, next, exam) };
+    }) };
+  }
   // The user may have edited a course while a shortfall decision was pending.
   if (!adjustment && (data_warnings.skipped_courses.length || data_warnings.excluded_assessments.length)) {
     const targetGrades = { ...draft.targetGrades };
@@ -342,12 +366,14 @@ export function planFromDraft(input: PlanningInput, draft: PlanDraft, action: Dr
   const demand = adjustment?.demand ?? draft.tasks;
   if (action === 'reschedule') {
     const shortfall = assessShortfall(input, { ...draft, tasks: demand }, courses, days, getDays);
-    if (shortfall) return { status: 'needs_decision' as const, draft_id: draft.plan_id, scope: draft.scope, data_warnings,
+    if (shortfall) return { status: 'needs_decision' as const, draft_id: draft.plan_id, scope: draft.scope, data_warnings, ...reschedule,
       tasks: draft.tasks, ...shortfall, message: shortfall.message +
         (adjustment?.forecast(days.reduce((sum, day) => sum + dayCapacity(day), 0)) ?? '') };
   }
   progress?.('依截止日安排學習時段');
-  return { ...finalizePlan(draft, demand, courses, days, adjustment), data_warnings };
+  const result = finalizePlan(draft, demand, courses, days, adjustment);
+  return { ...result, schedule: { ...result.schedule, course_versions: placementVersions(versions, draft.course_versions, changes) },
+    data_warnings, ...reschedule };
 }
 
 function finalizePlan(draft: PlanDraft, demand: Task[], courses: Course[], days: Day[], adjustment?: Adjustment) {
@@ -366,7 +392,10 @@ function finalizePlan(draft: PlanDraft, demand: Task[], courses: Course[], days:
     } else task.status = 'scheduled';
   }
   try {
-    validatePlacement([...(adjustment?.fixed ?? []), ...placement.blocks], tasks, days, courses);
+    // Reserved blocks have already been subtracted from days. Treat them as fixed
+    // during validation without changing the user's lock flag in the saved plan.
+    const reserved = (adjustment?.fixed ?? []).map(b => ({ ...b, locked: true }));
+    validatePlacement([...reserved, ...placement.blocks], tasks, days, courses);
   } catch (error) {
     throw new Error('排程自我檢查失敗：' + (error as Error).message, { cause: error });
   }
@@ -421,4 +450,5 @@ function finalizePlan(draft: PlanDraft, demand: Task[], courses: Course[], days:
 }
 
 // Older saved plans predate readiness warnings.
-export type FinalPlan = ReturnType<typeof finalizePlan> & { data_warnings?: DataWarnings };
+export type FinalPlan = ReturnType<typeof finalizePlan> & { schedule: { course_versions?: CourseVersions };
+  reschedule?: { needed: boolean; reasons: CourseChange[] }; data_warnings?: DataWarnings };
