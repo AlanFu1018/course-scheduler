@@ -47,6 +47,9 @@ for (const size of sizes) test('stale reports and the overdue dialog at ' + size
   await nav(page, 'progress');
   const overdue = page.locator('[data-action=api-detail]').filter({ hasText: '已逾期' }).first();
   await overdue.click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('本次範圍：封包', { exact: true }).waitFor();
+  assert.doesNotMatch(await dialog.innerText(), /Ch1/);
   const extend = action(page, 'api-extend');
   await extend.scrollIntoViewIfNeeded();
   await extend.click({ trial: true });

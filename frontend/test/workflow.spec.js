@@ -127,7 +127,7 @@ for (const size of sizes) test('one generate click, string IDs and server-owned 
   assert.equal(postCount(), 0);
   r.model.beforeReply = () => { throw new GeminiUnavailable('離線測試：模型暫時無法使用', 503, 0); };
   await generate.click();
-  await page.getByRole('alert').filter({ hasText: '暫時無法產生計畫，已保留設定' }).waitFor();
+  await page.getByRole('alert').filter({ hasText: '暫時無法產生計畫（HTTP 503），已保留設定' }).waitFor();
   assert.equal(postCount(), 1);
   assert.equal(await generate.innerText(), '再試產生計畫');
   const attempt = r.requests.find(req => req.method() === 'POST' && req.url().endsWith('/api/plans'));
@@ -138,25 +138,28 @@ for (const size of sizes) test('one generate click, string IDs and server-owned 
   await page.locator('[data-include="' + B + '"]').check();
   const gate = Promise.withResolvers();
   r.model.beforeReply = () => gate.promise;
-  const generated = page.waitForResponse(res => res.url().endsWith('/api/plans') && res.request().method() === 'POST' && res.ok());
+  let generated;
   await generate.click();
   try {
-    await page.locator('[data-planning-progress]').filter({ hasText: '分析每週學習需求' }).waitFor();
-    await assertPending(generate, '產生中…');
+    await page.getByRole('dialog').locator('[data-planning-progress]').filter({ hasText: '分析每週需求' }).waitFor();
+    const pending = page.locator('[data-action="finish-setup"]');
+    assert.ok(await pending.isHidden());
+    assert.ok(await pending.isDisabled());
     assert.ok(await action(page, 'back-availability').isDisabled());
     assert.equal(await page.getByRole('alert').count(), 0);
-    await generate.dispatchEvent('click', { detail: 2 });
+    await pending.dispatchEvent('click', { detail: 2 });
     await page.locator('#plan-scope-form').evaluate(form => form.requestSubmit());
     await page.keyboard.press('Enter');
     assert.equal(postCount(), 2);
     await shot('14-generation-progress');
     await shot('ux-wp1/after/generation-pending');
+    generated = page.waitForResponse(res => res.url().endsWith('/api/plans') && res.request().method() === 'POST' && res.ok());
   } finally { gate.resolve(); }
   const res = await generated;
   const plan = await res.json();
   assert.deepEqual(res.request().postDataJSON(), { user_id, scope });
   assert.equal(postCount(), 2);
-  await page.getByRole('heading',{name:'今日安排'}).waitFor();
+  await page.locator('.today-dashboard h1').waitFor();
   await action(page, 'open-settings').click();
   assert.equal(await settings.locator('.account-card').evaluate(el => el.open), false);
   assert.equal(await page.evaluate(() => Syllabus.userId()), user_id);
@@ -187,7 +190,7 @@ for (const size of sizes) test('one generate click, string IDs and server-owned 
   assert.equal(await page.locator('[data-action=api-adjust]').count(), 1);
   await shot('17-completion-feedback');
   await page.getByText('重排剩餘任務', { exact: true }).click();
-  await page.getByRole('heading',{name:'今日安排'}).waitFor();
+  await page.locator('.today-dashboard h1').waitFor();
   await nav(page,'progress');
   await shot('18-progress-and-review');
   await nav(page,'calendar');

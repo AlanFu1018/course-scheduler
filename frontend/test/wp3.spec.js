@@ -64,6 +64,7 @@ for (const size of sizes) test('repair a saved course in place and edit weekly t
   await repair.click();
   await weight.waitFor();
   assert.ok(await focused(weight));
+  await dialog.getByText('依授課主題推估，可修改', { exact: true }).waitFor();
   await dialog.locator('.modal').evaluate(el => { el.scrollTop = 0; });
   await shot('review');
   const secondWeight = page.locator('[data-review-path="assessments.1.weight.value"]');

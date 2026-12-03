@@ -90,13 +90,18 @@ function apiTaskDialog(id, blockId, submitted = {}, whole = false) {
   const fields = ["difficulty", "understanding"].map((name, i) => `<label class="field">${i ? "理解程度" : "實際難度"}（1 低，5 高）
     <select name="${name}">${[1, 2, 3, 4, 5].map(n => `<option ${n === (submitted[name] ?? 3) ? "selected" : ""}>${n}</option>`).join("")}</select></label>`).join("");
   const overdue = detail && reportable(task) && task.status === "missed" && task.deadline < dateInputValue();
-  const end = state.planningInput?.courses.find(c => c.course_key === task.course_key)?.end_date;
+  const course = state.planningInput?.courses.find(c => c.course_key === task.course_key);
+  const end = course?.end_date;
+  const catalog = course?.chapters ?? Object.values(state.importedSections).find(s => s.course_key === task.course_key)
+    ?.syllabus?.course?.textbook?.chapters ?? [];
+  const titles = catalog.filter(c => task.chapters?.includes(c.id) && c.title && c.title !== c.id).map(c => c.title);
   const first = blocks.find(b => reportable(task, b));
   const affected = all.filter(b => b.status !== "done");
   openDynamicModal(`<dialog class="modal-backdrop"><section class="modal course-picker stack">
     <div class="row-between"><div><div class="eyebrow">${detail ? "任務詳情" : whole ? "回報整項任務" : "回報這個時段"}</div>
     <h2 class="section-title">${escapeHtml(studentPlanText(task.title))}</h2></div><button class="btn ghost" data-action="close-modal">關閉</button></div>
     <strong>${escapeHtml(courseName(task.course_key))}</strong>
+    ${titles.length ? `<p>本次範圍：${escapeHtml(titles.join("、"))}</p>` : ""}
     <div class="detail-pairs"><span>任務總長<strong>${task.estimate.minutes} 分鐘</strong></span><span>時段進度<strong>${taskProgress(blocks)}</strong></span>
     ${block ? `<span>回報時段<strong>${escapeHtml(blockLabel(block))}</strong></span>` : ""}</div>
     ${detail ? `<p class="small muted">${escapeHtml(studentPlanText(task.pending_reason || task.reason))}・${escapeHtml(task.deadline)} 截止</p>

@@ -173,6 +173,7 @@ const Syllabus = (() => {
       return `<button class="btn secondary small-btn" type="button" data-action="jump-review" data-missing="${escapeHtml(m.field)}" data-field="${escapeHtml(path)}">${escapeHtml(missingLabel(m.message))}</button>`;
     }).join("")}</section>` : '<span class="status confirmed">已可排程</span>'}
       ${dates}
+      ${draft.course.textbook.chapters_meta?.status === "estimated" ? '<p>教材章節與學習單元 <small class="status warning">依授課主題推估，可修改</small></p>' : ""}
       <details><summary>評量</summary>${assessments || "<p>課綱未列評量。</p>"}</details>
       <details><summary>評分方式</summary>${grading || "<p>課綱未列評分比例。</p>"}</details>
       <details><summary>逐週進度</summary>${weeks || "<p>課綱未列逐週進度。</p>"}</details>

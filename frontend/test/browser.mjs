@@ -12,7 +12,11 @@ after(async () => { await sharedBrowser?.close(); });
 
 export const sizes = [{ width: 390, height: 844 }, { width: 1440, height: 900 }];
 export const action = (page, name) => page.locator('[data-action="' + name + '"]:visible').first();
-export const nav = (page, name) => page.locator('[data-nav="' + name + '"]:visible').first().click();
+export async function nav(page, name) {
+  const rail = page.locator('.sidebar-rail');
+  if (await rail.isVisible()) await rail.hover();
+  await page.locator('[data-nav="' + name + '"]:visible').first().click();
+}
 export async function browserCase(t, viewport, workers = false, hasTouch = false) {
   const r = await release(t);
   const browser = sharedBrowser ??= await chromium.launch({ headless: true,

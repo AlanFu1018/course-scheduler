@@ -23,7 +23,7 @@ for (const size of sizes) test('semester registration prepares a previously save
   };
 
   await chooseTerm('1152');
-  await next.click();
+  assert.ok(await next.isDisabled());
   assert.ok(await start.evaluate(input => input.validity.valueMissing));
   await start.fill('2027-02-15');
   await end.fill('2027-06-20');
@@ -46,7 +46,7 @@ for (const size of sizes) test('semester registration prepares a previously save
   assert.equal(await end.inputValue(), '');
   await start.fill(scope.from);
   await end.fill('2026-09-06');
-  await next.click();
+  assert.ok(await next.isDisabled());
   assert.ok(await end.evaluate(input => input.validity.rangeUnderflow));
   await end.fill('');
   await end.blur();

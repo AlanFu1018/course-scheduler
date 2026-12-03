@@ -33,11 +33,13 @@ for (const size of sizes) {
     await action(page, 'profile-next').click();
     await page.locator('.timetable-page').waitFor();
     if (size.width > 900) {
+      await page.locator('.sidebar-rail').hover();
       assert.ok(await page.locator('[data-stage="3"]').isDisabled());
       await page.locator('[data-stage="1"]').click();
       await page.locator('#profile-form').waitFor();
       await r.shot('ux-wp1/after/sidebar-back');
       await page.reload();
+      await page.locator('.sidebar-rail').hover();
       await page.locator('[data-stage="2"]').click();
       await page.locator('.timetable-page').waitFor();
     } else {
@@ -120,7 +122,7 @@ for (const size of sizes) {
     try {
       assert.equal((await request).method(), 'GET');
       await assertPending(reviewRetry, '正在取得課綱…');
-      assert.ok(await action(page, 'back-syllabus-picker').isDisabled());
+      assert.ok(await action(page, 'back-syllabus-picker').isEnabled());
       assert.equal(await page.getByText('暫時無法取得課綱，請再試一次。').count(), 0);
       await reviewRetry.dispatchEvent('click', { detail: 2 });
       await page.locator('#syllabus-review-form').evaluate(form => form.requestSubmit());
@@ -173,7 +175,7 @@ for (const size of sizes) {
     const writes = () => r.requests.filter(req => req.method() === 'PUT' && req.url().endsWith('/api/v1/user-state')).length;
     assert.equal(writes(), 1);
     await retry.click();
-    await page.getByRole('heading', { name: '今日安排' }).waitFor();
+    await page.locator('.today-dashboard h1').waitFor();
     assert.equal(writes(), 1);
     assert.equal((await r.get('v1/user-state')).state.user.availability.length, 2);
   });

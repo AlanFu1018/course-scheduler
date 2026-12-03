@@ -36,13 +36,17 @@ const array = (items: object) => ({ type: 'array', items });
 const object = (properties: Record<string, object>) => ({
   type: 'object', properties, required: Object.keys(properties), additionalProperties: false,
 });
-const batchSchema = (focusIds: string[]) => object({ tasks: array(object({
-  focus_id: { ...string, enum: focusIds },
-  course_key: string, assessment_id: { type: ['string', 'null'] },
-  type: { ...string, enum: taskTypes }, phase: { ...string, enum: phases },
-  title: string, chapters: array(string), deadline: string, priority: number, reason: string,
-  estimate: object({ base_minutes: number, difficulty_mult: number, familiarity_mult: number, speed_factor: number }),
-})) });
+function batchSchema(focusIds: string[], courses: Course[]) {
+  const ids = [...new Set(courses.flatMap(c => c.course.textbook.chapters.map(ch => ch.id)))];
+  const chapters = ids.length ? array({ ...string, enum: ids }) : { ...array(string), maxItems: 0 };
+  return object({ tasks: array(object({
+    focus_id: { ...string, enum: focusIds },
+    course_key: string, assessment_id: { type: ['string', 'null'] },
+    type: { ...string, enum: taskTypes }, phase: { ...string, enum: phases },
+    title: string, chapters, deadline: string, priority: number, reason: string,
+    estimate: object({ base_minutes: number, difficulty_mult: number, familiarity_mult: number, speed_factor: number }),
+  })) });
+}
 
 function text(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
@@ -71,8 +75,12 @@ function validateTask(task: TaskDraft, courses: Course[], scope: Scope, log: Pla
     check(course && taskTypes.includes(task.type) && phases.includes(task.phase), '任務課程、類型或階段無效');
     const assessment = course.assessments.find(item => item.id === task.assessment_id);
     check(task.assessment_id === null || assessment, '任務引用了未知評量');
-    check(Array.isArray(task.chapters) && task.chapters.every(id => course.course.textbook.chapters.some(chapter => chapter.id === id)),
-      '任務引用了未知章節');
+    check(Array.isArray(task.chapters) && task.chapters.every(id => typeof id === 'string'), '任務章節必須為字串清單');
+    const chapters = task.chapters.filter(id => {
+      const known = course.course.textbook.chapters.some(chapter => chapter.id === id);
+      if (!known) log?.(`${task.title}：移除未知章節 ${id}`);
+      return known;
+    });
     const earliest = course.start_date > scope.from ? course.start_date : scope.from;
     const limit = assessment ? assessmentDeadline(assessment) : course.end_date;
     const latest = limit < course.end_date ? limit : course.end_date;
@@ -96,7 +104,7 @@ function validateTask(task: TaskDraft, courses: Course[], scope: Scope, log: Pla
     }
     return {
       course_key: task.course_key, assessment_id: task.assessment_id, type, phase,
-      title: task.title, chapters: task.chapters, deadline: task.deadline, priority: task.priority, reason: task.reason,
+      title: task.title, chapters, deadline: task.deadline, priority: task.priority, reason: task.reason,
       estimate: { base_minutes, difficulty_mult, familiarity_mult, speed_factor },
     };
 }
@@ -275,11 +283,12 @@ export async function generateTaskDraft(input: PlanningInput, scope: Scope, llm:
     const rows = await run.step(`tasks-${i}`, () => generateValidated(llm, run.log, prompt(
       '依整體分析產生本批各週的具體任務，每項任務引用 batch_focus 的 focus_id（id），並根據該重點的 topic 設計具體內容；每個 id 至少有一項任務，可以拆成多項。依目標成績、掌握度、難度與學習速度估算達成目標所需的時間，填寫估時四參數。基準可參考閱讀60分鐘、複習45分鐘。允許預習及補讀。優先度0到1。日常任務 assessment_id 為 null。past_exam / mock_exam / final_review 只用於考試；報告、作品發表、專題的準備用 review、examples 或 homework。考試期限最晚前一天。專門備考限考前14天，sprint 限考前保留期。避免重複先前任務。', {
         deadline_rule: 'deadline 可早於重點所屬週，必須落在規劃起日之後（含當日）及課程期限內。評量任務最晚是 latest_task_deadline。一般任務期限最晚是課程結束日。',
+        chapter_rule: 'chapters 只能填該任務課程 courses[].course.textbook.chapters 的 id，依任務內容挑選；無法對應時給空陣列。',
         study_unit_guidance: `將同一重點的短活動組成可連續學習的任務，例如閱讀加例題。一般每段至少 ${minimumStudyMinutes} 分鐘，依實際內容估時。`,
         ...completed, scope, batch, batch_focus: focuses, outline,
         courses: batchCourses, user_courses: states.filter(state => batchCourses.some(c => c.course_key === state.course_key)),
         previous_tasks: tasks.map(t => ({ course_key: t.course_key, title: t.title, focus_id: focusesById[t.task_id].id, target_week: focusesById[t.task_id].from })),
-      }), batchSchema(focuses.map(f => f.id)), response => {
+      }), batchSchema(focuses.map(f => f.id), batchCourses), response => {
         const raw = (response as { tasks?: (TaskDraft & {focus_id: string})[] } | null)?.tasks;
         check(Array.isArray(raw), '模型回應缺少任務清單');
         const errors: string[] = [];

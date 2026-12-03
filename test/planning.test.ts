@@ -417,6 +417,32 @@ async function capacityFixture() {
   return { input, courses, scope: { from: '2026-09-12', to: '2026-09-26', course_keys: courses.map(c => c.course_key) } };
 }
 
+for (const empty of [false, true]) test(`batch schema and per-course chapter filtering (empty=${empty})`, async () => {
+  const { input, courses, scope } = await capacityFixture();
+  scope.to = scope.from;
+  for (const [i, course] of courses.entries()) {
+    course.course.textbook.chapters = empty ? [] : [{ id: 'shared' }, { id: 'unit' + i }];
+  }
+  const course_key = courses[0].course_key;
+  const logs: string[] = [];
+  let batchCalls = 0;
+  const result = await generateInitialPlan(input, scope, { model: 'fake', async generate(prompt, schema) {
+    const data = JSON.parse(prompt.split('\n')[1]);
+    if (data.weeks) return { weeks: [{ from: scope.from, focus: [{ course_key, topic: '機率' }] }] };
+    batchCalls++;
+    const batch = schema as { properties: { tasks: { items: { properties: { chapters: object } } } } };
+    const { chapters } = batch.properties.tasks.items.properties;
+    assert.deepEqual(chapters, empty ? { type: 'array', items: { type: 'string' }, maxItems: 0 }
+      : { type: 'array', items: { type: 'string', enum: ['shared', 'unit0', 'unit1'] } });
+    return { tasks: [{ ...draft, course_key, assessment_id: null, title: '機率', focus_id: data.batch_focus[0].id,
+      chapters: ['unit0', 'unit1', 'Chapter 3'], deadline: scope.from }] };
+  } }, new Date(), { step: (_, fn) => fn(), progress() {}, log: message => logs.push(message) });
+  assert.equal(batchCalls, 1);
+  assert.deepEqual(result.tasks[0].chapters, empty ? [] : ['unit0']);
+  assert.ok(logs.includes('機率：移除未知章節 unit1'));
+  assert.ok(logs.includes('機率：移除未知章節 Chapter 3'));
+});
+
 test('the first batch normalizes exam preparation types and sprint phases while preserving estimates', async () => {
   const { input, courses: [course], scope } = await capacityFixture();
   course.assessments.push(
