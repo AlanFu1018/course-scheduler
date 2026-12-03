@@ -891,7 +891,8 @@ function weekBlocksByHour(day, date) {
       : item.title;
     return [{ type: item.type, time: item.type === "custom" ? customActivityTime(item) || time : time, title }];
   });
-  const tasks = state.plan.schedule_blocks.filter(b => b.date === date && b.status !== "cancelled").map(block => {
+  const tasks = state.plan.schedule_blocks.filter(b => b.date === date && (b.status !== 'cancelled'
+    || (b.released_by_completion && state.plan.tasks.some(t => t.task_id === b.task_id && t.status === 'done')))).map(block => {
     const task = state.plan.tasks.find(t => t.task_id === block.task_id);
     return { type: "study", time: block.start_time + "–" + block.end_time, title: studentPlanText(task?.title || "讀書時段"), task, block };
   });
@@ -913,10 +914,11 @@ function weekBlocksByHour(day, date) {
 function weekBlock(item) {
   const time = `${clockFromMinutes(item.start)}–${clockFromMinutes(item.end)}`;
   const done = item.block?.status === "done";
-  const label = escapeHtml([time, item.task && courseName(item.task.course_key), item.title, done && "已完成"].filter(Boolean).join("・"));
+  const completedTask = item.task?.status === "done";
+  const label = escapeHtml([time, item.task && courseName(item.task.course_key), item.title, completedTask ? "任務已完成" : done && "已完成"].filter(Boolean).join("・"));
   const compact = item.length < 1 || item.type === "course";
-  const style = `class="week-block ${item.type}${compact ? " compact" : ""}${done ? " done" : ""}" style="--block-offset:${item.offset};--block-length:${item.length}" title="${label}"`;
-  const content = `<strong>${escapeHtml(item.title)}</strong>${compact ? "" : `<span class="week-block-time">${time}</span>`}`;
+  const style = `class="week-block ${item.type}${compact ? " compact" : ""}${done ? " done" : ""}${completedTask ? " task-completed" : ""}" style="--block-offset:${item.offset};--block-length:${item.length}" title="${label}"`;
+  const content = `<strong>${escapeHtml(item.title)}</strong>${completedTask ? '<span class="week-task-status">任務已完成</span>' : compact ? "" : `<span class="week-block-time">${time}</span>`}`;
   if (item.block) {
     return `<button type="button" ${style} data-action="api-detail" data-id="${escapeHtml(item.block.task_id)}" data-block="${escapeHtml(item.block.block_id)}" aria-label="${label}">${content}</button>`;
   }
@@ -1718,11 +1720,16 @@ function handleActionButton(actionButton) {
     },
     "api-latest": () => loadLatest(true),
     "next-block": () => apiTaskDialog(id, actionButton.dataset.block),
-    "whole-report": () => apiTaskDialog(id, null, {}, true),
     "change-minutes": () => {
       const input = actionButton.form.elements.actual_minutes;
       input.value = Math.min(Number(input.max), Math.max(Number(input.min), (input.valueAsNumber || 0) + Number(actionButton.dataset.delta)));
     },
+    "progress-report": () => apiTaskDialog(id),
+    "progress-full": () => {
+      const input = document.querySelector('#api-progress [name=cumulative_completion_percent]');
+      input.value = '100'; syncProgressInput(input);
+    },
+    "api-progress-report": () => taskMutation(action, actionButton),
     "api-detail": () => apiTaskDialog(id, actionButton.dataset.block),
     "api-report": () => taskMutation(action, actionButton),
     "api-skip": () => taskMutation(action, actionButton),
@@ -2000,6 +2007,7 @@ document.addEventListener("change", async (event) => {
 });
 
 document.addEventListener("input", (event) => {
+  if (event.target.closest('#api-progress')) { syncProgressInput(event.target); return; }
   if (event.target.matches("#semester-start, #semester-end")) {
     const form = event.target.form;
     form.querySelector("#semester-end-hint").textContent = semesterEndHint(form.querySelector("#semester-start").value, form.querySelector("#semester-end").value);
@@ -2183,7 +2191,7 @@ document.addEventListener("keydown", (event) => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=141", { updateViaCache: "none" })
+    navigator.serviceWorker.register("./sw.js?v=142", { updateViaCache: "none" })
       .then(registration => registration.update())
       .catch(() => {});
   });

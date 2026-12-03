@@ -1283,6 +1283,12 @@ button.agenda-row { width: 100%; cursor: pointer; }
 .week-table button.week-block { cursor: pointer; }
 .week-table button.week-block:hover { background: var(--sq-event-50); }
 .week-table button.week-block:focus-visible { outline: 2px solid var(--sq-pine-text); outline-offset: -3px; }
+.week-table .week-block.task-completed { filter: grayscale(1); opacity: .55; }
+.week-table .week-block.task-completed:hover,
+.week-table .week-block.task-completed:focus-visible { opacity: .8; }
+.week-task-status { font-weight: 700; }
+.progress-task-dialog > p, #api-progress p { margin: 0; }
+#api-progress [data-progress-notice]:empty { display: none; }
 .week-pagination-actions { min-width: 0; flex-wrap: wrap; }
 .week-page-numbers { min-width: 0; overflow-x: auto; }
 .week-page-number { flex-shrink: 0; }
@@ -1776,8 +1782,9 @@ html[data-view-mode="desktop"] :is(.modal,.course-picker) { border-radius: 24px;
 html[data-view-mode="desktop"] .settings-modal:has(.settings-links) { width: min(920px,100%); grid-template-columns: repeat(2,minmax(0,1fr)); align-content: start; align-items: start; gap: 20px 28px; padding: 28px 32px; }
 html[data-view-mode="desktop"] .settings-modal:has(.settings-links) > .row-between { grid-column: 1 / -1; border-bottom: 1px solid var(--sq-line); padding-bottom: 16px; }
 html[data-view-mode="desktop"] .settings-modal .restart-settings { justify-self: start; }
-html[data-view-mode="desktop"] #api-completion { grid-template-columns: repeat(2,minmax(0,1fr)); }
-html[data-view-mode="desktop"] #api-completion :is(.report-duration, .btn.primary, [data-operation-line]) { grid-column: 1 / -1; }
+.report-ratings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+#api-progress [data-progress-slider] { width: 100%; accent-color: var(--sq-pine); }
+#api-progress [data-progress-notice]:not(:empty) { color: var(--sq-ink-2); font-size: 14px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; }
   .mascot-track, .mascot-toggle { display: none; }

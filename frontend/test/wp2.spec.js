@@ -65,7 +65,7 @@ for (const size of sizes) test('planning choices and block reporting at ' + size
   const plan = await r.get('plans/latest');
   const task = plan.tasks.find(t => t.course_key === A && t.estimate.minutes === 60);
   const blocks = plan.schedule_blocks.filter(b => b.task_id === task.task_id).sort((a, b) => a.start_time.localeCompare(b.start_time));
-  const [first, next] = blocks;
+  const [first] = blocks;
   assert.equal(await hero.getAttribute('data-block'), first.block_id);
   assert.equal(await page.locator('.content .btn.primary:visible').count(), 1);
   assert.ok(await hero.evaluate(el => {
@@ -75,21 +75,23 @@ for (const size of sizes) test('planning choices and block reporting at ' + size
   assert.equal(await page.locator('[data-plan-tools], [data-action=api-adjust], [data-action=whole-report]').count(), 0);
   await shot('today');
   await hero.click();
-  assert.match(await dialog.innerText(), /回報這個時段/);
+  assert.match(await dialog.innerText(), /回報進度/);
   assert.ok((await dialog.innerText()).includes(timeRange(first)));
-  assert.equal(await dialog.locator('[name=actual_minutes]').inputValue(), '30');
+  const minutes = dialog.locator('[name=actual_minutes]');
+  assert.equal(await minutes.inputValue(), '');
+  assert.equal(await dialog.locator('#api-progress').getAttribute('data-block'), first.block_id);
   assert.ok(await dialog.locator('.report-actions').evaluate(row => {
     const bounds = row.getBoundingClientRect();
     return [...row.children].every(button => {
       const rect = button.getBoundingClientRect();
       return rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1;
     });
-  }), 'both report actions fit within the dialog');
+  }), 'report actions fit within the dialog');
+  await minutes.fill('30');
   await dialog.getByRole('button', { name: '增加五分鐘' }).click();
-  assert.equal(await dialog.locator('[name=actual_minutes]').inputValue(), '35');
+  assert.equal(await minutes.inputValue(), '35');
   await dialog.getByRole('button', { name: '減少五分鐘' }).click();
-  assert.equal(await dialog.locator('[name=actual_minutes]').inputValue(), '30');
-  assert.equal(await action(page, 'api-report').getAttribute('data-block'), first.block_id);
+  assert.equal(await minutes.inputValue(), '30');
   assert.equal(await page.locator('[data-action=whole-report]').count(), 0);
   await shot('block-report');
   await action(page, 'close-modal').click();
@@ -103,7 +105,7 @@ for (const size of sizes) test('planning choices and block reporting at ' + size
   assert.equal(await shortBlock.evaluate(el => getComputedStyle(el).borderLeftWidth), '0px');
   assert.equal((await shortBlock.boundingBox()).height, size.width === 390 ? 16 : 17);
   await shortBlock.click();
-  assert.equal(await action(page, 'api-report').getAttribute('data-block'), first.block_id);
+  assert.equal(await dialog.locator('#api-progress').getAttribute('data-block'), first.block_id);
   await action(page, 'close-modal').click();
   await page.evaluate(() => scrollTo(0, 0));
   await shot('plan');
@@ -121,36 +123,35 @@ for (const size of sizes) test('planning choices and block reporting at ' + size
   assert.equal(await page.locator('[data-plan-tools], [data-action=whole-report]').count(), 0);
   const detail = page.locator('.task-main[data-id="' + task.task_id + '"]');
   await detail.click();
-  assert.equal(await page.locator('#api-completion').count(), 0);
+  assert.equal(await page.locator('#api-progress').count(), 1);
+  assert.equal(await dialog.locator('[data-action=progress-report], [data-action=whole-report]').count(), 0);
   await shot('task-detail');
-  await action(page, 'whole-report').click();
-  const affected = dialog.locator('li');
-  const label = block => block.date + ' ' + timeRange(block);
-  assert.deepEqual(await affected.allInnerTexts(), blocks.map(label));
-  await shot('whole-report');
   await action(page, 'close-modal').click();
   await nav(page, 'today');
   await hero.click();
   const submit = async () => {
     const sent = page.waitForResponse(res => res.url().endsWith('/completions'));
-    await action(page, 'api-report').click();
+    await action(page, 'api-progress-report').click();
     const response = await sent;
     assert.equal(response.status(), 200);
     await dialog.waitFor({ state: 'detached' });
     return response.request().postDataJSON();
   };
-  assert.equal((await submit()).block_id, first.block_id);
-  assert.equal(await hero.getAttribute('data-block'), next.block_id);
+  await dialog.locator('[name=cumulative_completion_percent]').fill('50');
+  await dialog.locator('[name=actual_minutes]').fill('30');
+  assert.equal((await submit()).block_id, undefined);
+  assert.equal(await hero.getAttribute('data-block'), first.block_id);
   await nav(page, 'progress');
-  assert.match(await detail.innerText(), /已完成 1／2 段/);
+  assert.match(await detail.innerText(), /累計完成 50%/);
   assert.match(await page.locator('.review-metrics').innerText(), /30 分鐘/);
   await shot('progress');
   await detail.click();
-  await action(page, 'whole-report').click();
-  assert.deepEqual(await affected.allInnerTexts(), [label(next)]);
+  assert.equal(await dialog.locator('[name=cumulative_completion_percent]').inputValue(), '50');
   assert.equal(await dialog.locator('[name=actual_minutes]').inputValue(), '30');
+  await dialog.locator('[name=cumulative_completion_percent]').fill('100');
+  assert.equal(await action(page, 'api-progress-report').innerText(), '標記完成');
   assert.equal((await submit()).block_id, undefined);
-  assert.match(await detail.innerText(), /已完成 2／2 段/);
+  assert.match(await detail.innerText(), /累計完成 100%/);
   assert.match(await page.locator('.review-metrics').innerText(), /60 分鐘/);
   await r.edit(({ user }) => {
     user.availability[0].weekly_slots[0].end_time = '19:30';

@@ -22,6 +22,16 @@ const today = '2026-11-22', yesterday = '2026-11-21', tomorrow = '2026-11-23';
 const user_id = 'student', plan_id = 'original';
 const options = { now, trigger: 'completion_feedback' as const, trigger_ref: 'reported' };
 
+test('explicit cumulative progress controls remaining work across repeated adjustments', () => {
+  const original = task('percent', { completions: [{ cumulative_completion_percent: 25,
+    completed_at: now.toISOString(), request_id: 'percent-1' }] });
+  const done = block(original.task_id, yesterday, '10:00', '10:30', 'done');
+  const first = generateAdjustedPlan(input(), plan([original], [done]), options);
+  assert.equal(first.tasks[0].remaining_minutes, 45);
+  const second = generateAdjustedPlan(input(), first, options);
+  assert.equal(second.tasks[0].remaining_minutes, 45);
+});
+
 function input(): PlanningInput {
   const keys = ['math', 'english'];
   return {
@@ -36,6 +46,20 @@ function input(): PlanningInput {
       difficulty: 3, target_grade: 80, chapter_mastery: {}, speed: { default: { factor: 1, samples: 0 }, by_task_type: {} } })),
   };
 }
+
+test('released completion history survives adjustment without reserving its time', () => {
+  const completed = task('completed', { status: 'done' });
+  const next = task('next');
+  const released = { ...block(completed.task_id, today, '00:31', '01:31', 'cancelled', true), released_by_completion: true };
+  const adjusted = generateAdjustedPlan(input(), plan([completed, next], [released]), options);
+  assert.ok('schedule_blocks' in adjusted);
+  assert.deepEqual(adjusted.schedule_blocks.find(b => b.block_id === released.block_id), released);
+  const placed = adjusted.schedule_blocks.find(b => b.task_id === next.task_id)!;
+  assert.equal(placed.start_time, '00:31');
+  assert.equal(placed.date, today);
+  const again = generateAdjustedPlan(input(), adjusted, options);
+  assert.equal(again.schedule_blocks.filter(b => b.block_id === released.block_id).length, 1);
+});
 
 function task(task_id: string, fields: Partial<Task> = {}): Task {
   return { task_id, user_id, plan_id, title: task_id, course_key: 'math', assessment_id: null, chapters: ['Ch1'],

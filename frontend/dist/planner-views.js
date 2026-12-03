@@ -123,21 +123,87 @@ function taskProgress(blocks) {
   return blocks.length ? `已完成 ${blocks.filter(b => b.status === "done").length}／${blocks.length} 段` : "尚未安排時段";
 }
 
+function taskCompletionPercent(task, activeBlocks) {
+  const reported = [...(task.completions || [])].reverse().find(c => c.cumulative_completion_percent != null);
+  if (reported) return reported.cumulative_completion_percent;
+  if (task.status === 'done') return 100;
+  const blocks = activeBlocks || taskBlocks(task.task_id).filter(b => b.status !== 'cancelled');
+  const duration = b => minutesFromClock(b.end_time) - minutesFromClock(b.start_time);
+  return Math.min(99, Math.round(blocks.filter(b => b.status === 'done').reduce((s, b) => s + duration(b), 0)
+    / Math.max(1, task.estimate.minutes) * 100));
+}
+
+function canReportProgress(task) {
+  return !state.historical && !state.needsRefresh && !['skipped', 'superseded'].includes(task.status);
+}
+
+function progressReportForm(task, blockId, submitted = {}) {
+  const previous = taskCompletionPercent(task);
+  const value = submitted.cumulative_completion_percent ?? previous;
+  const latestValue = (name, fallback) => {
+    if (Object.hasOwn(submitted, name)) return submitted[name] ?? '';
+    return [...(task.completions || [])].reverse().find(c => c[name] != null)?.[name] ?? fallback;
+  };
+  const ratings = [
+    ['difficulty', '實際難度', ['很輕鬆', '容易', '普通', '有挑戰', '很困難']],
+    ['understanding', '理解程度', ['還不懂', '有點懂', '大致懂', '很清楚', '能教別人']],
+  ];
+  const fields = ratings.map(([name, label, choices]) => {
+    let selected = latestValue(name, 3);
+    if (selected && typeof selected === 'object') {
+      const scores = Object.values(selected);
+      selected = selected._all ?? Math.round(scores.reduce((sum, n) => sum + n, 0) / scores.length);
+    }
+    return `<label class="field">${label}（選填）
+      <select name="${name}"><option value="" ${selected === '' ? 'selected' : ''}>不填寫</option>${choices.map((text, i) => `<option value="${i + 1}" ${i + 1 === Number(selected) ? 'selected' : ''}>${i + 1}・${text}</option>`).join('')}</select></label>`;
+  }).join('');
+  return `<form id="api-progress" class="stack" data-block="${escapeHtml(blockId || '')}" data-request-id="${escapeHtml(submitted.request_id || crypto.randomUUID())}" data-previous="${previous}">
+      <label class="field report-percent">這項任務目前累計完成多少？<span class="row"><input required type="number" inputmode="numeric" name="cumulative_completion_percent" min="0" max="100" step="1" value="${escapeHtml(value)}" aria-describedby="progress-help">%</span></label>
+      <input type="range" data-progress-slider min="0" max="100" step="1" value="${escapeHtml(value)}" aria-label="累計完成度">
+      <p id="progress-help" class="small muted">填整項任務目前的累計完成度。例如上次 45%，這次做到 60%，請填 60%。不必填讀書時間。</p>
+      <button type="button" class="btn secondary" data-action="progress-full">已全部完成，填入 100%</button>
+      <div class="field report-duration"><label for="actual-minutes">這次實際讀了幾分鐘？（選填）</label>
+        <div class="minute-stepper"><button type="button" class="btn secondary" data-action="change-minutes" data-delta="-5" aria-label="減少五分鐘">−5</button>
+          <input id="actual-minutes" type="number" inputmode="numeric" name="actual_minutes" min="1" max="1440" step="1" value="${escapeHtml(latestValue('actual_minutes', ''))}">
+          <button type="button" class="btn secondary" data-action="change-minutes" data-delta="5" aria-label="增加五分鐘">+5</button></div></div>
+      <div class="report-ratings">${fields}</div>
+      <p data-progress-notice role="status"></p>
+      <div class="report-actions"><button type="button" class="btn secondary" data-action="close-modal">取消</button>
+        <button type="submit" class="btn primary" data-action="api-progress-report" data-id="${escapeHtml(task.task_id)}">紀錄進度</button></div>
+    </form>`;
+}
+
+function syncProgressInput(input) {
+  const form = input.closest('#api-progress');
+  if (!form) return;
+  const number = form.elements.cumulative_completion_percent;
+  const slider = form.querySelector('[data-progress-slider]');
+  if (input === slider) number.value = slider.value;
+  else if (number.value !== '' && number.validity.valid) slider.value = number.value;
+  const done = number.value !== '' && Number(number.value) === 100;
+  form.querySelector('[data-action=api-progress-report]').textContent = done ? '標記完成' : '紀錄進度';
+  form.querySelector('[data-progress-notice]').textContent = done ? '確認後任務會標為完成，並釋出尚未開始的未來安排。'
+    : Number(form.dataset.previous) === 100 ? '儲存後任務會重新列為待排，可重排剩餘工作。' : '';
+}
+
 function apiTaskCard(task, progressRow = false) {
   const blocks = taskBlocks(task.task_id).filter(b => b.status !== "cancelled");
   const next = blocks.find(b => b.status !== "done") || blocks[0];
   const overdue = task.status === "missed" && task.deadline < dateInputValue();
   const status = overdue ? "已逾期" : escapeHtml(statusText(task.status));
+  const percent = taskCompletionPercent(task, blocks);
+  const progress = `累計完成 ${percent}%<span class="mini-progress" aria-hidden="true"><span style="width:${percent}%"></span></span>`;
+  const reportButton = canReportProgress(task)
+    ? `<button class="btn secondary small-btn task-report" type="button" data-action="progress-report" data-id="${escapeHtml(task.task_id)}">回報進度</button>` : "";
   if (progressRow) return `<article class="task compact progress-task ${task.status === "done" ? "done" : ""}"><button class="task-main" data-action="api-detail" data-id="${escapeHtml(task.task_id)}">
     <span class="task-time">${next ? shortDateLabel(parseDateInput(next.date)) + "<br>" + escapeHtml(next.start_time) : "尚未排入"}</span>
     <span class="task-description"><strong>${escapeHtml(studentPlanText(task.title))}</strong><small>${escapeHtml(courseName(task.course_key))}</small></span>
-    <small class="task-estimate">≈ ${escapeHtml(task.estimate.minutes)} 分鐘</small><small class="task-segments">${taskProgress(blocks)}
-    ${blocks.length ? `<span class="mini-progress" aria-hidden="true"><span style="width:${100 * blocks.filter(b => b.status === "done").length / blocks.length}%"></span></span>` : ""}</small>
-    <span class="task-state">${status}</span></button></article>`;
+    <small class="task-estimate">≈ ${escapeHtml(task.estimate.minutes)} 分鐘</small><small class="task-segments">${progress}</small>
+    <span class="task-state">${status}</span></button>${reportButton}</article>`;
   return `<article class="task compact ${task.status === "done" ? "done" : ""}"><button class="task-main" data-action="api-detail" data-id="${escapeHtml(task.task_id)}">
     <span class="task-time">${next ? shortDateLabel(parseDateInput(next.date)) + "<br>" + escapeHtml(next.start_time) : "待排時間"}</span>
     <span><strong>${escapeHtml(studentPlanText(task.title))}</strong><small>${escapeHtml(courseName(task.course_key))}・${escapeHtml(task.estimate.minutes)} 分鐘</small>
-    <small>${taskProgress(blocks)}</small></span><span class="task-labels"><span class="task-state">${status}</span></span></button></article>`;
+    <small class="task-segments">${progress}</small></span><span class="task-labels"><span class="task-state">${status}</span></span></button>${reportButton}</article>`;
 }
 
 function reportable(task, block) {
@@ -145,59 +211,42 @@ function reportable(task, block) {
     && (!block || (!["done", "cancelled"].includes(block.status) && !(task.completions || []).some(c => c.block_id === block.block_id)));
 }
 
-function apiTaskDialog(id, blockId, submitted = {}, whole = false) {
+function apiTaskDialog(id, blockId, submitted = {}) {
   const task = state.plan.tasks.find(t => t.task_id === id);
+  if (!task) return;
   const all = taskBlocks(id);
   const blocks = all.filter(b => b.status !== "cancelled");
-  const block = blockId && all.find(b => b.block_id === blockId);
-  if (!task) return;
-  const detail = !block && !whole;
-  const duration = b => minutesFromClock(b.end_time) - minutesFromClock(b.start_time);
-  const reportedMinutes = blocks.filter(b => b.status === "done").reduce((sum, b) => sum + duration(b), 0);
-  const minutes = block ? duration(block) : Math.max(1, task.estimate.minutes - reportedMinutes);
-  const ratings = [
-    ["difficulty", "實際難度", ["很輕鬆", "容易", "普通", "有挑戰", "很困難"]],
-    ["understanding", "理解程度", ["還不懂", "有點懂", "大致懂", "很清楚", "能教別人"]],
-  ];
-  const fields = ratings.map(([name, label, choices]) => `<label class="field">${label}（1 低，5 高）
-    <select name="${name}">${choices.map((text, i) => `<option value="${i + 1}" ${i + 1 === Number(submitted[name] ?? 3) ? "selected" : ""}>${i + 1}・${text}</option>`).join("")}</select></label>`).join("");
-  const overdue = detail && reportable(task) && task.status === "missed" && task.deadline < dateInputValue();
+  const block = all.find(b => b.block_id === blockId);
+  const percent = taskCompletionPercent(task, blocks);
+  const editable = canReportProgress(task);
+  const overdue = editable && task.status === "missed" && task.deadline < dateInputValue();
   const course = state.planningInput?.courses.find(c => c.course_key === task.course_key);
   const end = course?.end_date;
   const catalog = course?.chapters ?? Object.values(state.importedSections).find(s => s.course_key === task.course_key)
     ?.syllabus?.course?.textbook?.chapters ?? [];
   const titles = catalog.filter(c => task.chapters?.includes(c.id) && c.title && c.title !== c.id).map(c => c.title);
-  const first = blocks.find(b => reportable(task, b));
-  const affected = all.filter(b => b.status !== "done");
-  const scopeText = titles.length ? `本次範圍：${escapeHtml(titles.join("、"))}` : "";
-  const completed = blocks.filter(b => b.status === "done").length;
-  openDynamicModal(`<dialog class="modal-backdrop"><section class="modal course-picker report-dialog stack">
-    <div class="row-between"><div><div class="eyebrow">${detail ? "任務詳情" : whole ? "回報整項任務" : "回報這個時段"}</div>
+  openDynamicModal(`<dialog class="modal-backdrop"><section class="modal course-picker report-dialog progress-task-dialog stack">
+    <div class="row-between"><div><div class="eyebrow">${editable ? '回報進度' : '任務詳情'}</div>
     <h2 class="section-title">${escapeHtml(studentPlanText(task.title))}</h2>
     <span class="report-course">■ ${escapeHtml(courseName(task.course_key))}</span></div>
-    <button class="dialog-close" data-action="close-modal" aria-label="關閉">${uiIcon("M6 6l12 12M18 6L6 18")}</button></div>
-    ${block ? `<section class="report-scope"><div class="row-between"><span>${scopeText || "回報時段"}</span><strong>${escapeHtml(blockLabel(block))}</strong></div>
-      <div class="row-between"><span>任務總長 ${task.estimate.minutes} 分鐘</span><span>${taskProgress(blocks)}</span></div>
-      <progress aria-label="已完成時段" value="${completed}" max="${Math.max(1,blocks.length)}"></progress></section>` :
-      `<div class="detail-pairs"><span>任務總長<strong>${task.estimate.minutes} 分鐘</strong></span><span>時段進度<strong>${taskProgress(blocks)}</strong></span></div>
-      ${scopeText ? `<p>${scopeText}</p>` : ""}`}
-    ${detail ? `<p class="small muted">${escapeHtml(studentPlanText(task.pending_reason || task.reason))}・${escapeHtml(task.deadline)} 截止</p>
-      ${blocks.map(b => `<button class="btn ${b === first ? "primary" : "secondary"}" data-action="api-detail" data-id="${escapeHtml(id)}" data-block="${escapeHtml(b.block_id)}">
-        ${reportable(task, b) ? "回報" : statusText(b.status)}　${escapeHtml(blockLabel(b))}</button>`).join("")}
-      ${reportable(task) ? `<button class="btn secondary" data-action="whole-report" data-id="${escapeHtml(id)}">完成整項任務</button>` : ""}` : ""}
-    ${whole ? `<div class="card soft"><strong>${affected.length ? "送出後，以下時段會一起標為完成" : "送出後，這項任務會標為完成"}</strong>
-      ${affected.length ? `<ul>${affected.map(b => `<li>${escapeHtml(blockLabel(b))}</li>`).join("")}</ul>` : ""}</div>` : ""}
+    <button type="button" class="dialog-close" data-action="close-modal" aria-label="關閉">${uiIcon("M6 6l12 12M18 6L6 18")}</button></div>
+    <section class="report-scope"><div class="row-between"><strong>累計完成 ${percent}%</strong>
+      <span>任務總長 ${escapeHtml(task.estimate.minutes)} 分鐘</span></div>
+      <progress aria-label="任務完成度" value="${percent}" max="100"></progress>
+      ${block ? `<div class="row-between"><span>${escapeHtml(blockLabel(block))}</span><span>${block.released_by_completion && block.status === "cancelled" ? "完成任務後已釋出" : escapeHtml(statusText(block.status))}</span></div>` : ""}
+      ${titles.length ? `<p>本次範圍：${escapeHtml(titles.join("、"))}</p>` : ""}</section>
     ${state.needsRefresh ? '<button class="btn primary" data-action="api-latest">載入最新計畫</button>' : ""}
-    ${block && block.status === "done" ? '<span class="status confirmed" role="status">這段已回報</span>' : ""}
-    ${block && block.status === "cancelled" ? '<span class="status warning">這個時段已取消</span>' : ""}
-    ${!detail && reportable(task, block) ? `<form id="api-completion" class="stack"><div class="field report-duration"><label for="actual-minutes">${whole ? "剩下的部分實際讀了幾分鐘？" : "這次實際讀了幾分鐘？"}</label>
-      <div class="minute-stepper"><button type="button" class="btn secondary" data-action="change-minutes" data-delta="-5" aria-label="減少五分鐘">−5</button><input id="actual-minutes" required type="number" name="actual_minutes" min="1" max="1440" step="1" value="${escapeHtml(submitted.actual_minutes ?? minutes)}"><button type="button" class="btn secondary" data-action="change-minutes" data-delta="5" aria-label="增加五分鐘">+5</button></div>
-      <small class="muted">${whole ? "已預填剩餘的預估時間" : "已預填這段的長度"}，可改為 1–1440 分鐘。</small></div>
-      ${fields}<div class="report-actions"><button type="button" class="btn secondary" data-action="close-modal">取消</button><button type="submit" class="btn primary" data-id="${escapeHtml(id)}" data-block="${escapeHtml(blockId || "")}" data-action="api-report">確認已完成${block ? "這一段" : "整項任務"}</button></div></form>` : ""}
+    ${editable ? progressReportForm(task, blockId, submitted) : ''}
+    <details><summary>排定時段與任務資訊</summary><p>${taskProgress(blocks)}</p>
+      <p class="small muted">${escapeHtml(studentPlanText(task.pending_reason || task.reason))}・${escapeHtml(task.deadline)} 截止</p>
+      ${all.map(b => `<p>${escapeHtml(blockLabel(b))} · ${b.released_by_completion && b.status === 'cancelled' ? '完成任務後已釋出' : escapeHtml(statusText(b.status))}</p>`).join('') || '<p>尚無排定時段</p>'}</details>
+    <details><summary>進度回報紀錄</summary>${(task.completions || []).filter(c => c.cumulative_completion_percent != null).map((c, i, reports) => `<p>${escapeHtml(new Date(c.completed_at).toLocaleString('zh-TW'))} · ${i && c.cumulative_completion_percent < reports[i - 1].cumulative_completion_percent ? reports[i - 1].cumulative_completion_percent + '% → ' : ''}${c.cumulative_completion_percent}%${c.actual_minutes != null ? ` · ${c.actual_minutes} 分鐘` : ''}${c.difficulty != null ? ` · 難度 ${c.difficulty}` : ''}${c.understanding?._all != null ? ` · 理解 ${c.understanding._all}` : ''}</p>`).join('') || '<p>尚無進度回報</p>'}</details>
     ${overdue ? `<div class="card warning stack"><strong>任務已逾期</strong><button class="btn secondary" data-action="api-skip" data-id="${escapeHtml(id)}">跳過任務</button>
       <label class="field">延後期限<input id="extend-date" type="date" value="${escapeHtml(submitted.deadline || "")}" required min="${dateInputValue()}" max="${escapeHtml(end || "")}"></label>
       <button class="btn secondary" data-action="api-extend" data-id="${escapeHtml(id)}">延後期限</button></div>` : ""}
   </section></dialog>`);
+  const progressInput = document.querySelector('#api-progress [name=cumulative_completion_percent]');
+  if (progressInput) syncProgressInput(progressInput);
 }
 
 function rescheduleReasons() {
@@ -346,7 +395,7 @@ function apiProgress() {
   const { tasks, schedule_blocks } = state.plan;
   const done = tasks.filter(t => t.status === "done").length;
   const blocks = schedule_blocks.filter(b => b.status !== "cancelled");
-  const minutes = tasks.flatMap(t => t.completions || []).reduce((sum, c) => sum + c.actual_minutes, 0);
+  const minutes = tasks.flatMap(t => t.completions || []).reduce((sum, c) => sum + (c.actual_minutes ?? 0), 0);
   const metrics = MedalProgress.summarize(MedalProgress.update());
   const scope = state.plan.schedule.scope;
   return shell(`<section class="content progress-page"><div class="stack-lg">
@@ -357,7 +406,7 @@ function apiProgress() {
     <div class="metric-card"><span>已完成時段</span><strong>${blocks.filter(b => b.status === "done").length}／${blocks.length} 段</strong></div>
     <div class="metric-card"><span>已回報的實際時間</span><strong>${minutes} 分鐘</strong></div></section>
     <section class="progress-tasks card stack"><h2 class="section-title">全部任務</h2>
-    ${tasks.length ? '<div class="progress-task-head" aria-hidden="true"><span>時間</span><span>任務</span><span>預估</span><span>時段</span><span>狀態</span></div>' + tasks.map(task => apiTaskCard(task, true)).join("") : '<div class="dashboard-empty"><h2>還沒有任務</h2><p>產生計畫後，就能在這裡查看任務和回報進度。</p><button class="btn primary" data-action="plan-scope">確認規劃範圍</button></div>'}</section></div>
+    ${tasks.length ? '<div class="progress-task-head" aria-hidden="true"><span>時間</span><span>任務</span><span>預估</span><span>完成度</span><span>狀態</span></div>' + tasks.map(task => apiTaskCard(task, true)).join("") : '<div class="dashboard-empty"><h2>還沒有任務</h2><p>產生計畫後，就能在這裡查看任務和回報進度。</p><button class="btn primary" data-action="plan-scope">確認規劃範圍</button></div>'}</section></div>
     <aside class="progress-medals card stack"><header class="row-between"><h2 class="section-title">獎牌</h2><button class="btn ghost" data-nav="medals">查看全部 6 枚</button></header>
       <div class="progress-medal"><span class="medal-icon medal-tier-0" aria-hidden="true"></span><div><strong>日日報到</strong><small>目前連續 ${metrics.streak} 天</small></div></div>
       <div class="progress-medal"><span class="medal-icon medal-icon-0" aria-hidden="true"></span><div><strong>今日事今日畢</strong><small>累積完成 ${metrics.full} 天</small></div></div>

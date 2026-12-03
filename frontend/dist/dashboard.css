@@ -110,6 +110,11 @@
 .progress-task-head { display: none; }
 .progress-task .task-estimate { color: var(--sq-est); }
 .progress-task .task-state { font-size: 12px; border-radius: 8px; }
+.task.compact > .task-report { flex: none; }
+html[data-view-mode="desktop"] .progress-tasks:has(.task-report) :is(.progress-task-head, .progress-task:not(:has(.task-report))) { padding-right: 102px; }
+html[data-view-mode="mobile"] .progress-task:has(.task-report) { flex-wrap: wrap; gap: 0; }
+html[data-view-mode="mobile"] .progress-task:has(.task-report) .task-main { flex-basis: 100%; }
+html[data-view-mode="mobile"] .progress-task > .task-report { margin: 0 14px 10px auto; }
 .progress-task .task-segments .mini-progress { display: block; height: 6px; margin-top: 5px; max-width: 100px; }
 .task.compact.done { opacity: 1; }
 .course-detail-page { display: grid; gap: 28px; align-items: start; }
