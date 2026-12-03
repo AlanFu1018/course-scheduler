@@ -18,6 +18,21 @@ for (const size of sizes) test('one progress form preserves defaults, retries an
   const form = page.locator('#api-progress');
   const input = form.locator('[name=cumulative_completion_percent]');
   const minutes = form.locator('[name=actual_minutes]');
+  await page.setViewportSize({ width: size.width, height: 600 });
+  const scroll = await dialog.locator('.report-dialog').evaluate(panel => {
+    const heading = panel.querySelector('h2');
+    const label = panel.querySelector('.report-percent');
+    const top = panel.getBoundingClientRect().top;
+    const before = heading.getBoundingClientRect().top;
+    panel.scrollTop += label.getBoundingClientRect().top - top - 12;
+    const rect = label.getBoundingClientRect();
+    return {
+      travelled: before - heading.getBoundingClientRect().top,
+      labelExposed: label.contains(document.elementFromPoint(rect.left + 12, rect.top + 8)),
+    };
+  });
+  assert.ok(scroll.travelled > 60 && scroll.labelExposed, 'the heading scrolls away and the percentage label remains accessible');
+  await page.setViewportSize(size);
   assert.equal(await input.getAttribute('inputmode'), 'numeric');
   assert.equal(await input.inputValue(), '0');
   assert.equal(await minutes.inputValue(), '');
