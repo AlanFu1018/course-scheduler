@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from html.parser import HTMLParser
 
-from course_preparation import grading_total_ok
+from course_preparation import fill_chapters, grading_total_ok, topic_title, validate_chapter_fields
 
 BASE = "https://cis.ncu.edu.tw"
 DEFAULT_MODEL = "openai/gpt-oss-20b"
@@ -308,14 +308,18 @@ def call_groq(fields: dict, search_fields: dict, api_key: str, model: str,
               "Do not invent textbook chapter IDs; use chapters:[] when no matching chapter list exists. "
               "If Teaching Weeks is missing, include only explicitly numbered weeks, with no invented total. "
               "Only include assessments explicitly mentioned. Output JSON only.")
+    return _groq_json(api_key, model, "syllabus_extraction", model_schema(), system, {
+        "syllabus_fields": {key: value for key, value in fields.items() if value},
+        "search_result": {key: value for key, value in search_fields.items() if value},
+    }, feedback)
+
+
+def _groq_json(api_key, model, name, schema, system, payload, feedback):
     body = {"model": model, "temperature": 0, "max_completion_tokens": GROQ_COMPLETION_TOKENS, "messages": [
         {"role": "system", "content": system},
-        {"role": "user", "content": json.dumps({
-            "syllabus_fields": {key: value for key, value in fields.items() if value},
-            "search_result": {key: value for key, value in search_fields.items() if value},
-        }, ensure_ascii=False)},
+        {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
     ], "response_format": {"type": "json_schema", "json_schema": {
-        "name": "syllabus_extraction", "strict": True, "schema": model_schema()}}}
+        "name": name, "strict": True, "schema": schema}}}
     if model in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}:
         body["reasoning_effort"] = "low"
     if feedback:
@@ -369,6 +373,72 @@ def call_groq(fields: dict, search_fields: dict, api_key: str, model: str,
     if not content:
         raise ValueError("Groq 沒有回傳 JSON 內容")
     return json.loads(content)
+
+
+def _chapter_mapping(response, weeks):
+    if not isinstance(response, dict) or set(response) != {"chapters", "weeks"}:
+        raise ValueError("Expected chapters and weeks")
+    chapters, rows = response["chapters"], response["weeks"]
+    if not isinstance(chapters, list) or not isinstance(rows, list):
+        raise ValueError("Expected two lists")
+    ids = set()
+    for c in chapters:
+        if (not isinstance(c, dict) or set(c) != {"id", "title"} or not isinstance(c["id"], str)
+                or not re.fullmatch(r"Ch[1-9]\d*", c["id"]) or c["id"] in ids
+                or not isinstance(c["title"], str) or not c["title"].strip()):
+            raise ValueError("Expected unique numbered chapter IDs and titles")
+        ids.add(c["id"])
+    topics = {r["week"]: r["topics"] for r in weeks if r["topics"]}
+    by_week = {}
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != {"week", "chapters"}:
+            raise ValueError("Invalid week mapping")
+        week, assigned = row["week"], row["chapters"]
+        if (type(week) is not int or week not in topics or week in by_week or not isinstance(assigned, list)
+                or not assigned or any(not isinstance(c, str) or c not in ids for c in assigned)
+                or len(set(assigned)) != len(assigned)):
+            raise ValueError("Each teaching week needs a unique list of existing IDs")
+        by_week[week] = assigned
+    if by_week.keys() != topics.keys() or {c for assigned in by_week.values() for c in assigned} != ids:
+        raise ValueError("Map all teaching weeks and use every listed chapter")
+    for c in chapters:
+        relevant = {topic_title(t) for w in topics if c["id"] in by_week[w] for t in topics[w]}
+        if not any(re.fullmatch(r".+\s*[(（]" + re.escape(t) + r"[)）]", c["title"].strip()) for t in relevant):
+            raise ValueError("End each chapter title with a matching syllabus topic in parentheses")
+    return chapters, by_week
+
+
+def fill_analysis_chapters(result, api_key="", model=DEFAULT_MODEL):
+    book = result["course"]["textbook"]
+    weeks = [{"week": r["week"], "topics": r["topics"]} for r in result["weekly_schedule"] if r["topics"]]
+    mapping = None
+    if (api_key and weeks and (book.get("title") or "").strip() and not book["chapters"]
+            and book.get("chapters_meta", {}).get("status") not in ("confirmed", "user_supplied")):
+        fields = model_schema()["properties"]
+        schema = {"type": "object", "additionalProperties": False, "required": ["chapters", "weeks"],
+                  "properties": {"chapters": fields["textbook"]["properties"]["chapters"],
+                                 "weeks": {"type": "array", "items": {"type": "object", "additionalProperties": False,
+                                           "properties": {"week": {"type": "integer"}, "chapters": {
+                                               "type": "array", "items": {"type": "string"}}},
+                                           "required": ["week", "chapters"]}}}}
+        prompt = ("Map the supplied teaching topics to chapters of this textbook and edition. "
+                  "Include only chapters covered by these weeks. Use actual chapter numbers as Ch3 etc. "
+                  "Each title must be '<chapter title> (<matching topic>)'. Copy one assigned topic in its "
+                  "original syllabus language, omitting its trailing part number. Map every supplied week.")
+        feedback = None
+        for attempt in range(MAX_REGENERATIONS + 1):
+            try:
+                response = _groq_json(api_key, model, "chapter_mapping", schema, prompt,
+                                      {"textbook": book, "weeks": weeks}, feedback)
+                mapping = _chapter_mapping(response, weeks)
+                break
+            except (ValueError, TypeError, KeyError) as exc:
+                feedback = str(exc)[:300]
+                logger.warning("Chapter mapping %s attempt %d: %s", result["course_key"], attempt + 1, feedback)
+            except Exception as exc:
+                logger.warning("Chapter mapping unavailable for %s; using units (%s)", result["course_key"], type(exc).__name__)
+                break
+    fill_chapters(result, mapping)
 
 
 _PERCENT = re.compile(r"(?<![\d.-])(\d+(?:\.\d+)?)\s*(?:%|percent\b)", re.I)
@@ -545,7 +615,7 @@ def validate(result: dict, fields: dict, source_topics: list[str] | None = None)
         raise ValueError(f"缺少欄位：{sorted(required - result.keys())}")
     if not isinstance(result["sources"], list) or not result["sources"]:
         raise ValueError("sources 必須是非空清單")
-    chapter_ids = {c["id"] for c in result["course"]["textbook"]["chapters"]}
+    chapter_ids = validate_chapter_fields(result)
     weeks = result["weekly_schedule"]
     total = teaching_weeks(fields)
     numbers = [item["week"] for item in weeks]
@@ -795,6 +865,7 @@ def extract(semester: str, serial_no: str, api_key: str, model: str = DEFAULT_MO
             feedback = str(exc)[:300]
             logger.warning("Syllabus %s/%s attempt %d: %s", semester, serial_no, attempt + 1, feedback)
     result = best
+    fill_analysis_chapters(result, api_key, model)
     for warning in result["warnings"]:
         logger.warning("Syllabus %s/%s: %s", semester, serial_no, warning)
     from storage import get_analysis, put_analysis

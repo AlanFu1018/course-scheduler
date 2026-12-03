@@ -4,17 +4,18 @@ from __future__ import annotations
 import argparse
 import copy
 import logging
+import os
 import re
 from datetime import date, datetime, timezone
 from html import unescape
 from threading import Lock, Thread
 from time import time
 
-from extract import fetch, parse_page, parse_sessions, BASE, PERIOD_TIMES
-from course_preparation import prepare_course, grading_total_ok
+from extract import fetch, fill_analysis_chapters, parse_page, parse_sessions, BASE, DEFAULT_MODEL, PERIOD_TIMES
+from course_preparation import UNIT_EVIDENCE, prepare_course, grading_total_ok, can_map_week, validate_chapter_fields
 from urllib.parse import parse_qs, urlencode, urlparse
 from storage import (connection, get_analysis, get_course, get_semester_catalog, get_user_state,
-                     put_course_bundle, put_semester_catalog, put_user_state, recheck_courses)
+                     put_course_bundle, put_semester_catalog, put_user_state, recheck_analyses, recheck_courses)
 from user_state import build_course_state, read_state, validate_course_preferences, validate_user_id, validate_state, StateConflict
 
 USER_ID = "demo_user"
@@ -218,7 +219,7 @@ def validate_course(course: dict, analysis: dict) -> None:
         end = datetime.strptime(session["end_time"], "%H:%M")
         if start >= end:
             raise ValueError("上課時段結束時間須晚於開始時間")
-    ids = {c["id"] for c in course["course"]["textbook"]["chapters"]}
+    ids = validate_chapter_fields(course)
     for group in (course["grading"], course["assessments"]):
         for item in group:
             weight = item["weight"]
@@ -285,6 +286,12 @@ def _review_value(new, shown, raw, field):
 
 
 def _apply_review_edits(course, shown, raw):
+    book = course["course"]["textbook"]
+    preview_book = shown["course"]["textbook"]
+    if book["chapters"] != preview_book["chapters"]:
+        book["chapters_meta"] = _REVIEW_EDIT.copy()
+    elif "chapters_meta" in preview_book:
+        book["chapters_meta"] = preview_book["chapters_meta"].copy()
     for field in ("start_date", "end_date"):
         _review_scalar(course, shown, raw, field)
     for new, preview, source in zip(course["grading"], shown["grading"], raw["grading"]):
@@ -310,6 +317,10 @@ def _apply_review_edits(course, shown, raw):
         if week in source_weeks:
             preview = preview_weeks[week]
             _review_scalar(new, preview, source_weeks[week], "date_range")
+            if new["chapters"] != preview["chapters"]:
+                new["chapters_meta"] = _REVIEW_EDIT.copy()
+            elif "chapters_meta" in preview:
+                new["chapters_meta"] = preview["chapters_meta"].copy()
             if (new.get("date_range_meta", {}).get("status") == "user_supplied"
                     or any(new[k] != preview[k] for k in ("topics", "chapters"))):
                 new["status"] = "user_supplied"
@@ -363,6 +374,35 @@ def save_course(course: dict, analysis: dict, preferences: dict | None = None,
     return course
 
 
+def _chapter_summary(document):
+    book = document["course"]["textbook"]
+    source = "units" if book.get("chapters_meta", {}).get("evidence") == UNIT_EVIDENCE or not book["chapters"] else "textbook"
+    print(f"{document.get('user_id', 'analysis')} {document['course_key']} {source} {len(book['chapters'])}")
+
+
+def _prepare_from_analysis(course, state, analysis):
+    book = course["course"]["textbook"]
+    if analysis and not book["chapters"] and book.get("chapters_meta", {}).get("status") not in ("confirmed", "user_supplied"):
+        shared = analysis["course"]["textbook"]
+        weeks = {r["week"]: r for r in analysis["weekly_schedule"]}
+        rows = course["weekly_schedule"]
+        if (shared["chapters"] and all(book.get(k) == shared.get(k) for k in ("title", "edition", "authors"))
+                and len(weeks) == len(rows) and all(r["week"] in weeks and r["topics"] == weeks[r["week"]]["topics"]
+                    and not r["chapters"] and can_map_week(r) for r in rows)):
+            course.pop("readiness", None)
+            book["chapters"] = copy.deepcopy(shared["chapters"])
+            if "chapters_meta" in shared:
+                book["chapters_meta"] = shared["chapters_meta"].copy()
+            for row in rows:
+                source = weeks[row["week"]]
+                row["chapters"] = list(source["chapters"])
+                if "chapters_meta" in source:
+                    row["chapters_meta"] = source["chapters_meta"].copy()
+    prepared = prepare_course(course, state)
+    _chapter_summary(prepared)
+    return prepared
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="重新檢查已儲存個人課程的排程資料")
     parser.add_argument("--recheck", action="store_true", required=True)
@@ -370,5 +410,10 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.user is not None:
         validate_user_id(args.user)
-    count = recheck_courses(prepare_course, args.user)
+    def fill_analysis(analysis):
+        fill_analysis_chapters(analysis, os.getenv("GROQ_API_KEY", ""), analysis.get("model") or DEFAULT_MODEL)
+        _chapter_summary(analysis)
+
+    recheck_analyses(fill_analysis, args.user)
+    count = recheck_courses(_prepare_from_analysis, args.user, with_analysis=True)
     print(f"已重新檢查 {count} 門課程")

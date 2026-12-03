@@ -105,11 +105,16 @@ class PreparationTests(unittest.TestCase):
 
     def test_ce2006_b_three_exams(self):
         self.course["course_key"] = "115-1_CE2006-B"
+        self.course["course"]["textbook"] = {"title": None, "chapters": []}
+        for row in self.course["weekly_schedule"]:
+            row["topics"] = [f"主題{row['week']}"]
         exams = self.prepare_exams([("作業", 15), ("平時分數", 10), ("考試", 75)],
                                    "1. 作業: 15 % 2. 平時分數:10% 3.考試 * 3 = 75 %")
         self.assertEqual([a["title"] for a in exams], ["考試 1", "考試 2", "考試 3"])
         self.assertEqual(len({a["id"] for a in exams}), 3)
         self.assertEqual([a["date"]["week"] for a in exams], [5, 11, 16])
+        self.assertEqual([a["scope"]["value"] for a in exams],
+                         [[f"U{i}" for i in range(start, end)] for start, end in [(1, 6), (6, 12), (12, 17)]])
         self.assertEqual([a["date"]["value"] for a in exams], ["2026-10-08", "2026-11-19", "2026-12-24"])
         for item in exams:
             self.assertEqual(item["weight"]["value"], 25)

@@ -64,6 +64,9 @@
       "authors": ["Kurose", "Ross"],
       "edition": 8,
       // 章節清單；assessments.scope、tasks.chapters、chapter_mastery 都只能引用這裡的 id
+      // 缺章節時沿用共用分析的教材章節或逐週學習單元（U1、U2…）。
+      // 各週推估的對應另記在 weekly_schedule[].chapters_meta，人工修改則標 user_supplied。
+      "chapters_meta": { "status": "confirmed", "evidence": "課綱列出的教材章節" },
       "chapters": [
         { "id": "Ch1", "title": "Computer Networks and the Internet" },
         { "id": "Ch2", "title": "Application Layer" },

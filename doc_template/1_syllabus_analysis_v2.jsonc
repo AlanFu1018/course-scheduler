@@ -6,7 +6,8 @@
 //   - 資料缺漏或時段無法解析時，允許 null／空陣列，並可用 warnings 說明。
 //   - 若只有授課主題和授課週數，逐週進度可由模型推估補齊，標為 estimated；
 //     課綱明寫的週次才標 confirmed。沒有開學日則 date_range 為 []，
-//     沒有教材章節清單則 chapters 為 []，主題寫在 topics。
+//     沒有明載章節時，優先依教材對應 Ch1、Ch2…，否則依逐週主題建立學習單元 U1、U2…。
+//     教材與各週的 chapters_meta 選填，記錄章節來源，與主題本身的 status 分開。
 //   - 本範本與個人課程、使用者狀態均採 2.0；排程與任務範本仍是未實作的設計示意。
 // ============================================================================
 // ============================================================================
@@ -76,6 +77,7 @@
       "authors": ["Kurose", "Ross"],
       "edition": 8,
       // 章節清單；assessments.scope、task.chapters、chapter_mastery 都只能引用這裡的 id
+      "chapters_meta": { "status": "confirmed", "evidence": "課綱列出的教材章節" },
       "chapters": [
         { "id": "Ch1", "title": "Computer Networks and the Internet" },
         { "id": "Ch2", "title": "Application Layer" },

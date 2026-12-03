@@ -276,7 +276,8 @@ def _complete_exams(row, slots, group, assessments, used_ids):
             assessments.insert(assessments.index(following) if following else len(assessments), item)
         legacy = item.get("evidence") == f"依評分類別「{label}」建立考試評量"
         fields = [item[key] for key in ("date", "weight", "scope")] + [item["date"].get("week_meta", {})]
-        edited_placeholder = legacy and (item["title"] != label or item.get("note") or item["scope"]["value"]
+        edited_scope = item["scope"]["value"] and item["scope"].get("evidence") != EXAM_SCOPE
+        edited_placeholder = legacy and (item["title"] != label or item.get("note") or edited_scope
                                          or any(not _can_fill(field) for field in fields))
         if not _can_fill(item) or edited_placeholder:
             protected.add(item["id"])
@@ -401,6 +402,129 @@ def grading_total_ok(weights):
         sum(Decimal(str(v)) for v in weights) - 100) <= Decimal("0.01")
 
 
+UNIT_EVIDENCE = "依逐週主題整理為學習單元"
+BOOK_EVIDENCE = "依授課主題與教材推估"
+EXAM_SCOPE = "依考試前各週進度推估"
+OTHER_SCOPE = "依同類評量間各週進度推估"
+
+
+def topic_title(topic):
+    text = topic.strip()
+    return re.sub(r"(?:\s*[（(]\d+[）)]|\s+\d+(?:/\d+)?)$", "", text).strip() or text
+
+
+def can_map_week(row):
+    meta = row.get("chapters_meta", {})
+    return _can_fill(meta) and (bool(meta) or row.get("status") != "user_supplied")
+
+
+def validate_chapter_fields(course):
+    book = course["course"]["textbook"]
+    ids = set()
+    for chapter in book["chapters"]:
+        identifier = chapter.get("id")
+        if not isinstance(identifier, str) or not identifier.strip() or identifier in ids:
+            raise ValueError("教材章節代號必須是唯一且非空的字串")
+        ids.add(identifier)
+    for row in [book, *course["weekly_schedule"]]:
+        if "chapters_meta" in row:
+            meta = row["chapters_meta"]
+            if (not isinstance(meta, dict) or meta.get("status") not in ("confirmed", "estimated", "user_supplied")
+                    or not isinstance(meta.get("evidence"), str) or not meta["evidence"].strip()):
+                raise ValueError("章節來源或依據格式錯誤")
+    return ids
+
+
+def fill_chapters(course, mapping=None):
+    """Apply a validated textbook mapping, or build stable units in teaching order."""
+    book = course["course"].get("textbook")
+    if book is None:
+        return
+    weeks = sorted(course["weekly_schedule"], key=lambda row: row["week"])
+    if mapping is not None:
+        chapters, by_week = mapping
+        book.update(chapters=chapters, chapters_meta=_estimated(BOOK_EVIDENCE))
+        for row in weeks:
+            ids = by_week.get(row["week"])
+            if ids and not row["chapters"] and can_map_week(row):
+                row.update(chapters=ids.copy(), chapters_meta=_estimated(BOOK_EVIDENCE))
+    else:
+        _map_weekly_topics(book, weeks)
+    _fill_scopes(course["assessments"], weeks)
+
+
+def _map_weekly_topics(book, weeks):
+    chapters = book["chapters"]
+    meta = book.get("chapters_meta", {})
+    units = _can_fill(meta) and (not chapters or meta.get("evidence") == UNIT_EVIDENCE)
+    if chapters and not meta:
+        book["chapters_meta"] = {"status": "confirmed", "evidence": "課綱列出的教材章節"}
+
+    by_title = {c["title"]: c["id"] for c in chapters if c.get("title")}
+    if units:
+        next_unit = 1 + max((int(c["id"][1:]) for c in chapters if re.fullmatch(r"U\d+", c["id"])), default=0)
+        for row in weeks:
+            for topic in row["topics"]:
+                title = topic_title(topic)
+                if title and title not in by_title:
+                    by_title[title] = f"U{next_unit}"
+                    next_unit += 1
+                    chapters.append({"id": by_title[title], "title": title})
+        if chapters:
+            book["chapters_meta"] = _estimated(UNIT_EVIDENCE)
+    for row in weeks:
+        if not can_map_week(row):
+            continue
+        if row["chapters"] and not (units and row.get("chapters_meta") == _estimated(UNIT_EVIDENCE)):
+            continue
+        ids = []
+        for topic in row["topics"]:
+            title = topic_title(topic)
+            if not title:
+                continue
+            if title in by_title:
+                ids.append(by_title[title])
+            elif not units:
+                ids.extend(c["id"] for c in chapters
+                           if re.search(r"(?<![A-Za-z0-9])" + re.escape(c["id"]) + r"(?![A-Za-z0-9])", topic, re.I))
+        if ids or row["chapters"]:
+            row.update(chapters=list(dict.fromkeys(ids)),
+                       chapters_meta=_estimated(UNIT_EVIDENCE if units else BOOK_EVIDENCE))
+
+
+def _fill_scopes(assessments, weeks):
+    """Assessments of the same kind in the same week share a window."""
+    last_week = weeks[-1]["week"] if weeks else 0
+    windows = {}
+    for item in assessments:
+        exam = _assessment_exam_kind(item) if item["type"].lower() != "other" else None
+        when = item["date"]
+        scope = item["scope"]
+        if scope.get("status") == "estimated" and scope.get("evidence") in (EXAM_SCOPE, OTHER_SCOPE):
+            scope["value"] = []
+        end = when.get("week")
+        if end is None and when.get("value"):
+            end = next((r["week"] for r in weeks if len(r["date_range"]) == 2
+                        and r["date_range"][0] <= when["value"] <= r["date_range"][1]), None)
+        if end is None and exam == "final":
+            end = last_week
+        if end is not None:
+            group = "exam" if exam else item["type"]
+            windows.setdefault(group, {}).setdefault(end, []).append((item, exam))
+    for by_end in windows.values():
+        start = 0
+        for end, items in sorted(by_end.items()):
+            for item, exam in items:
+                scope = item["scope"]
+                if not _can_fill(scope) or scope["value"]:
+                    continue
+                limit = last_week if exam == "final" else end
+                ids = list(dict.fromkeys(c for r in weeks if start < r["week"] <= limit for c in r["chapters"]))
+                if ids:
+                    scope.update(value=ids, **_estimated(EXAM_SCOPE if exam else OTHER_SCOPE))
+            start = end
+
+
 def _readiness(course, semester):
     missing = []
 
@@ -438,11 +562,16 @@ def _readiness(course, semester):
 
 def prepare_course(course: dict, state: dict) -> dict:
     """Fill missing planning inputs on an independent personal course copy."""
+    previous = course
     course = copy.deepcopy(course)
     semester = course["course_key"].split("_", 1)[0]
     period = state.get("user", {}).get("semesters", {}).get(semester, {})
     monday, weeks = _calendar(course, semester, period)
     protected = _prepare_grading(course)
     _assessment_dates(course, monday, weeks, protected)
+    fill_chapters(course)
     course["readiness"] = _readiness(course, semester)
+    checked = previous.get("readiness", {}).get("checked_at")
+    if checked and {**course, "readiness": {**course["readiness"], "checked_at": checked}} == previous:
+        course["readiness"]["checked_at"] = checked
     return course

@@ -60,6 +60,8 @@ def seed(semester):
         }
         if semester == "1152" and section == "B":
             analysis["course_key"] += "_" + serial  # A personal course created before the key change.
+        if section == "C":
+            analysis["course"]["textbook"]["chapters_meta"] = {"status": "estimated", "evidence": "依授課主題與教材推估"}
         storage.put_analysis(semester, serial, analysis)
     storage.put_semester_catalog(semester, int(instant.timestamp()), rows)
     return rows

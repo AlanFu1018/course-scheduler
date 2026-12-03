@@ -260,6 +260,52 @@ class PersonalCourseTests(unittest.TestCase):
         self.assertEqual(pc.read_course("second", self.analysis)["end_date"], "2026-12-27")
         self.assertIn("readiness", pc.read_course("second", self.analysis))
 
+    def test_recheck_chapters_uses_analysis_once_and_preserves_user_scope(self):
+        self.onboard("student")
+        self.analysis["course"]["textbook"]["title"] = "Networks"
+        item = {"id": "quiz", "title": "小考", "type": "quiz",
+                "weight": {"value": 100, "status": "confirmed", "evidence": "100%"},
+                "date": {"value": None, "week": 2, "status": "estimated", "evidence": "第 2 週"},
+                "scope": {"value": [], "status": "estimated", "evidence": "未列"}, "note": None}
+        self.analysis["assessments"] = [item]
+        legacy = copy.deepcopy(pc._analysis_course(self.analysis, "student"))
+        legacy["assessments"][0]["scope"].update(status="user_supplied", evidence="自訂")
+        key = legacy["course_key"]
+        storage.put_course_bundle(legacy, us.build_course_state("student", key))
+        storage.put_analysis("1151", "52016", self.analysis)
+        env = {**os.environ, "NCU_SYLLABUS_DB": str(storage.DB_PATH), "GROQ_API_KEY": "", "PYTHONIOENCODING": "utf-8"}
+        cmd = [sys.executable, pc.__file__, "--recheck"]
+        run = subprocess.run(cmd, env=env, check=True, capture_output=True, encoding="utf-8")
+        self.assertIn(f"analysis {key} units 1", run.stdout)
+        self.assertIn(f"student {key} units 1", run.stdout)
+        analysis = storage.get_analysis("1151", "52016")
+        saved = storage.get_course("student", key)
+        self.assertEqual(saved["course"]["textbook"], analysis["course"]["textbook"])
+        self.assertEqual(saved["weekly_schedule"][0]["chapters"], ["U1"])
+        self.assertEqual(analysis["assessments"][0]["scope"]["value"], ["U1"])
+        self.assertEqual(saved["assessments"][0]["scope"], legacy["assessments"][0]["scope"])
+        subprocess.run(cmd, env=env, check=True, capture_output=True)
+        self.assertEqual(storage.get_course("student", key), saved)
+        self.assertEqual(storage.get_analysis("1151", "52016"), analysis)
+
+    def test_personal_copy_uses_shared_textbook_mapping_and_keeps_cleared_week(self):
+        self.onboard("student")
+        self.analysis["course"]["textbook"]["title"] = "Networks"
+        legacy = pc._analysis_course(copy.deepcopy(self.analysis), "student")
+        response = {"chapters": [{"id": "Ch3", "title": "Networks (網路概論)"}],
+                    "weeks": [{"week": n, "chapters": ["Ch3"]} for n in range(1, 17)]}
+        with patch.object(extract, "_groq_json", return_value=response) as client:
+            extract.fill_analysis_chapters(self.analysis, "fake")
+            course = pc._prepare_from_analysis(legacy, us.read_state("student"), self.analysis)
+            self.assertEqual(client.call_count, 1)
+        self.assertEqual(course["course"]["textbook"]["chapters"], response["chapters"])
+        self.assertTrue(all(r["chapters"] == ["Ch3"] for r in course["weekly_schedule"]))
+        course["weekly_schedule"][0]["chapters"] = []
+        saved = pc.save_course(course, self.analysis)
+        week = pc.prepare_course(saved, us.read_state("student"))["weekly_schedule"][0]
+        self.assertEqual(week["chapters"], [])
+        self.assertEqual(week["chapters_meta"]["status"], "user_supplied")
+
     def test_recheck_splits_saved_single_exam_and_keeps_its_id(self):
         self.onboard("student")
         state = us.read_state("student")

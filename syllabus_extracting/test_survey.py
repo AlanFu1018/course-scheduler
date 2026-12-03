@@ -29,6 +29,7 @@ class SurveyTests(unittest.TestCase):
         case = self.cases[serial]
         source = tuple(case[k] for k in ("fields", "search_fields", "url", "search_url"))
         with patch.object(extract, "source_data", return_value=source), \
+             patch.object(extract, "_groq_json", side_effect=RuntimeError("offline fixture")), \
              patch.object(extract, "call_groq", side_effect=responses), self.assertLogs("extract", level="WARNING"):
             result = extract.extract("1151", serial, "fixture")
         self.assertEqual(storage.get_analysis("1151", serial), result)

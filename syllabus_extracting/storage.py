@@ -138,11 +138,37 @@ def get_course(user_id: str, course_key: str) -> dict | None:
     return json.loads(row[0]) if row else None
 
 
-def recheck_courses(prepare, user_id: str | None = None, *, semester=None, db=None) -> int:
+def recheck_analyses(fill, user_id=None):
+    """Inference can wait for Groq. Hold no write lock during that call."""
+    query = "SELECT semester, serial_no FROM syllabus_analyses AS a"
+    if user_id is not None:
+        query += """ WHERE EXISTS (SELECT 1 FROM courses c WHERE c.analysis_id=a.analysis_id
+                                   AND c.course_key=a.course_key AND c.user_id=?)"""
+    with connection() as db:
+        rows = db.execute(query, (user_id,) if user_id is not None else ()).fetchall()
+    for semester, serial in rows:
+        with connection() as db:
+            row = db.execute("SELECT data_json FROM syllabus_analyses WHERE semester=? AND serial_no=?",
+                             (semester, serial)).fetchone()
+        if not row:
+            continue
+        raw, = row
+        analysis = json.loads(raw)
+        fill(analysis)
+        updated = json.dumps(analysis, ensure_ascii=False)
+        if updated != raw:
+            with connection() as db:
+                db.execute("""UPDATE syllabus_analyses SET data_json=? WHERE semester=? AND serial_no=?
+                              AND data_json=?""", (updated, semester, serial, raw))
+
+
+def recheck_courses(prepare, user_id: str | None = None, *, semester=None, db=None, with_analysis=False) -> int:
     """Read current settings and backfill course documents in one write transaction."""
     with connection(db, immediate=True) as db:
-        query = """SELECT c.rowid, c.data_json, u.data_json FROM courses c
-                   JOIN users u ON c.user_id=u.user_id"""
+        analysis_column = """, (SELECT a.data_json FROM syllabus_analyses a WHERE a.course_key=c.course_key
+                               AND a.analysis_id=c.analysis_id LIMIT 1)""" if with_analysis else ""
+        query = f"""SELECT c.rowid, c.data_json, u.data_json {analysis_column} FROM courses c
+                    JOIN users u ON c.user_id=u.user_id"""
         params = ()
         if user_id is not None:
             query += " WHERE c.user_id=?"
@@ -150,13 +176,21 @@ def recheck_courses(prepare, user_id: str | None = None, *, semester=None, db=No
             if semester is not None:
                 query += " AND c.course_key GLOB ?"
                 params += (semester + "_*",)
-        rows = db.execute(query, params).fetchall()
-        for rowid, raw, user in rows:
-            course = prepare(json.loads(raw), {"user": json.loads(user)})
+        count = 0
+        for rowid, raw, user, *source in db.execute(query, params):
+            count += 1
+            saved = json.loads(raw)
+            state = {"user": json.loads(user)}
+            if with_analysis:
+                course = prepare(saved, state, json.loads(source[0]) if source[0] else None)
+            else:
+                course = prepare(saved, state)
+            if json.dumps(course, ensure_ascii=False) == raw:
+                continue
             course["updated_at"] = course["readiness"]["checked_at"]
             db.execute("UPDATE courses SET data_json=?, updated_at=? WHERE rowid=?",
                        (json.dumps(course, ensure_ascii=False), course["updated_at"], rowid))
-        return len(rows)
+        return count
 
 
 def put_course_bundle(course: dict, state: dict | None, db=None) -> None:

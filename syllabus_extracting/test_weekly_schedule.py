@@ -213,13 +213,15 @@ class ProseSyllabusTests(unittest.TestCase):
         patch.object(extract, "source_data", return_value=source).start()
         self.output = fixture["groq_output"]
         self.generate = patch.object(extract, "call_groq", return_value=self.output).start()
+        patch.object(extract, "_groq_json", side_effect=RuntimeError("offline fixture")).start()
 
     def test_empty_topics_save_estimated_plannable_course(self):
         result = extract.extract("1151", "52016", "test-key")
         self.generate.assert_called_once()
         self.assertEqual(storage.get_analysis("1151", "52016"), result)
-        self.assertEqual(result["course"]["textbook"], self.output["textbook"])
-        self.assertEqual(result["assessments"], self.output["assessments"])
+        self.assertEqual(result["course"]["textbook"]["title"], self.output["textbook"]["title"])
+        self.assertEqual(len(result["course"]["textbook"]["chapters"]), 16)
+        self.assertEqual(result["assessments"][1]["scope"]["value"], [f"U{i}" for i in range(1, 17)])
         self.assertEqual([(g["category"], g["weight"]["value"]) for g in result["grading"]],
                          [("midterm", 35), ("final exam", 35), ("HWs+mini-tests", 30)])
         self.assertIn("課綱未列出各週主題，週次內容為推估", result["warnings"])
@@ -227,7 +229,7 @@ class ProseSyllabusTests(unittest.TestCase):
         self.assertEqual([row["week"] for row in weeks], list(range(1, 17)))
         for row in weeks:
             self.assertEqual(row["topics"], [f"第 {row['week']} 週課程內容（課綱未列週次主題）"])
-            self.assertEqual((row["status"], row["chapters"], row["date_range"]), ("estimated", [], []))
+            self.assertEqual((row["status"], row["chapters"], row["date_range"]), ("estimated", [f"U{row['week']}"], []))
             self.assertTrue(row["evidence"])
 
         user_state.initialize_planner_state("demo", {})
