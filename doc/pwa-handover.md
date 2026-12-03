@@ -32,7 +32,7 @@
 | `/api/v1/…`、`/review` | Node 轉送本機 Python，預設 `127.0.0.1:8765`；API 保留路徑與 query，`/review` 轉成 Python 的 `/`。見 `src/server.ts:114–116`、`src/syllabus-proxy.ts:13–30`、`syllabus_extracting/web.py:44–49,131–134`。 |
 | `/api/plans…` 等排程路由、`/` | Node 處理排程 API，根路徑目前提供 `viewer/` 開發檢視頁。見 `src/server.ts:25–38,118–129,295–324`。 |
 
-**每次改 PWA 資產都一起升版**。目前是 v84，URL 寫成 `?v=84`。同步更新 `index.html:10,16–21` 的 CSS／script、`app.js:2042–2046` 的 SW 註冊 URL，以及 `sw.js:1–7` 的 `CACHE` 和 `ASSETS` 所有帶版本 URL。新增檔案也要核對 Node 允許清單與離線清單。SW 安裝時預抓、立即接手，新版啟用只清同前綴舊 cache；白名單 GET 優先連網，網路失敗才讀快取，API 永遠走網路。見 `src/server.ts:39–46,105–110`、`sw.js:9–28`。
+**每次改 PWA 資產都一起升版**。目前是 v136，URL 寫成 `?v=136`。同步更新 `index.html` 的 CSS／script、`app.js` 的 SW 註冊 URL，以及 `sw.js` 的 `CACHE` 和 `ASSETS` 所有帶版本 URL。新增檔案也要核對 Node 允許清單與離線清單。SW 安裝時預抓、立即接手，新版啟用只清同前綴舊 cache；白名單 GET 優先連網，網路失敗才讀快取，API 永遠走網路。見 `src/server.ts:39–46,105–110`、`sw.js:9–28`。
 
 要強制看新版，在該來源的瀏覽器開發工具「應用程式」取消註冊 **`/planner/` 範圍**的 Service Worker，在 Cache Storage 刪除 `ncu-study-planner-prototype-` 前綴快取，回到連線中的 PWA 按 Ctrl+Shift+R。從 Network 核對 HTML 引用的版本，從 Service Workers 核對腳本版本。只清這個 SW 與快取即可保留 localStorage 的帳號入口及裝置偏好。依據見 `sw.js:1–17`、`app.js:156–181,2042–2046`、`syllabus-integration.js:3–14`。
 
@@ -102,7 +102,7 @@
 | 方法與完整路徑 | 請求 → 成功回應與操作 | 實作 |
 |---|---|---|
 | `GET /api/planning-input` | `{user_id}` → `{user_id,timezone,availability[],date_overrides[],courses[],data_warnings}`。課程含鍵、名稱、起迄、上課時段、設定；略過原因取 `data_warnings.skipped_courses`。 | `planner-workflow.js:151–179,199–210`、`src/planning-input-view.ts:6–39`、`src/server.ts:321–324` |
-| `GET /api/planning-progress` | `{user_id}` → `{message:字串或 null}`。初排開始時讀一次，上次讀完約一秒後再讀，POST 結束即取消。輪詢失敗仍等 POST 結果。 | `planner-api.js:22–39`、`src/server.ts:295–298` |
+| `GET /api/planning-progress` | 傳 `user_id`，回應含 `message` 與本次階段快照。送出 POST 後開始輪詢，每次讀完約一秒後再讀，POST 結束即取消。 | `planner-api.js`、`src/planning-progress.ts`、[API 欄位與範例](interface.md) |
 | `POST /api/plans` | `{user_id,scope:{from,to,course_keys:[]}}` → 計畫或草稿。全選傳空陣列，代表期間內所有可用課程；部分選取傳鍵清單。日期不合法或零門時禁送，handler 再檢查一次。 | `app.js:57–69,726–751`、`planner-workflow.js:151–179`、`src/planner.ts:220`、`src/server.ts:126–156` |
 | `GET /api/plans/latest` | `{user_id}` → 最新計畫或 200 `null`。有課程版本資訊時附 `reschedule:{needed,reasons}`；啟動、回報後及離開歷史檢視皆從此重讀。 | `src/server.ts:300–311`、`planner-workflow.js:29–36,100–108,203–215` |
 | `GET /api/plans` | `{user_id}` → `[{plan_id,created_at,from,to}]`，由新到舊，沒有則 `[]`。 | `src/plan-history.ts:67–70`、`planner-views.js:259–269` |
@@ -136,6 +136,10 @@
 | 私人補充 | 維持 `SHOW_SUPPLEMENT = false`。原有文字、圖片欄位與裝置資料保留，等補充確實影響規劃再討論啟用。見 `app.js:158–181,484–496,674–677,739–750`。 |
 
 ## 6. 測試與截圖
+
+產生計畫時，閱讀松鼠下只有一行 `role="status" aria-live="polite"`。初排依序顯示「讀取課程資料」、「分析每週學習目標」、「安排讀書任務」、「排入可讀時段」、「完成」。單科重產跟隨該門課的階段。相同階段內，批次、等待或模型切換都不更新這行文字。舊伺服器只回 `message` 時顯示「產生計畫中…」。成功後短暫顯示「完成」，再進入計畫或草稿。失敗會關閉松鼠視窗，保留設定並在原處顯示錯誤與重試按鈕。
+
+`frontend/test/stages.spec.js` 以離線模型驗證上述行為。各階段與錯誤截圖位於 `.local/screenshots/stages/`，檔名結尾標示 `390x844` 或 `1440x900`。三張 `tasks-*` 對應三次批次取樣，畫面都應只有「安排讀書任務」。
 
 **低記憶體機器一次只跑一套，等上一套程序結束再跑下一套。** 從根目錄執行下列指令；PowerShell 若限制 npm 腳本，可用 `npm.cmd`。這份交接是靜態核對，最近一次拆頁驗收紀錄是 v83 的 Node 89、Edge 17、Python 75；v84 的結果須由接手分支實跑後記錄。見 `package.json:9–15`、`doc/pwa-ux-review.md:121–123`、`index.html:10–21`、`sw.js:2`。
 

@@ -67,7 +67,8 @@ export async function release(t) {
   sourceDb = new DatabaseSync(sourcePath, { readOnly: true });
   db = new DatabaseSync(join(dir, 'plans.sqlite3'));
   const source = syllabusDbPlanningSource(sourceDb);
-  server = createPlanningServer(source, db, { llm: model, now: () => new Date(clock.instant),
+  const planner = { create: notify => ({ ...model, notify }) };
+  server = createPlanningServer(source, db, { planner, now: () => new Date(clock.instant),
     syllabusService: new URL('http://127.0.0.1:' + port) });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');

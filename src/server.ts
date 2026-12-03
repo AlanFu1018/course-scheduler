@@ -15,6 +15,7 @@ import { generateAdjustedPlan } from './adjust.ts';
 import { localParts } from './availability.ts';
 import type { Trigger } from './feedback.ts';
 import { checkpointRun, loadDraft } from './checkpoints.ts';
+import { planningProgress } from './planning-progress.ts';
 import { planHistory, transaction } from './plan-history.ts';
 import { planningInputView } from './planning-input-view.ts';
 import type { Scope } from './availability.ts';
@@ -71,7 +72,7 @@ export function createPlanningServer(source: PlanningSource, checkpoints: Databa
     planner?: ReturnType<typeof configurePlannerLlm> } = {}) {
   const injected = options.llm;
   const model = injected ? () => injected : (options.planner ?? configurePlannerLlm(process.env)).create;
-  const progress = new Map<string, string>();
+  const progress = new Map<string, ReturnType<typeof planningProgress>>();
   const syllabusService = options.syllabusService ?? new URL(process.env.SYLLABUS_SERVICE_URL ||
     `http://127.0.0.1:${process.env.NCU_PLANNER_PORT || 8765}`);
   const history = planHistory(checkpoints);
@@ -79,6 +80,18 @@ export function createPlanningServer(source: PlanningSource, checkpoints: Databa
   const now = options.now ?? (() => new Date());
   const feedback = feedbackRoutes(checkpoints, history, source, options.legacyDb, now);
   const loadInput = (userId: string) => source.load(userId, history.mergeCourse);
+
+  function startProgress(id: string, generateTasks: boolean) {
+    const current = planningProgress(generateTasks, new Date().toISOString());
+    progress.set(id, current);
+    return current;
+  }
+
+  function completeProgress(id: string, current: ReturnType<typeof planningProgress>) {
+    current.update({ stage: 'done' });
+    // Leave a short polling window without holding the per-user generation lock.
+    setTimeout(() => { if (progress.get(id) === current) progress.delete(id); }, 3000).unref();
+  }
 
   function saveFinal(plan: FinalPlan, run: ReturnType<typeof checkpointRun>) {
     history.save(plan, run.completedSteps());
@@ -93,6 +106,7 @@ export function createPlanningServer(source: PlanningSource, checkpoints: Databa
       return;
     }
     const path = request.url?.split('?')[0] ?? '';
+    let failedProgress;
     try {
       if (request.method === 'GET' && path === '/planner') {
         response.writeHead(302, { Location: '/planner/' }).end();
@@ -123,38 +137,41 @@ export function createPlanningServer(source: PlanningSource, checkpoints: Databa
         const body = await requestBody(request);
         check(typeof body?.user_id === 'string' && body.user_id.trim() && body.scope, '需要使用者 ID 和規劃範圍');
         const id = body.user_id;
-        if (progress.has(id)) {
+        if (progress.has(id) && progress.get(id)!.snapshot().stage !== 'done') {
           json(response, 409, { error: '此帳號已有規劃進行中。' });
           return;
         }
         let stage = '讀取輸入';
         const log = (message: string, level?: 'debug') => console[level ?? 'info'](JSON.stringify({ time: new Date().toISOString(), user: id, stage, level, message }));
         log(`開始規劃 ${body.scope.from} 至 ${body.scope.to}`);
-        progress.set(id, stage);
+        const current = startProgress(id, true);
         try {
-          const llm = model(message => {
-            progress.set(id, `${stage} · ${message}`);
+          const llm = model((message, detail) => {
+            current.update({ detail });
             log(message);
           });
           const input = await loadInput(id);
           const run = checkpointRun(checkpoints, [6, llm.checkpointKey ?? llm.model, body.scope, input], message => {
             stage = message;
-            progress.set(id, stage);
             log('開始');
           }, log);
-          const result = await generateInitialPlan(input, body.scope, llm, now(), run);
+          const result = await generateInitialPlan(input, body.scope, llm, now(), { ...run, stage(event) {
+            // The terminal API state also requires a successful database commit.
+            if (!('stage' in event && event.stage === 'done')) current.update(event);
+          } });
           if ('schedule' in result) {
             transaction(checkpoints, () => saveFinal(result, run));
             log(`規劃完成：${result.tasks.length} 項任務、${result.schedule_blocks.length} 個時段`);
           } else {
             log(result.message);
           }
+          completeProgress(id, current);
           json(response, 200, result);
         } catch (error) {
+          failedProgress = current.snapshot();
+          progress.delete(id);
           log(`規劃中斷：${(error as Error).message}`);
           throw error;
-        } finally {
-          progress.delete(id);
         }
         return;
       }
@@ -174,11 +191,11 @@ export function createPlanningServer(source: PlanningSource, checkpoints: Databa
           json(response, 404, { error: '這個使用者還沒有計畫' });
           return;
         }
-        if (progress.has(id)) {
+        if (progress.has(id) && progress.get(id)!.snapshot().stage !== 'done') {
           json(response, 409, { error: '此帳號已有規劃進行中。' });
           return;
         }
-        progress.set(id, '讀取目前設定並重新排程');
+        const current = startProgress(id, regenerate);
         try {
           let input = await loadInput(id);
           let draft = saved?.draft;
@@ -197,16 +214,18 @@ export function createPlanningServer(source: PlanningSource, checkpoints: Databa
             const completed = previous.tasks.filter(t => t.course_key === key && t.status === 'done')
               .map(({ title, chapters, assessment_id }) => ({ title, chapters, assessment_id }));
             const log = (message: string, level?: 'debug') => console[level ?? 'info'](JSON.stringify({ user: id, stage: '單科重產', level, message }));
-            const llm = model(message => { progress.set(id, message); log(message); });
+            const llm = model((message, detail) => { current.update({ detail }); log(message); });
             const remaining = { from, to: scope.to, course_keys: [key] };
             generationRun = checkpointRun(checkpoints, ['regenerate', 6, previous.schedule.plan_id, llm.checkpointKey ?? llm.model, course, state, remaining, completed],
-              message => progress.set(id, message), log);
+              log, log);
             const regeneration = await generateTaskDraft({ ...input, courses: [course], user_courses: [state] },
-              remaining, llm, at, generationRun, completed);
+              remaining, llm, at, { ...generationRun, stage: current.update }, completed);
             draft = { plan_id: regeneration.plan_id, user_id: id, created_at: regeneration.created_at,
               previous_plan_id: previous.schedule.plan_id, trigger: 'course_update', trigger_ref: key, regeneration };
+            current.update({ stage: 'schedule' });
             input = await loadInput(id);
           }
+          current.update({ stage: 'schedule' });
           const reply = transaction(checkpoints, () => {
             if (draft && !('previous_plan_id' in draft)) {
               const result = planFromDraft(input, draft, body.action!);
@@ -232,9 +251,13 @@ export function createPlanningServer(source: PlanningSource, checkpoints: Databa
               ...(draft?.regeneration && { regeneration: draft.regeneration }) });
             return { status: 200, data: result };
           });
+          if (reply.status === 200) completeProgress(id, current);
+          else progress.delete(id);
           json(response, reply.status, reply.data);
-        } finally {
+        } catch (error) {
+          failedProgress = current.snapshot();
           progress.delete(id);
+          throw error;
         }
         return;
       }
@@ -291,7 +314,8 @@ export function createPlanningServer(source: PlanningSource, checkpoints: Databa
       }
       if (request.method === 'GET' && path === '/api/planning-progress') {
         const id = new URLSearchParams(request.url?.split('?')[1]).get('user_id') ?? '';
-        json(response, 200, { message: progress.get(id) ?? null });
+        const snapshot = progress.get(id)?.snapshot();
+        json(response, 200, snapshot ?? { message: null });
         return;
       }
       if (request.method === 'GET' && (path === '/api/plans' || path.startsWith('/api/plans/'))) {
@@ -325,7 +349,8 @@ export function createPlanningServer(source: PlanningSource, checkpoints: Databa
       json(response, 404, { error: '找不到頁面' });
     } catch (error) {
       if (error instanceof LlmUnavailable && error.retryAfter > 0) response.setHeader('Retry-After', error.retryAfter);
-      json(response, errorStatus(error), { error: error instanceof Error ? error.message : '伺服器錯誤' });
+      json(response, errorStatus(error), { error: error instanceof Error ? error.message : '伺服器錯誤',
+        ...(failedProgress && { progress: failedProgress }) });
     }
   });
 }

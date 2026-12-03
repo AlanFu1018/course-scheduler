@@ -19,18 +19,18 @@ const PlannerAPI = (() => {
 
   const get = (path, user_id, signal) => request(path, { params: { user_id }, signal });
   const post = (path, body) => request(path, { method: "POST", body });
-  async function analyzePlan({ user_id, scope }, onProgress) {
+  async function analyzePlan(body, onProgress, path = "plans") {
     const controller = new AbortController();
     let timer;
     async function poll() {
       try {
-        const { message } = await get("planning-progress", user_id, controller.signal);
-        if (message && !controller.signal.aborted) onProgress?.(message);
+        const snapshot = await get("planning-progress", body.user_id, controller.signal);
+        if (snapshot && !controller.signal.aborted) onProgress?.(snapshot.message, snapshot);
       } catch { /* The POST determines the outcome even if a progress read fails. */ }
       if (!controller.signal.aborted) timer = setTimeout(poll, 1000);
     }
     try {
-      const result = post("plans", { user_id, scope });
+      const result = post(path, body);
       poll();
       return await result;
     } finally {

@@ -7,6 +7,7 @@ import { filePlanningSource } from '../src/data.ts';
 import { LlmUnavailable } from '../src/errors.ts';
 import { estimateTokens, FallbackLlmService, GeminiLlmService, GroqLlmService } from '../src/llm.ts';
 import { generateTaskDraft } from '../src/planner.ts';
+import type { StageUpdate } from '../src/planning-progress.ts';
 
 const file = (name: string) => new URL('data/' + name + '.json', import.meta.url);
 const scope = { from: '2026-09-07', to: '2026-09-13', course_keys: [] };
@@ -88,10 +89,12 @@ test('auto splits a Groq TPM 413 once and resumes a partially completed task bat
   });
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
-  const run = checkpointRun(db, input, () => {});
+  const updates: StageUpdate[] = [];
+  const run = { ...checkpointRun(db, input, () => {}), stage: (event: StageUpdate) => updates.push(event) };
   const plan = () => generateTaskDraft(input, scope,
     new FallbackLlmService([new GroqLlmService('fake'), new GeminiLlmService('unused')]), new Date(), run);
   await assert.rejects(plan(), /Groq HTTP 400/);
+  assert.ok(updates.some(event => 'detail' in event && event.detail === '資料較多，分成 2 組處理'));
   assert.deepEqual(calls.map(c => c.stage + ':' + c.keys.join('')), [
     'outline:abc', 'outline:ab', 'outline:c', 'tasks:abc', 'tasks:ab', 'tasks:c',
   ]);

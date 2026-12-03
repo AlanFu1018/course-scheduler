@@ -103,7 +103,16 @@ test('one user reviews, reports, regenerates and resolves a shortfall through bo
   assert.deepEqual((await latest()).reschedule.reasons, [{ code: 'course_updated', course_key: A, kind: 'content_changed' }]);
   assert.equal(r.calls.length, 2);
   const learned = rows()[1];
+  const stages = [];
+  r.model.beforeReply = async () => { stages.push(await r.get('planning-progress')); };
   const fresh = await r.post('plans/latest/regenerate-course', { course_key: A });
+  stages.push(await r.get('planning-progress'));
+  assert.deepEqual(stages.map(p => p.stage), ['outline', 'tasks', 'done']);
+  assert.deepEqual(stages[0].stages.map(s => s.key), ['input', 'outline', 'tasks', 'schedule', 'done']);
+  assert.deepEqual(stages.map(p => p.index), [1, 2, 4]);
+  assert.equal(new Set(stages.map(p => p.started_at)).size, 1);
+  assert.deepEqual(stages[1].batch, { current: 1, total: 1 });
+  r.model.beforeReply = undefined;
   assert.equal(r.calls.length, 4);
   for (const call of r.calls.slice(2)) {
     assert.deepEqual(call.courses.map(c => c.course_key), [A]);

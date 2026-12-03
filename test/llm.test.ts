@@ -31,7 +31,11 @@ test('Groq sends the strict schema, retries the same request using rate limit he
       'x-ratelimit-remaining-tokens': '0', 'x-ratelimit-reset-tokens': '1m2.5s',
     } });
   });
-  assert.deepEqual(await new GroqLlmService(' test-key ', undefined, message => messages.push(message)).generate('outline', schema), { title: '閱讀' });
+  const llm = new GroqLlmService(' test-key ', undefined, (message, detail) => {
+    messages.push(message);
+    assert.equal(detail, 'AI 暫時忙碌，約 63 秒後繼續');
+  });
+  assert.deepEqual(await llm.generate('outline', schema), { title: '閱讀' });
   assert.deepEqual(waits, [62_500]);
   assert.match(messages[0], /Groq HTTP 503，63 秒後重試/);
 });
@@ -47,7 +51,9 @@ test('Groq waits only when the next estimate exceeds the tokens left before rese
   let now = 0;
   const waits: number[] = [];
   const clock = { now: () => now, async sleep(ms: number) { waits.push(ms); now += ms; } };
-  const llm = new GroqLlmService('fake', undefined, undefined, 7000, clock);
+  const llm = new GroqLlmService('fake', undefined, (_, detail) => {
+    assert.equal(detail, 'AI 暫時忙碌，約 60 秒後繼續');
+  }, 7000, clock);
   t.mock.method(globalThis, 'fetch', () => {
     const response = reply();
     response.headers.set('x-ratelimit-remaining-tokens', String(groqOutputTokens + 2)); // the reply budget plus two prompt tokens
@@ -111,7 +117,10 @@ test('auto falls back on exhausted timeouts, and surfaces malformed responses an
   t.mock.method(globalThis, 'setTimeout', (resume: () => void) => queueMicrotask(resume));
   for (const kind of ['timeout', 'invalid', '500']) {
     const messages: string[] = [];
-    const service = plannerLlm(keys, message => messages.push(message));
+    const service = plannerLlm(keys, (message, detail) => {
+      if (message.includes('改用')) assert.equal(detail, '改用備用 AI');
+      messages.push(message);
+    });
     let secondaryCalls = 0;
     const stub = t.mock.method(globalThis, 'fetch', (url: string) => {
       if (new URL(url).hostname === 'api.groq.com') { secondaryCalls++; return reply(); }

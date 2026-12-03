@@ -783,7 +783,7 @@ function planningLoader() {
         <ellipse cx="116" cy="120" rx="6" ry="4.5" fill="#cb8a5c" stroke="#814b36" stroke-width="1.3"/>
       </g>
     </svg>
-    <p role="status" data-planning-progress>分析每週需求</p>
+    <p role="status" aria-live="polite" data-planning-progress>讀取課程資料</p>
   </dialog>`;
 }
 
@@ -791,24 +791,10 @@ async function finishSetup() {
   const scope = planningScope();
   if (!scope.count) throw new Error(scope.hint);
   const course_keys = scope.keys;
-  const loader = document.querySelector(".planning-loader");
-  const progress = loader.querySelector("[data-planning-progress]");
-  loader.oncancel = event => event.preventDefault();
-  loader.showModal();
-  try {
-    state.draftBase = state.plan?.schedule.plan_id;
-    const result = await PlannerAPI.analyzePlan({ user_id: Syllabus.userId(), scope: {
-      from: state.planRange.startDate, to: state.planRange.endDate, course_keys,
-    } }, message => {
-      if (message.startsWith("產生任務") && progress.textContent !== "產生計劃中") {
-        progress.textContent = "產生計劃中";
-      }
-    });
-    planningResult(result);
-  } finally {
-    loader.close();
-    progress.textContent = "分析每週需求";
-  }
+  state.draftBase = state.plan?.schedule.plan_id;
+  planningResult(await requestPlan("plans", { scope: {
+    from: state.planRange.startDate, to: state.planRange.endDate, course_keys,
+  } }));
 }
 
 async function saveProfile(form, step = 1) {
@@ -859,7 +845,7 @@ function planReady() {
     <div class="stack"><p class="small" data-scope-hint>${escapeHtml(scope.hint)}</p>
     <div class="completion-actions"><button class="btn secondary" type="button" data-action="back-availability">返回修改條件</button>
     ${state.plan ? '<button class="btn secondary" type="button" data-action="api-latest">返回目前計畫</button>' : ""}
-    <button type="submit" class="btn primary" data-action="finish-setup" ${scope.count ? "" : "disabled"}>產生計畫</button></div></div></form>${planningLoader()}`}</section>`, "確認規劃範圍");
+    <button type="submit" class="btn primary" data-action="finish-setup" ${scope.count ? "" : "disabled"}>產生計畫</button></div></div></form>`}</section>`, "確認規劃範圍");
 }
 
 function freeTimeSuggestion(period) {
@@ -1702,7 +1688,7 @@ function handleActionButton(actionButton) {
     "api-adjust": adjustLatest,
     "regenerate-course": async () => {
       state.draftBase = state.plan.schedule.plan_id;
-      planningResult(await PlannerAPI.post("plans/latest/regenerate-course", { user_id: Syllabus.userId(), course_key: id }));
+      planningResult(await requestPlan("plans/latest/regenerate-course", { course_key: id }));
     },
     "api-latest": () => loadLatest(true),
     "next-block": () => apiTaskDialog(id, actionButton.dataset.block),
@@ -2149,7 +2135,7 @@ document.addEventListener("keydown", (event) => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=134", { updateViaCache: "none" })
+    navigator.serviceWorker.register("./sw.js?v=136", { updateViaCache: "none" })
       .then(registration => registration.update())
       .catch(() => {});
   });

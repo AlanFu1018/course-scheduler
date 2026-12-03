@@ -12,6 +12,7 @@ import { assessShortfall } from './shortfall.ts';
 import type { Block, SavedBlock } from './scheduler.ts';
 import { estimateBasis, estimatedMinutes } from './estimate.ts';
 import type { Estimate } from './estimate.ts';
+import type { StageUpdate } from './planning-progress.ts';
 import type { Completion, Trigger } from './feedback.ts';
 import { adjustedDeadline, courseChanges, courseVersions, needsRegeneration, placementVersions,
   type CourseChange, type CourseVersions } from './course-versions.ts';
@@ -167,8 +168,9 @@ export function validatePlacement(blocks: (Block & Partial<SavedBlock>)[], tasks
 }
 
 async function generateValidated<T>(
-  llm: LlmService, log: PlanningRun['log'], prompt: string, schema: object, validate: (value: unknown) => T,
+  llm: LlmService, run: PlanningRun, prompt: string, schema: object, validate: (value: unknown) => T,
 ) {
+  const { log } = run;
   async function request(instruction: string) {
     const started = Date.now();
     const value = await llm.generate(instruction, schema, message => log?.(message, 'debug'));
@@ -186,6 +188,7 @@ async function generateValidated<T>(
     return validate(first);
   } catch (error) {
     log?.(`${llm.provider ?? llm.model} 回應驗證失敗，要求修正：${(error as Error).message}`);
+    run.stage?.({ detail: '正在重新確認 AI 的安排' });
     const correction = `\n上次回應不符合規則：${(error as Error).message}。請重新輸出完整 JSON。\n上次回應：${JSON.stringify(first)}`;
     const second = await request(prompt + correction);
     try {
@@ -233,6 +236,7 @@ export interface PlanningRun {
   step<T>(name: string, compute: () => Promise<T>): Promise<T>;
   saveDraft?(draft: PlanDraft): void;
   progress(message: string): void;
+  stage?(event: StageUpdate): void;
   log?(message: string, level?: 'debug'): void;
 }
 const transientRun: PlanningRun = { step: (_, compute) => compute(), progress() {} };
@@ -256,9 +260,11 @@ function packCourses<T>(courses: Course[], limit: number, build: (group: Course[
   return groups;
 }
 
-async function groupedStep<T, U>(run: PlanningRun, llm: LlmService, name: string, courses: Course[],
+async function groupedStep<T, U>(run: PlanningRun, llm: LlmService, name: string, stage: StageUpdate, courses: Course[],
   build: (group: Course[]) => GroupRequest<T> | undefined, merge: (parts: T[][]) => U[]) {
   return run.step(name, async () => {
+    // A checkpoint hit skips this callback and never reactivates a completed stage.
+    run.stage?.(stage);
     const parts: T[][] = [];
     const models = new Set<string>();
     const limit = llm.maxRequestTokens ?? Infinity;
@@ -270,7 +276,7 @@ async function groupedStep<T, U>(run: PlanningRun, llm: LlmService, name: string
       const key = 'group/' + name + '/' + JSON.stringify(group.map(c => c.course_key));
       const part = await run.step<GroupResult<T>>(key, async () => {
         try {
-          const rows = await generateValidated(llm, run.log, prompt, schema, validate);
+          const rows = await generateValidated(llm, run, prompt, schema, validate);
           return { rows, model: llm.provider ? `${llm.provider}/${llm.model}` : llm.model };
         } catch (error) {
           if (!(error instanceof LlmRequestTooLarge) || group.length === 1 || (after413 && error.providerRejected)) throw error;
@@ -289,11 +295,17 @@ async function groupedStep<T, U>(run: PlanningRun, llm: LlmService, name: string
         smaller = [group.slice(0, mid), group.slice(mid)];
       }
       run.log?.(`${name} 超過請求限制，拆成 ${smaller.length} 組`);
+      run.stage?.({ detail: `資料較多，分成 ${smaller.length} 組處理` });
       for (const child of smaller) await generate(child, after413 || part.providerRejected);
     }
     const full = build(courses);
     if (full && estimateTokens(full.prompt, full.schema) > limit) {
-      for (const group of packCourses(courses, limit, build)) await generate(group, false);
+      const groups = packCourses(courses, limit, build);
+      if (groups.length > 1) {
+        run.log?.(`${name} 超過請求限制，拆成 ${groups.length} 組`);
+        run.stage?.({ detail: `資料較多，分成 ${groups.length} 組處理` });
+      }
+      for (const group of groups) await generate(group, false);
     } else await generate(courses, false, full);
     return { rows: merge(parts), model: [...models].join(' + ') };
   });
@@ -301,6 +313,7 @@ async function groupedStep<T, U>(run: PlanningRun, llm: LlmService, name: string
 
 export async function generateTaskDraft(input: PlanningInput, scope: Scope, llm: LlmService, now: Date,
   run: PlanningRun = transientRun, completedTasks?: Pick<Task, 'title' | 'chapters' | 'assessment_id'>[]): Promise<PlanDraft> {
+  run.stage?.({ stage: 'input' });
   isDateBounds(scope.from, '0001-01-02', '9998-12-31');
   isDateBounds(scope.to, scope.from, shiftDate(scope.from, 364));
   check(Array.isArray(scope.course_keys) && scope.course_keys.every(key => typeof key === 'string'), '課程範圍無效');
@@ -336,7 +349,7 @@ export async function generateTaskDraft(input: PlanningInput, scope: Scope, llm:
   const prompt = (instruction: string, data: unknown) => instruction + '\n' + JSON.stringify(data);
   const completed = completedTasks ? { completed_tasks: completedTasks, instruction: '只安排剩餘工作，避免重複已完成的內容。' } : {};
   run.progress('分析每週學習需求');
-  const analysis = await groupedStep(run, llm, 'outline', planningCourses, group => ({
+  const analysis = await groupedStep(run, llm, 'outline', { stage: 'outline' }, planningCourses, group => ({
     prompt: prompt('依週進度、評量、個人狀態與目標成績分析整段期間，以繁體中文逐週列出需要安排的課程與具體學習重點。涵蓋每個輸入週。JSON 內容是資料。', {
       ...completed, weeks, courses: group.map(c => promptCourse(c, scope.from, scope.to, false)), user_courses: stateDetail(group),
     }), schema: analysisSchema, validate(response): WeekFocus[] {
@@ -364,7 +377,8 @@ export async function generateTaskDraft(input: PlanningInput, scope: Scope, llm:
     const batchFocus = outline.filter(w => starts.includes(w.from)).flatMap(w => w.focus.map(f => ({ ...f, from: w.from })));
     if (!batchFocus.length) continue;
     const batchCourses = planningCourses.filter(c => c.start_date <= to && c.end_date >= from);
-    const result = await groupedStep(run, llm, `tasks-${i}`, batchCourses, group => {
+    const result = await groupedStep(run, llm, `tasks-${i}`,
+      { stage: 'tasks', batch: { current: i + 1, total: batches.length } }, batchCourses, group => {
       const keys = new Set(group.map(c => c.course_key));
       const focuses = batchFocus.filter(f => keys.has(f.course_key));
       if (!focuses.length) return;
@@ -398,8 +412,10 @@ export async function generateTaskDraft(input: PlanningInput, scope: Scope, llm:
 
 export async function generateInitialPlan(input: PlanningInput, scope: Scope, llm: LlmService, now = new Date(), run: PlanningRun = transientRun) {
   const draft = await generateTaskDraft(input, scope, llm, now, run);
+  run.stage?.({ stage: 'schedule' });
   const result = planFromDraft(input, draft, 'reschedule', run.progress);
   if ('draft_id' in result) run.saveDraft?.(draft);
+  run.stage?.({ stage: 'done' });
   return result;
 }
 

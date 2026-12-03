@@ -13,6 +13,7 @@ import { planHistory } from '../src/plan-history.ts';
 import { createPlanningServer } from '../src/server.ts';
 import { generateInitialPlan, planFromDraft, validatePlacement } from '../src/planner.ts';
 import type { PlanDraft } from '../src/planner.ts';
+import { planningProgress, type StageUpdate } from '../src/planning-progress.ts';
 import { planningInputView } from '../src/planning-input-view.ts';
 
 const fixture = (name: string) => new URL(`data/${name}.json`, import.meta.url);
@@ -411,6 +412,41 @@ async function capacityFixture() {
   }
   return { input, courses, scope: { from: '2026-09-12', to: '2026-09-26', course_keys: courses.map(c => c.course_key) } };
 }
+
+test('progress follows real batches and resumes at the first unfinished batch', async t => {
+  const { input, courses: [course], scope } = await capacityFixture();
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  const updates: StageUpdate[] = [];
+  const progress = planningProgress(true, new Date().toISOString());
+  const run = { ...checkpointRun(db, scope, () => {}), stage(event: StageUpdate) {
+    updates.push(event);
+    progress.update(event);
+  } };
+  let interrupt = true;
+  const generate = () => generateInitialPlan(input, scope, { model: 'offline', async generate(prompt) {
+    const data = JSON.parse(prompt.split('\n')[1]);
+    if (data.weeks) return { weeks: data.weeks.map(({ from }: { from: string }) =>
+      ({ from, focus: [{ course_key: course.course_key, topic: '閱讀' }] })) };
+    if (interrupt && data.previous_tasks.length) throw Error('interrupted');
+    return { tasks: data.batch_focus.map(({ id }: { id: string }) => ({ ...draft, course_key: course.course_key,
+      title: id, chapters: [], assessment_id: null, deadline: scope.to, focus_id: id })) };
+  } }, new Date(), run);
+  await assert.rejects(generate(), /interrupted/);
+  const batch1 = { stage: 'tasks', batch: { current: 1, total: 2 } };
+  const batch2 = { stage: 'tasks', batch: { current: 2, total: 2 } };
+  assert.deepEqual(updates, [{ stage: 'input' }, { stage: 'outline' }, batch1, batch2]);
+  const { stages, index } = progress.snapshot();
+  assert.deepEqual(stages.slice(0, index).map(s => s.key), ['input', 'outline']);
+  interrupt = false;
+  updates.length = 0;
+  await generate();
+  assert.deepEqual(updates, [{ stage: 'input' }, batch2, { stage: 'schedule' }, { stage: 'done' }]);
+  run.finish();
+  updates.length = 0;
+  await generate();
+  assert.deepEqual(updates, [{ stage: 'input' }, { stage: 'outline' }, batch1, batch2, { stage: 'schedule' }, { stage: 'done' }]);
+});
 
 for (const empty of [false, true]) test(`batch schema and per-course chapter filtering (empty=${empty})`, async () => {
   const { input, courses, scope } = await capacityFixture();

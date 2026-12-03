@@ -1576,7 +1576,7 @@ html[data-view-mode="desktop"] .progress-medals-link { display: none; }
   .planning-squirrel * { animation: none; }
 }
 
-#plan-scope-form:has(+ .planning-loader[open]) [data-action="finish-setup"] { visibility: hidden; }
+body:has(.planning-loader[open]) #plan-scope-form [data-action="finish-setup"] { visibility: hidden; }
 
 #profile-form [data-action="profile-next"]:disabled {
   background: #d6e6f6;

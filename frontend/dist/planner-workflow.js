@@ -26,6 +26,36 @@ function planningResult(result) {
   render();
 }
 
+async function requestPlan(path, body) {
+  document.body.insertAdjacentHTML("beforeend", planningLoader());
+  const loader = document.body.lastElementChild;
+  const status = loader.querySelector("[data-planning-progress]");
+  const generic = "產生計畫中…";
+  function show(title) {
+    if (status.textContent !== title) status.textContent = title;
+  }
+  loader.oncancel = event => event.preventDefault();
+  loader.showModal();
+  try {
+    const result = await PlannerAPI.analyzePlan({ user_id: Syllabus.userId(), ...body }, (_, snapshot) => {
+      // Only the POST confirms completion. The last run's done snapshot may still be available.
+      if (snapshot.stage === "done") return;
+      show(snapshot.stages?.find(step => step.key === snapshot.stage)?.label || generic);
+    }, path);
+    // Placement is synchronous and can finish between two polls.
+    if (status.textContent !== generic && status.textContent !== "排入可讀時段") {
+      show("排入可讀時段");
+      await new Promise(resolve => setTimeout(resolve, 550));
+    }
+    show("完成");
+    await new Promise(resolve => setTimeout(resolve, 650));
+    return result;
+  } finally {
+    loader.close();
+    loader.remove();
+  }
+}
+
 async function loadLatest(exitSetup = false) {
   const latest = await PlannerAPI.get("plans/latest", Syllabus.userId());
   if (exitSetup && !state.setupComplete && latest && state.userState?.user.setup_progress?.plan_id === latest.schedule.plan_id) {
@@ -39,7 +69,7 @@ async function loadLatest(exitSetup = false) {
 async function decideDraft(action) {
   const path = "plans/drafts/" + encodeURIComponent(state.draft.draft_id) + "/decision";
   try {
-    planningResult(await PlannerAPI.post(path, { user_id: Syllabus.userId(), action }));
+    planningResult(await requestPlan(path, { action }));
   } catch (error) {
     if (error.status === 404 || error.status === 409) {
       await loadLatest();
@@ -53,7 +83,7 @@ async function decideDraft(action) {
 async function adjustLatest() {
   const { trigger = "user_adjust", trigger_ref = null } = state.feedback || {};
   state.draftBase = state.plan?.schedule.plan_id;
-  planningResult(await PlannerAPI.post("plans/latest/adjust", { user_id: Syllabus.userId(), trigger, trigger_ref }));
+  planningResult(await requestPlan("plans/latest/adjust", { trigger, trigger_ref }));
 }
 
 async function taskMutation(action, button) {
@@ -252,9 +282,9 @@ function serviceUnavailable(error) {
 }
 
 function studentError(error, action) {
+  if (error.status === 413) return "這次要安排的資料較多，請減少課程或縮短日期後再試。";
   const unavailable = serviceUnavailable(error);
   if (unavailable && ["finish-setup", "regenerate-course"].includes(action)) {
-    if (/^(Gemini|Groq) /.test(error.message)) return error.message.replace(/^(Gemini|Groq)/, "AI");
     if (/^請在 \.env 設定|^請將 PLANNER_LLM/.test(error.message)) return "AI 服務尚未設定，請聯絡管理者。";
     const status = error.status ? `（HTTP ${error.status}）` : "";
     return `暫時無法產生計畫${status}，已保留設定。請稍後再試。`;
@@ -328,7 +358,7 @@ function paintPending() {
   op.labels.set(label, [...label.childNodes]);
   label.textContent = op.label;
   // Generation, catalog loading and syllabus submission already own a live progress line.
-  const ownStatus = ["finish-setup", "retry-slot-courses", "retry-syllabus-review", "save-syllabus-review"];
+  const ownStatus = ["finish-setup", "regenerate-course", "api-adjust", "draft-reschedule", "draft-accept", "retry-slot-courses", "retry-syllabus-review", "save-syllabus-review"];
   if (!ownStatus.includes(op.action) && !button.hasAttribute("data-course-id")) {
     op.line = operationLine(button, group, "status");
     op.line.textContent = op.label;

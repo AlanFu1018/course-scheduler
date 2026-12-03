@@ -2,7 +2,9 @@ import { LlmRequestTooLarge, LlmResponseError, LlmUnavailable } from './errors.t
 import { defaultModels, defaultRequestTokens, keyVariables, loadPlannerConfig } from './llm-config.ts';
 export { LlmUnavailable as GeminiUnavailable } from './errors.ts';
 
-type Notify = (message: string) => void;
+type Notify = (message: string, detail: string) => void;
+type Debug = (message: string) => void;
+const busyDetail = (seconds: number) => `AI 暫時忙碌，約 ${seconds} 秒後繼續`;
 
 export interface LlmService {
   readonly model: string;
@@ -10,7 +12,7 @@ export interface LlmService {
   readonly checkpointKey?: readonly string[];
   readonly maxRequestTokens?: number;
   readonly primaryProvider?: string;
-  generate(prompt: string, schema: object, debug?: Notify): Promise<unknown>;
+  generate(prompt: string, schema: object, debug?: Debug): Promise<unknown>;
 }
 
 export function estimateTokens(prompt: string, schema?: object) {
@@ -62,7 +64,7 @@ abstract class HttpLlmService implements LlmService {
   protected abstract request(prompt: string, schema: object): Promise<Response>;
   protected abstract decode(response: Response): Promise<unknown>;
 
-  async generate(prompt: string, schema: object, debug?: Notify): Promise<unknown> {
+  async generate(prompt: string, schema: object, debug?: Debug): Promise<unknown> {
     const tokens = estimateTokens(prompt, schema);
     if (tokens > this.maxRequestTokens) throw new LlmRequestTooLarge(this.provider, tokens, this.maxRequestTokens);
     for (let attempt = 0; ; attempt++) {
@@ -95,7 +97,7 @@ abstract class HttpLlmService implements LlmService {
         throw new LlmUnavailable(`${this.provider} ${reason}。已保留批次進度，稍後用相同設定重新產生即可續跑。`,
           status ?? 503, seconds);
       }
-      this.notify(`${this.provider} ${failure}，${seconds} 秒後重試（${attempt + 1}/3）`);
+      this.notify(`${this.provider} ${failure}，${seconds} 秒後重試（${attempt + 1}/3）`, busyDetail(seconds));
       await new Promise(resolve => setTimeout(resolve, delay));
     }
   }
@@ -163,7 +165,8 @@ export class GroqLlmService extends HttpLlmService {
     const tokens = estimateTokens(prompt, schema) + groqOutputTokens;
     const wait = this.quota.resetAt - this.clock.now();
     if (tokens > this.quota.remaining && wait > 0) {
-      this.notify(`Groq 本分鐘剩餘 tokens 不足，等待 ${Math.ceil(wait / 1000)} 秒`);
+      const seconds = Math.ceil(wait / 1000);
+      this.notify(`Groq 本分鐘剩餘 tokens 不足，等待 ${seconds} 秒`, busyDetail(seconds));
       await this.clock.sleep(wait);
     }
     const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
@@ -225,7 +228,7 @@ export class FallbackLlmService implements LlmService {
   get maxRequestTokens() { return this.services[0].maxRequestTokens; }
   get primaryProvider() { return this.services[0].provider; }
 
-  async generate(prompt: string, schema: object, debug?: Notify) {
+  async generate(prompt: string, schema: object, debug?: Debug) {
     for (let index = 0; ; index++) {
       const service = this.services[index];
       try {
@@ -235,7 +238,7 @@ export class FallbackLlmService implements LlmService {
       } catch (error) {
         const next = this.services[index + 1];
         if (!(error instanceof LlmUnavailable) || !next) throw error;
-        this.notify(`${service.provider ?? service.model} 暫時無法使用，改用 ${next.provider ?? next.model}`);
+        this.notify(`${service.provider ?? service.model} 暫時無法使用，改用 ${next.provider ?? next.model}`, '改用備用 AI');
       }
     }
   }

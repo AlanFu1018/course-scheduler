@@ -141,7 +141,7 @@ for (const size of sizes) test('one generate click, string IDs and server-owned 
   let generated;
   await generate.click();
   try {
-    await page.getByRole('dialog').locator('[data-planning-progress]').filter({ hasText: '分析每週需求' }).waitFor();
+    await page.getByRole('dialog').getByRole('status').filter({ hasText: '分析每週學習目標' }).waitFor();
     const pending = page.locator('[data-action="finish-setup"]');
     assert.ok(await pending.isHidden());
     assert.ok(await pending.isDisabled());

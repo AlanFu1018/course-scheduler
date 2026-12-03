@@ -42,13 +42,35 @@ GET 的參數放 query；POST／PUT 送 `Content-Type: application/json`（可�
 |---|---|---|---|
 | `/api/source-info` | 無 | `{"label":"課綱資料庫"}` | 200；內建另有「規劃資料庫」、「測試檔案」，注入未標示來源時為「自訂來源」。 |
 | `/api/planning-input` | 必填 `user_id` | 見下方「輸入檢視」 | 200；漏 ID、找不到使用者或來源資料驗證失敗為 400。僅傳 UI 所需設定。 |
-| `/api/planning-progress` | `user_id` | `{"message":"產生任務，第 1/2 批"}` 或 `{"message":null}` | 200；無該帳號進度（含未傳 ID）為 null。這是階段文字。 |
+| `/api/planning-progress` | `user_id` | 規劃中的回應見下例。查無進度（含未傳 ID）回 `{"message":null}`。 | 200。初排、單科重產、重排與草稿決定皆可輪詢。 |
 | `/api/plans` | 必填 `user_id` | `[{"plan_id":"p_initial","created_at":"2026-11-15T12:00:00.000Z"}]` | 200，新到舊；無歷史為 `[]`，漏 ID 為 400。 |
 | `/api/plans/latest` | 必填 `user_id` | 下方「完整計畫」或 `null` | 200，該帳號最後插入的完整版本；漏 ID 為 400。 |
 | `/api/plans/{plan_id}` | 必填 `user_id` | 下方「完整計畫」 | 200，歷史版也可查；漏 ID 為 400，找不到該使用者的該版為 404。 |
 | `/api/plans/{plan_id}/stages` | 必填 `user_id` | `{"plan_id":"p_initial","weekly_analysis":null,"task_batches":[],"placement_batches":[{"batch":1,"from":"2026-11-16","to":"2026-11-29"}]}` | 200；400／404 同單版。例為無模型步驟的已存計畫，摘錄第一批排程摘要。 |
 
 讀取路由見 `src/server.ts:240–266`、`src/plan-history.ts` 的 `read/list/stages`，例取 `test/feedback.test.ts:158–188`。有初排步驟時，`weekly_analysis` 是 `[{from,focus:[{course_key,topic,id}]}]`；`task_batches` 每批含 `batch`（從 1 起）、`tasks:[{task_id,focus,task}]`；`focus` 留有週起日、ID、主題及課程鍵，`task` 是存檔中能對應到的任務。`placement_batches` 是 `notes` 各筆加批號。舊版或調整版可能沒有 outline 或任務批次；行事曆一律讀完整計畫的 `schedule_blocks`。（`src/planner.ts`、`src/plan-history.ts`）
+
+**規劃進度。** 初排與單科重產各自從讀取資料開始。下例是第二批任務等待模型時的回應，PWA 此時只顯示「安排讀書任務」。
+
+```json
+{
+  "message": "安排讀書任務",
+  "stage": "tasks",
+  "stages": [
+    {"key":"input","label":"讀取課程資料"},
+    {"key":"outline","label":"分析每週學習目標"},
+    {"key":"tasks","label":"安排讀書任務"},
+    {"key":"schedule","label":"排入可讀時段"},
+    {"key":"done","label":"完成"}
+  ],
+  "index": 2,
+  "batch": {"current":2,"total":3},
+  "detail": "AI 暫時忙碌，約 10 秒後繼續",
+  "started_at": "2026-12-03T12:00:00.000Z"
+}
+```
+
+`index` 是本次 `stages` 的零起始索引。沿用已完成的檢查點可跳過階段，普通重排及草稿決定只有 `input`、`schedule`、`done`。`started_at` 是此次請求的 UTC 開始時間。`batch` 從 1 起算，無批次時為 `null`。`detail` 平常為 `null`，等待、重試、切換模型與分組訊息供開發者排查。成功後約三秒內仍可讀到 `stage: "done"`，此時相容欄位 `message` 已為 `null`。成功與失敗以 POST 為準。規劃中斷時，POST 的錯誤回應另附當時的 `progress`。
 
 **輸入檢視。** 下例取 `test/data/3_user_state.json` 與 `test/data/2_course.networks.json`，節錄一門課、一個時段。完整回應還有 `date_overrides:[{date,slots}]`；`courses[].settings` 可為 `null`。速度與掌握度優先取自計畫庫的 `learning_states`。首次回報前沿用來源的舊資料，缺欄時採速度係數 1、樣本數 0、空類型紀錄與空章節紀錄。有設定時，`speed.by_task_type` 是 `[{type,factor,samples}]`，`chapter_mastery` 是 `[{id,title,level,need_review}]`，與回饋回應中的原始物件字典不同。2.0 DB 另回 `data_warnings`。此檢視不含原始行事曆或訂閱網址。（`src/planning-input-view.ts`）
 
