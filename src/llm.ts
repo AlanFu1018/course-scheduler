@@ -61,21 +61,35 @@ abstract class HttpLlmService implements LlmService {
     this.maxRequestTokens = maxRequestTokens;
   }
 
-  protected abstract request(prompt: string, schema: object): Promise<Response>;
+  // relaxed: the provider may drop strict schema enforcement; our validators still check the result.
+  protected abstract request(prompt: string, schema: object, relaxed?: boolean): Promise<Response>;
   protected abstract decode(response: Response): Promise<unknown>;
 
   async generate(prompt: string, schema: object, debug?: Debug): Promise<unknown> {
     const tokens = estimateTokens(prompt, schema);
     if (tokens > this.maxRequestTokens) throw new LlmRequestTooLarge(this.provider, tokens, this.maxRequestTokens);
+    let invalidOutputs = 0;
     for (let attempt = 0; ; attempt++) {
       let response: Response | undefined;
       let body = '';
       try {
         debug?.(`${this.provider} 提示 ${prompt.length} 字元，含 schema 約 ${tokens} tokens`);
-        response = await this.request(prompt, schema);
+        response = await this.request(prompt, schema, invalidOutputs >= 2);
         if (response.ok) return await this.decode(response);
         if (![429, 500, 503].includes(response.status)) {
-          throw new LlmResponseError(`${this.provider} HTTP ${response.status}，請求失敗。`);
+          const detail = (await response.text().catch(() => '')).slice(0, 2000);
+          // Strict structured output: the model sometimes produces JSON that misses the schema.
+          // Groq reports that as HTTP 400 json_validate_failed; a fresh generation usually succeeds.
+          if (response.status === 400 && invalidOutputs < 2
+            && /json_validate_failed|does not match the expected schema|failed to generate json/i.test(detail)) {
+            invalidOutputs++;
+            this.notify(`${this.provider} 回傳格式不符，重新產生（${invalidOutputs}/2${invalidOutputs >= 2 ? '，改用一般 JSON 模式' : ''}）`);
+            attempt--;
+            continue;
+          }
+          const reason = /"message"\s*:\s*"([^"]{1,200})/.exec(detail)?.[1];
+          if (detail) debug?.(`${this.provider} HTTP ${response.status}：${detail.slice(0, 500)}`);
+          throw new LlmResponseError(`${this.provider} HTTP ${response.status}，請求失敗${reason ? '：' + reason : ''}。`);
         }
         body = await response.text();
       } catch (error) {
@@ -154,14 +168,14 @@ export class GroqLlmService extends HttpLlmService {
     this.quota = quota;
   }
 
-  protected request(prompt: string, schema: object) {
+  protected request(prompt: string, schema: object, relaxed = false) {
     // Runs using the same configured key share the last headers and wait their turn.
-    const pending = this.quota.queue.then(() => this.send(prompt, schema));
+    const pending = this.quota.queue.then(() => this.send(prompt, schema, relaxed));
     this.quota.queue = pending.then(() => {}, () => {});
     return pending;
   }
 
-  private async send(prompt: string, schema: object) {
+  private async send(prompt: string, schema: object, relaxed = false) {
     const tokens = estimateTokens(prompt, schema) + groqOutputTokens;
     const wait = this.quota.resetAt - this.clock.now();
     if (tokens > this.quota.remaining && wait > 0) {
@@ -175,10 +189,12 @@ export class GroqLlmService extends HttpLlmService {
       signal: AbortSignal.timeout(90_000),
       body: JSON.stringify({
         model: this.model,
-        messages: [{ role: 'user', content: prompt }],
+        messages: [{ role: 'user', content: relaxed
+          ? prompt + '\n只輸出一個 JSON 物件，必須符合這個 JSON Schema：' + JSON.stringify(schema) : prompt }],
         reasoning_effort: 'low',
         max_completion_tokens: groqOutputTokens,
-        response_format: { type: 'json_schema', json_schema: { name: 'planner_response', strict: true, schema } },
+        response_format: relaxed ? { type: 'json_object' }
+          : { type: 'json_schema', json_schema: { name: 'planner_response', strict: true, schema } },
       }),
     });
     const remaining = response.headers.get('x-ratelimit-remaining-tokens');

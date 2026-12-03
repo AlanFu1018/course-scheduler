@@ -138,3 +138,25 @@ test('auto falls back on exhausted timeouts, and surfaces malformed responses an
     stub.mock.restore();
   }
 });
+
+test('Groq regenerates after json_validate_failed and reports other 400 reasons', async t => {
+  const invalid = () => new Response(JSON.stringify({ error: { message: 'Generated JSON does not match the expected schema.', code: 'json_validate_failed' } }), { status: 400 });
+  let calls = 0;
+  const formats: string[] = [];
+  const stub = t.mock.method(globalThis, 'fetch', (_url: string, init: RequestInit) => {
+    formats.push(JSON.parse(String(init.body)).response_format.type);
+    return calls++ < 2 ? invalid() : reply();
+  });
+  const notes: string[] = [];
+  assert.deepEqual(await new GroqLlmService('fake', undefined, message => notes.push(message)).generate('outline', schema), { title: '閱讀' });
+  assert.equal(calls, 3);
+  assert.deepEqual(formats, ['json_schema', 'json_schema', 'json_object']);
+  assert.match(notes[0], /回傳格式不符，重新產生（1\/2）/);
+  stub.mock.restore();
+
+  t.mock.method(globalThis, 'fetch', () => invalid());
+  await assert.rejects(new GroqLlmService('fake').generate('outline', schema), /Groq HTTP 400，請求失敗：Generated JSON does not match/);
+  t.mock.restoreAll();
+  t.mock.method(globalThis, 'fetch', () => new Response(JSON.stringify({ error: { message: 'model not found' } }), { status: 400 }));
+  await assert.rejects(new GroqLlmService('fake').generate('outline', schema), /請求失敗：model not found/);
+});
