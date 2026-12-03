@@ -253,7 +253,11 @@ function serviceUnavailable(error) {
 
 function studentError(error, action) {
   const unavailable = serviceUnavailable(error);
-  if (unavailable && ["finish-setup", "regenerate-course"].includes(action)) return "暫時無法產生計畫，已保留設定。請稍後再試。";
+  if (unavailable && ["finish-setup", "regenerate-course"].includes(action)) {
+    if (/^(Gemini |請在 \.env 設定 GEMINI_API_KEY)/.test(error.message)) return error.message;
+    const status = error.status ? `（HTTP ${error.status}）` : "";
+    return `暫時無法產生計畫${status}，已保留設定。請稍後再試。`;
+  }
   if (unavailable) return "暫時無法連上服務，請稍後再試。";
   return studentPlanText(error.message)
     .replace("這個任務目前是 skipped，不能再回報完成", "這項任務已跳過，無法回報完成。")

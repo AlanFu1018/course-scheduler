@@ -737,20 +737,64 @@ function updateScopeSummary(updateOptions = false) {
   form.querySelector("[data-action=finish-setup]").disabled = !scope.count;
 }
 
+function planningLoader() {
+  return `<dialog class="planning-loader" aria-label="正在產生讀書計畫">
+    <svg class="planning-squirrel" viewBox="0 0 220 166" aria-hidden="true">
+      <ellipse cx="111" cy="151" rx="87" ry="7" fill="#eee2d3"/>
+      <path d="M101 141C62 150 26 132 16 105c-8-20-7-44 4-61 9-16 24-23 39-22l-3 5c12 2 20 13 20 24 0 12-6 20-15 25 2-7-1-10-5-9-6 1-9 9-8 17 2 17 17 27 37 28l-6 5 20 5z" fill="#b76e46" stroke="#814b36" stroke-width="2.5" stroke-linejoin="round"/>
+      <path d="M46 36C29 45 22 66 25 89c2 18 13 30 29 36m-9-78C34 60 33 75 35 85m25 40q11 6 24 5" fill="none" stroke="#df9f72" stroke-width="4" stroke-linecap="round"/>
+      <ellipse cx="106" cy="117" rx="35" ry="33" fill="#c78759" stroke="#814b36" stroke-width="2.5"/>
+      <ellipse cx="121" cy="124" rx="19" ry="23" fill="#f5d3ab"/>
+      <path d="M75 145q10-11 25-4 8 4 6 10H74q-5-2 1-6z" fill="#ad6947" stroke="#814b36" stroke-width="2"/>
+      <g class="planning-reader-head">
+        <path d="M90 56Q77 40 84 20q13 2 23 25m20 0q3-19 18-25 5 19-1 35" fill="#c78759" stroke="#814b36" stroke-width="2.5"/>
+        <path d="M92 45q-8-14-4-16 5-2 11 12m36 2q5-15 9-12 3 3-2 14" fill="none" stroke="#edae9b" stroke-width="4" stroke-linecap="round"/>
+        <path d="M83 67q2-14 15-23l-1-5 8 3 4-6 5 4c14-2 29 6 36 20 5 3 15 4 19 10 3 7-1 14-9 19-11 11-37 12-55 6l2-4-12-1 3-4q-17-4-15-19z" fill="#cb8a5c" stroke="#814b36" stroke-width="2.5"/>
+        <path d="M102 80c5-7 12-6 21-3 9 3 17-9 28-10 9-1 14 4 14 10-1 11-19 18-36 18-13 0-23-4-27-15z" fill="#ffe1be"/>
+        <path d="M126 67q4 6 9 2m15 3q-2 4-6 4" fill="none" stroke="#503228" stroke-width="2.6" stroke-linecap="round"/>
+        <ellipse cx="161" cy="71" rx="4.5" ry="3" fill="#503228"/>
+        <ellipse cx="116" cy="80" rx="6" ry="3" fill="#e99b88"/>
+        <path d="m158 81 15 1m-15 2 14 5" fill="none" stroke="#975c43" stroke-width="1" stroke-linecap="round"/>
+        <path d="M159 81q-4 4-8 2" fill="none" stroke="#754532" stroke-width="1.8" stroke-linecap="round"/>
+      </g>
+      <path d="M98 127c17-6 36-5 53 2 15-9 34-10 51-5l-5 23c-16-2-32 0-45 6-15-6-32-7-48-4z" fill="#547f82" stroke="#31565d" stroke-width="2.5" stroke-linejoin="round"/>
+      <path d="M100 121c17-4 34-2 51 5 15-9 33-11 49-6l-5 22c-16-3-31-1-43 6-15-6-31-7-47-4z" fill="#fff6df" stroke="#ad9a7a" stroke-width="1.6" stroke-linejoin="round"/>
+      <path d="m151 126 1 22m8-19q15-7 28-5m-27 11q15-7 27-5" fill="none" stroke="#d5bfa1" stroke-width="1.4" stroke-linecap="round"/>
+      <path class="planning-ink planning-ink-first" pathLength="1" d="M113 128q3-2 6 0t6 1 6 0 6 1" fill="none" stroke="#527d83" stroke-width="1.5" stroke-linecap="round"/>
+      <path class="planning-ink planning-ink-second" pathLength="1" d="M114 135q3-2 6 0t6 1 6 0 6 1" fill="none" stroke="#527d83" stroke-width="1.5" stroke-linecap="round"/>
+      <path d="M136 104q11 0 17 8l10 11q5 4 2 8-4 4-11-1l-11-9" fill="#d89565" stroke="#814b36" stroke-width="2" stroke-linecap="round"/>
+      <path class="planning-writing-arm" d="M96 105 Q102 109 113 121" fill="none" stroke="#cb8a5c" stroke-width="11" stroke-linecap="round"/>
+      <g class="planning-writing-paw">
+        <path d="m118 121 12-17" fill="none" stroke="#c38e37" stroke-width="4" stroke-linecap="round"/>
+        <path d="m118 121-5 7 7-6z" fill="#55372b"/>
+        <ellipse cx="116" cy="120" rx="6" ry="4.5" fill="#cb8a5c" stroke="#814b36" stroke-width="1.3"/>
+      </g>
+    </svg>
+    <p role="status" data-planning-progress>分析每週需求</p>
+  </dialog>`;
+}
+
 async function finishSetup() {
   const scope = planningScope();
   if (!scope.count) throw new Error(scope.hint);
   const course_keys = scope.keys;
-  const progress = document.querySelector("[data-planning-progress]");
-  progress.textContent = "正在產生計畫…";
+  const loader = document.querySelector(".planning-loader");
+  const progress = loader.querySelector("[data-planning-progress]");
+  loader.oncancel = event => event.preventDefault();
+  loader.showModal();
   try {
     state.draftBase = state.plan?.schedule.plan_id;
     const result = await PlannerAPI.analyzePlan({ user_id: Syllabus.userId(), scope: {
       from: state.planRange.startDate, to: state.planRange.endDate, course_keys,
-    } }, message => { progress.textContent = message.split(" · ")[0]; });
+    } }, message => {
+      if (message.startsWith("產生任務") && progress.textContent !== "產生計劃中") {
+        progress.textContent = "產生計劃中";
+      }
+    });
     planningResult(result);
   } finally {
-    progress.textContent = "";
+    loader.close();
+    progress.textContent = "分析每週需求";
   }
 }
 
@@ -798,10 +842,10 @@ function planReady() {
     <section class="card stack" id="scope-courses"><h2 class="section-title">這次要安排的課程</h2>
     <div id="scope-options" class="stack">${scopeOptions(scope)}</div>
     <div class="small muted" data-scope-skipped>${skippedList(scope)}</div></section>
-    <div class="stack"><p role="status" data-planning-progress></p><p class="small" data-scope-hint>${escapeHtml(scope.hint)}</p>
+    <div class="stack"><p class="small" data-scope-hint>${escapeHtml(scope.hint)}</p>
     <div class="completion-actions"><button type="submit" class="btn primary" data-action="finish-setup" ${scope.count ? "" : "disabled"}>產生計畫</button>
     ${state.plan ? '<button class="btn secondary" type="button" data-action="api-latest">返回目前計畫</button>' : ""}
-    <button class="btn secondary" type="button" data-action="back-availability">返回修改條件</button></div></div></form>`}</section>`, "確認規劃範圍");
+    <button class="btn secondary" type="button" data-action="back-availability">返回修改條件</button></div></div></form>${planningLoader()}`}</section>`, "確認規劃範圍");
 }
 
 function freeTimeSuggestion(period) {
@@ -2043,7 +2087,7 @@ document.addEventListener("keydown", (event) => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=89", { updateViaCache: "none" })
+    navigator.serviceWorker.register("./sw.js?v=97", { updateViaCache: "none" })
       .then(registration => registration.update())
       .catch(() => {});
   });

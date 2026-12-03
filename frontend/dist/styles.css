@@ -1520,3 +1520,53 @@ html[data-view-mode="desktop"] .dashboard-frame .topbar .small { color: var(--te
 .medal-tier-4 { background-position: 96.4% 50%; }
 html[data-view-mode="desktop"] .medal-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 html[data-view-mode="desktop"] .progress-medals-link { display: none; }
+
+.planning-loader {
+  width: min(320px, calc(100% - 32px));
+  padding: 24px;
+  border: 1px solid #e9ddcc;
+  border-radius: 24px;
+  background: #fffaf2;
+  color: var(--ink, #172033);
+  text-align: center;
+  box-shadow: 0 16px 60px #17203333;
+}
+.planning-loader::backdrop { background: #17203355; }
+.planning-squirrel { display: block; width: min(155px, 100%); margin-inline: auto; }
+.planning-loader p { margin: 8px 0 0; font-size: 1.2rem; font-weight: 700; }
+.planning-reader-head { transform-origin: 114px 76px; animation: planning-read 3.2s ease-in-out infinite; }
+.planning-writing-paw { animation: planning-write 3.2s linear infinite; }
+.planning-writing-arm { animation: planning-arm 3.2s linear infinite; }
+.planning-ink { stroke-dasharray: 1; }
+.planning-ink-first { animation: planning-ink-first 3.2s linear infinite; }
+.planning-ink-second { animation: planning-ink-second 3.2s linear infinite; }
+@keyframes planning-read { 35%, 75% { transform: rotate(4deg); } }
+@keyframes planning-write {
+  0%, 8%, 100% { transform: translate(0, 0); }
+  38% { transform: translate(24px, 2px); }
+  44% { transform: translate(20px, -2px); }
+  50% { transform: translate(1px, 7px); }
+  80%, 92% { transform: translate(25px, 9px); }
+}
+@keyframes planning-arm {
+  0%, 8%, 100% { d: path("M96 105 Q102 109 113 121"); }
+  38% { d: path("M96 105 Q114 113 137 123"); }
+  44% { d: path("M96 105 Q112 109 133 119"); }
+  50% { d: path("M96 105 Q103 114 114 128"); }
+  80%, 92% { d: path("M96 105 Q114 118 138 130"); }
+}
+@keyframes planning-ink-first {
+  0%, 8% { stroke-dashoffset: 1; }
+  38%, 98% { stroke-dashoffset: 0; }
+  99%, 100% { stroke-dashoffset: 1; }
+}
+@keyframes planning-ink-second {
+  0%, 50% { stroke-dashoffset: 1; }
+  80%, 98% { stroke-dashoffset: 0; }
+  99%, 100% { stroke-dashoffset: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .planning-squirrel * { animation: none; }
+}
+
+#plan-scope-form:has(+ .planning-loader[open]) [data-action="finish-setup"] { visibility: hidden; }
