@@ -2149,7 +2149,7 @@ document.addEventListener("keydown", (event) => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=133", { updateViaCache: "none" })
+    navigator.serviceWorker.register("./sw.js?v=134", { updateViaCache: "none" })
       .then(registration => registration.update())
       .catch(() => {});
   });
