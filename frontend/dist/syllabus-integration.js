@@ -157,7 +157,7 @@ const Syllabus = (() => {
       ${field("日期", `assessments.${i}.date.value`, row.date.value, "date", note(row.title + "日期", row.date))}
       ${field("比例（%）", `assessments.${i}.weight.value`, row.weight.value, "number", note(row.title + "配分", row.weight))}
       ${chapterFields("評量範圍", `assessments.${i}.scope.value`, row.scope.value)}
-      ${field("備註", `assessments.${i}.note`, row.note, "textarea")}</div>`).join("");
+      <details class="assessment-note"><summary>備註</summary>${field("備註", `assessments.${i}.note`, row.note, "textarea")}</details></div>`).join("");
     const weeks = draft.weekly_schedule.map((row, i) => `<div class="syllabus-fields">
       <strong>第 ${escapeHtml(row.week)} 週</strong>
       ${field("主題（每行一項）", `weekly_schedule.${i}.topics`, row.topics.join("\n"), "textarea")}
@@ -171,11 +171,11 @@ const Syllabus = (() => {
       const path = m.field === "start_date" && !state.userState?.user.semesters?.[term]?.start_date ? "semester" : reviewPath(m.field);
       return `<button class="btn secondary small-btn" type="button" data-action="jump-review" data-missing="${escapeHtml(m.field)}" data-field="${escapeHtml(path)}">${escapeHtml(missingLabel(m.message))}</button>`;
     }).join("")}</section>` : '<span class="status confirmed">已可排程</span>'}
-      ${dates}
+      <div class="syllabus-dates" id="review-dates">${dates}</div>
       ${draft.course.textbook.chapters_meta?.status === "estimated" ? '<p>教材章節與學習單元 <small class="status warning estimated">依授課主題推估，可修改</small></p>' : ""}
-      <details><summary>評量</summary>${assessments || "<p>課綱未列評量。</p>"}</details>
-      <details data-grading-group><summary>評分方式</summary><p class="grading-total" data-grading-total role="status">${gradingSummary(draft)}</p>${grading}</details>
-      <details><summary>逐週進度</summary>${weeks || "<p>課綱未列逐週進度。</p>"}</details>
+      <details id="review-assessments" open><summary>評量</summary>${assessments || "<p>課綱未列評量。</p>"}</details>
+      <details data-grading-group id="review-grading"><summary>評分方式</summary><p class="grading-total" data-grading-total role="status">${gradingSummary(draft)}</p>${grading}</details>
+      <details id="review-weeks"><summary>逐週進度</summary>${weeks || "<p>課綱未列逐週進度。</p>"}</details>
       <p class="small muted">課綱來源：${sourceLinks(draft.source.sources)}</p>`;
   }
 

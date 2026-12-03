@@ -27,12 +27,17 @@ function planningResult(result) {
 }
 
 async function requestPlan(path, body) {
-  document.body.insertAdjacentHTML("beforeend", planningLoader());
+  document.body.insertAdjacentHTML("beforeend", planningLoader(body.scope));
   const loader = document.body.lastElementChild;
   const status = loader.querySelector("[data-planning-progress]");
   const generic = "產生計畫中…";
-  function show(title) {
+  function show(title, stage) {
     if (status.textContent !== title) status.textContent = title;
+    const phase = { input: 0, outline: 0, tasks: 1, schedule: 1, done: 3 }[stage];
+    loader.querySelectorAll(".planning-steps li").forEach((row, i) => {
+      row.dataset.phase = i < phase ? "done" : i === phase ? "current" : "waiting";
+      if (i === phase) row.setAttribute("aria-current", "step"); else row.removeAttribute("aria-current");
+    });
   }
   loader.oncancel = event => event.preventDefault();
   loader.showModal();
@@ -40,14 +45,14 @@ async function requestPlan(path, body) {
     const result = await PlannerAPI.analyzePlan({ user_id: Syllabus.userId(), ...body }, (_, snapshot) => {
       // Only the POST confirms completion. The last run's done snapshot may still be available.
       if (snapshot.stage === "done") return;
-      show(snapshot.stages?.find(step => step.key === snapshot.stage)?.label || generic);
+      show(snapshot.stages?.find(step => step.key === snapshot.stage)?.label || generic, snapshot.stage);
     }, path);
     // Placement is synchronous and can finish between two polls.
     if (status.textContent !== generic && status.textContent !== "排入可讀時段") {
-      show("排入可讀時段");
+      show("排入可讀時段", "schedule");
       await new Promise(resolve => setTimeout(resolve, 550));
     }
-    show("完成");
+    show("完成", "done");
     await new Promise(resolve => setTimeout(resolve, 650));
     return result;
   } finally {
@@ -350,6 +355,12 @@ function operationLine(button, group, role) {
   line.dataset.operationLine = "";
   line.className = role === "alert" ? "card warning" : "small muted";
   line.setAttribute("role", role);
+  const accountSwitch = button?.closest(".account-switch");
+  if (accountSwitch) {
+    line.className = "account-switch-status";
+    accountSwitch.append(line);
+    return line;
+  }
   const reportBody = group.querySelector('.report-body');
   if (reportBody) {
     reportBody.append(line);

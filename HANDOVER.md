@@ -4,7 +4,19 @@
 
 Ryan 的課綱模組依教材與逐週主題推估章節。排程器限制模型 使用任務所屬課程的章節 ID，PWA 以章節標題顯示本次範圍。既有資料可從儲存庫根目錄執行 `python syllabus_extracting/personal_course.py --recheck` 補齊。
 
-`release/v1` 工作樹已接入 PWA、學習規劃模組與 Ryan 的課綱模組。三者以課綱模組的 2.0 SQLite 為正式課綱來源，透過同一個本機瀏覽器入口使用。
+`main` 是目前的整合基準，包含 Sqedule 桌面／手機改版、課綱模組、排程器與逐段進度回報。正式課綱來源仍是課綱模組的 2.0 SQLite。
+
+### 2026-12-04 接手重點
+
+| 夥伴要維護的功能 | 已交付的行為與驗收入口 |
+|---|---|
+| 原稿與響應式 | 手機與桌面以兩份 Sqedule PNG 原稿為準，校對尺寸為 390×844 與 1440×900。手機頂部採使用者指定的深綠底與反白圖示。視窗寬 900px 起用桌面導覽，縮放即時生效。可用 `frontend/test/responsive.spec.js` 確認。 |
+| 建立計畫 | 已對齊四步設定、課表與課綱覆核、每週可讀時段及生成進度。固定行程可跨星期移動，儲存前檢查官方課表所有時段的衝突。課綱覆核與衝突操作可用 `frontend/test/setup-dialogs.spec.js`、`frontend/test/wp3.spec.js` 驗收。 |
+| 日常畫面 | 今日、每週計畫、歷史、排程依據、短缺決策、課程、進度、獎牌與設定依兩種尺寸調整。週計畫的時間標籤欄保持乾淨，格線與有色任務框放在日期欄。原稿中的日期、課名、分鐘與帳號均由實際資料帶入。 |
+| 一項任務拆成多個時段 | 從週計畫或今日點某段，拉到 100% 再確認，只有該段變為完成。再開同一段改成 60%，該段仍在原日期與時間，其他段維持各自進度。整項回報有獨立入口。改動前後都以 `frontend/test/progress.spec.js` 及 `test/feedback.test.ts` 驗證。 |
+| 生成中斷與續跑 | Gemini 暫時不可用會在本次規劃進入冷卻，Groq 依提示預算拆組；已驗證的結果可從 checkpoint 接續。診斷請看下面的「排程模型與續跑」，並分清單次提示大小、每分鐘配額與等候時間。 |
+
+PWA 的檔案分工、兩種回報 payload、資產快取版本與驗證指令見 [PWA 介面開發交接](doc/pwa-handover.md)。
 
 ### 文件索引
 
@@ -41,7 +53,7 @@ Ryan 的課綱模組依教材與逐週主題推估章節。排程器限制模型
      計畫（schedule + tasks + schedule_blocks）
         │
         ▼
- ⑤ 使用者回報完成 ──► 速度與章節掌握度寫回課綱 DB 的 user_course_states
+ ⑤ 使用者回報完成 ──► 速度與章節掌握度存入排程器 DB 的 learning_states
         │
         ▼
  ⑥ 依目前狀況重新排程（generateAdjustedPlan；不呼叫 AI）
@@ -65,9 +77,9 @@ Ryan 的課綱模組依教材與逐週主題推估章節。排程器限制模型
 
 | 離線測試（根目錄執行） | 2026-12-04 實跑結果 |
 |---|---|
-| `npm test`（PowerShell 可用 `npm.cmd test`） | 104 項通過，0 項跳過，逐檔執行 |
-| `npm run test:e2e` | 17 項通過，單一 headless Edge、兩種視窗尺寸 |
-| `python -m unittest discover -s syllabus_extracting -p 'test_*.py'` | 80 項通過，0 項跳過 |
+| `npm test`（PowerShell 可用 `npm.cmd test`） | 128 項通過，0 項跳過，逐檔執行 |
+| `npm run test:e2e` | 27 項通過，單一 headless Edge、兩種視窗尺寸、離線模型 |
+| `python -m unittest discover -s syllabus_extracting -p 'test_*.py'` | 81 項通過 |
 
 ---
 
@@ -75,13 +87,13 @@ Ryan 的課綱模組依教材與逐週主題推估章節。排程器限制模型
 
 `config/llm.yaml` 是團隊共用的排程設定。Node 在啟動時讀取一次，也可用 `LLM_CONFIG_PATH` 指定其他檔案。設定優先順序是環境變數、YAML、內建預設。找不到檔案時沿用內建預設。現有檔案必須含 `planner` 對應表，省略的欄位沿用預設。檔案或欄位無效時，啟動會失敗並指出位置。離線版解析器支援範例中的縮排、單行對應表、行內或縮排清單、布林值與模型識別字串。
 
-`planner.provider` 預設為 `auto`，依 `fallback_order`（預設 Gemini、Groq）逐一嘗試，略過 `enabled: false` 或沒有金鑰的供應商。每個請求都從第一個可用模型開始。429、503 或 90 秒逾時退避重試三次仍失敗，或已達日配額時，將同一份提示與 schema 交給下一家。HTTP 500 重試三次後回 502。格式錯誤與其他上游錯誤直接回報。沒有可用金鑰時，服務仍可啟動，產生計畫時回 503。
+`planner.provider` 預設為 `auto`，依 `fallback_order`（Gemini、Groq）挑選已啟用、有金鑰且已過冷卻期的供應商。暫時不可用並用盡重試後，本次規劃會將該家暫停至少 60 秒；上游指定更長的重試時間時採用該值。後續拆組與修正請求也遵守冷卻。全部冷卻時顯示建議等待秒數。沒有可用金鑰時，服務仍可啟動，產生計畫時回 503。
 
 `PLANNER_LLM` 可暫時覆寫選擇模式，明確指定的供應商必須已啟用。`GEMINI_MODEL`、`GROQ_MODEL` 可分別覆寫 YAML 的 `model`。內建模型為 `gemini-3.1-flash-lite`、`openai/gpt-oss-120b`，Groq 模型須支援 strict JSON schema。金鑰只放本機 `.env` 的 `GEMINI_API_KEY` 和 `GROQ_API_KEY`。Groq 金鑰與 Python 課綱模組共用，模型設定只影響排程器。重啟後可從啟動訊息確認實際供應商順序與模型。
 
 模型收到的課綱包含課名、起訖日、章節、評分、評量及該期間的每週進度。個人狀態只列目標成績、難度、熟悉度、速度及章節掌握度。驗證與排時段仍使用完整輸入。每次送出請求時，執行紀錄的 `debug` 層級會列出提示字元數及含 JSON schema 的估算 tokens（總字元數除以 3，無條件進位）。
 
-`planner.providers.<名稱>.max_request_tokens` 接受正整數，Groq 預設 7000，Gemini 預設 200000。週綱要與每兩週的任務批次會分別估算。超過預算時，依輸入順序逐門裝入當組，加下一門會超額就開新組。綱要依週合併後統一編配 `週起日/序號`，任務批次沿用這些 ID。預算足夠時仍只產生一次綱要，每個有重點的兩週批次只呼叫一次模型。
+`config/llm.yaml` 的 `max_request_tokens` 是單次提示與 schema 的估算預算，Groq 設為 3500，Gemini 設為 200000。週綱要與每兩週的任務批次會分別估算，超額時按課程拆組。驗證失敗的修正提示也受實際供應商預算約束。綱要依週合併後統一編配 `週起日/序號`，任務批次沿用這些 ID。
 
 Groq 回傳的 `x-ratelimit-remaining-tokens` 低於下一個請求的估算值時，排程器會等到 `x-ratelimit-reset-tokens` 指定的時間。遇到 token 限制的 HTTP 413，即使是 auto 模式，也會將該組拆小再試一次。單門課已超過預算、或拆小後仍收到 413 時，介面會顯示估算用量及可採取的處理方式。
 
@@ -91,8 +103,9 @@ Groq 回傳的 `x-ratelimit-remaining-tokens` 低於下一個請求的估算值�
 
 | 分支 | 作者 | 內容 | 狀態 |
 |---|---|---|---|
-| `main` | AlanFu1018 | 初始化與規格範本 | 仍在初始化提交 `d2b79d3` |
-| **`release/v1`** | AlanFu1018、Bmy-hi、Ryan | 規劃模組與課綱模組共用 Ryan 的 2.0 SQLite | GitHub 整合分支 `origin/release/v1`，目前在 `2fa301f` |
+| **`main`** | 團隊 | PWA 改版、課綱、排程與逐段進度回報 | 目前接手基準 |
+| `feat/sqedule-redesign` | 團隊 | 原稿校對、響應式版面與回報整合 | 已整合至 main |
+| `release/v1` | AlanFu1018、Bmy-hi、Ryan | 規劃模組與課綱模組共用 Ryan 的 2.0 SQLite | 歷史整合分支 |
 | `feat/scheduler` | AlanFu1018 | 程式排程器、時間不足決策流程 | 已包含在 `feat/adjusted-plan` |
 | `feat/adjusted-plan` | AlanFu1018、Bmy-hi | `generateAdjustedPlan`、速度計算修正，並已合併 PR #1（動態調整的測試） | 已納入 `release/v1` |
 | `feat/dynamic-adjustment-integration` | Bmy-hi | 動態調整測試（`test/feedback.test.ts`） | 已透過 PR #1 合併進 `feat/adjusted-plan` |
@@ -104,7 +117,7 @@ Groq 回傳的 `x-ratelimit-remaining-tokens` 低於下一個請求的估算值�
 
 本機的 `feat/dynamic-adjustment` 和遠端分叉了（多 1 個、少 4 個 commit）。保留本機獨有提交，不再合併舊實作。
 
-下一步：先與 PWA、Ryan、Bmy-hi 逐一討論[串接差異](doc/diff.md)，確認 v1 要納入的變更並驗收，再開 `release/v1` → `main` 的 PR。
+後續工作從最新 `origin/main` 開分支。舊版模組串接的背景見[串接差異](doc/diff.md)。
 
 ---
 
@@ -200,7 +213,6 @@ Groq 回傳的 `x-ratelimit-remaining-tokens` 低於下一個請求的估算值�
 
 | 項目 | 說明 |
 |---|---|
-| 合併到 `main` | 2026-12-02 的改動全在 `release/v1` 工作目錄，尚未 commit。PWA 前端另有分支 `feat/pwa-scheduler-api`，需 PWA 負責人審。 |
 | 單一入口（F1）為暫定 | Node 在 3000 埠轉送 `/api/v1/`、`/planner/`、`/review` 給 Python。這是建議做法，仍需全員確認。[F：部署與整合](doc/diff.md#spec-f) |
 | 舊計畫第一次重排 | 缺 `estimate.basis` 時依倍率反推原等級；改用實際速度後，分鐘數可能跳動。舊計畫沒有課程指紋，第一次調整後才開始偵測課程變更。 |
 | 行事曆忙碌時段 | v1 不做 ICS 匯入（C4）。每週固定行程從可讀時段扣掉，單次行程用 `date_overrides`。 |

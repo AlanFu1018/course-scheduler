@@ -20,7 +20,7 @@ for (const size of sizes) {
     await page.locator('#profile-form').waitFor();
     const settings = action(page, 'open-settings');
     await settings.click();
-    const dialog = page.getByRole('dialog', { name: '調整你的規劃資料' });
+    const dialog = page.getByRole('dialog', { name: '設定', exact: true });
     assert.ok(await dialog.locator('h2').evaluate(el => document.activeElement === el));
     for (const key of ['Shift+Tab', ...Array(8).fill('Tab')]) {
       await page.keyboard.press(key);
@@ -176,7 +176,7 @@ for (const size of sizes) {
     await cancel.click();
     assert.ok(await open.evaluate(el => document.activeElement === el));
     await open.click();
-    await dialog.locator('[data-slot-day="1"] summary').click();
+    assert.ok(await dialog.locator('[data-slot-day="1"]').evaluate(el => el.open));
     await dialog.locator('[data-slot-day="1"]').getByLabel('結束').selectOption('21:00');
     await page.route('**/decision', route => route.fulfill({ status: 503, body: 'offline' }), { times: 1 });
     await save.click();

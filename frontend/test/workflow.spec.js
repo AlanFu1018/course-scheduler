@@ -69,7 +69,6 @@ for (const size of sizes) test('one generate click, string IDs and server-owned 
     else { await shot('05-official-section'); await option.click(); }
   }
   const date = page.locator('[data-review-path="assessments.0.date.value"]');
-  await page.getByText('評量', {exact: true}).click();
   await date.waitFor();
   let assessment = date.locator('xpath=../..');
   assert.match(await assessment.innerText(), /推估/);

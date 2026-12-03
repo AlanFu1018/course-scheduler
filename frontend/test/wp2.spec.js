@@ -123,11 +123,11 @@ for (const size of sizes) test('planning choices and block reporting at ' + size
   assert.equal(await page.locator('[data-plan-tools], [data-action=whole-report]').count(), 0);
   const detail = page.locator('.task-main[data-id="' + task.task_id + '"]');
   await detail.click();
-  assert.equal(await page.locator('#api-progress').count(), 1);
-  await dialog.getByText('回報整項任務', { exact: true }).waitFor();
-  assert.equal(await minutes.inputValue(), String(task.estimate.minutes));
-  assert.equal(await dialog.locator('[data-action=progress-report], [data-action=whole-report]').count(), 0);
+  await dialog.getByText('任務詳情', { exact: true }).waitFor();
+  assert.equal(await dialog.locator('.detail-slot button').count(), 2);
   await shot('task-detail');
+  await dialog.locator('[data-action=progress-report]').click();
+  assert.equal(await minutes.inputValue(), String(task.estimate.minutes));
   await action(page, 'close-modal').click();
   await nav(page, 'today');
   await hero.click();
@@ -151,6 +151,7 @@ for (const size of sizes) test('planning choices and block reporting at ' + size
   assert.match(await page.locator('.review-metrics').innerText(), /30 分鐘/);
   await shot('progress');
   await detail.click();
+  await dialog.locator('[data-action=progress-report]').click();
   assert.equal(await dialog.locator('[name=cumulative_completion_percent]').inputValue(), '25');
   assert.equal(await dialog.locator('[name=actual_minutes]').inputValue(), '30');
   await dialog.locator('[name=cumulative_completion_percent]').fill('100');
@@ -165,6 +166,7 @@ for (const size of sizes) test('planning choices and block reporting at ' + size
   await r.open();
   await generate.click();
   await action(page, 'exception-rule').waitFor();
-  assert.match(await page.locator('.content h2').first().innerText(), /還差 \d+ 分鐘，選擇怎麼安排/);
+  await page.getByRole('heading', {name: '時間不夠，選一個方式處理'}).waitFor();
+  assert.match(await page.locator('.draft-layout h2').first().innerText(), /還差 \d+ 分鐘/);
   await shot('shortfall');
 });

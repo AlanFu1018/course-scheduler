@@ -1,12 +1,12 @@
 # PWA 介面開發交接
 
-## 1. 一句話現況與分支流程
+## 1. 目前基準與接手順序
 
-**從含整合成果的 `release/v1` 接手**：PWA 已串接正式課綱與排程 API，三個易用性工作包及第 3 步拆頁已落實，後續畫面由 PWA 團隊延續原作者 `65cdea8` 的設計。工作樹證據見 `frontend/dist/index.html:16–21`、`frontend/dist/app.js:680–713`、`frontend/dist/planner-workflow.js:199–225`。設計基準與交付紀錄見 [串接差異](diff.md)、[工作報告](report-2026-12-02.md)、[易用性審查](pwa-ux-review.md)。
+從最新 `origin/main` 開分支。這版整合 `feat/sqedule-redesign` 和原本 main 的累計回報功能。重現環境用 Node.js 24 以上、Python 3.10 以上，從根目錄執行 `npm run dev` 並進入 `/planner/`。整體交付與模型設定見 [專案交接](../HANDOVER.md)。
 
-1. `git fetch` 後確認 `origin/release/v1` 已含整合成果（`frontend/dist/index.html` 為 v84、有 `frontend/test/step3.spec.js`）。
-2. 從 `release/v1` 開 PWA 專用新分支，例如在該分支上執行 `git switch -c feat/pwa-ui`。保留既有修改，提交時只選這次 UI 的差異。原型提交用來比對設計；班表、帳號與計畫都要沿用整合版契約。分工依據見 `doc/diff.md:18–26`、`doc/diff.md:43–50`。
-3. 合併前依第 6 節逐套驗收，維持綠燈，將新分支合回 `release/v1`。這次交接僅整理文件；下表的責任界線也適用於後續 UI 修正。
+1. 視覺依據是 Sqedule「手機視覺改版」38 張與「視覺改版」36 張 PNG。原稿由團隊另行提供，範例課名、日期、數量與錯誤狀態以實際資料呈現。
+2. 桌面以 1440×900、手機以 390×844 驗收。`index.html` 用 `matchMedia("(min-width: 900px)")` 自動切換，手機版保留深綠反白標頭與底部導覽。桌面沿用綠色側欄。
+3. `styles.css` 負責外框與設定，`setup.css` 負責建置流程，`dashboard.css` 負責週表、日常頁、任務與回報。`app.js`、`planner-views.js` 產生畫面，`planner-workflow.js` 負責向 API 寫入並重讀。第 4 節列出單段及整項回報契約。
 
 | 維護方 | 寫入邊界與調整入口 | 依據 |
 |---|---|---|
@@ -14,7 +14,7 @@
 | 排程器 · `src/` | Node／TypeScript，AI 做初排與單科任務生成。唯讀課綱庫，自己管理計畫版本、草稿、學習速度與章節掌握度，回報在同一筆交易更新。 | `src/server.ts:126–156,190–218,346–359`、`src/plan-history.ts:17–33`、`src/feedback-routes.ts:71–100,160` |
 | PWA · `frontend/dist/` | 瀏覽器畫面、輸入、互動、中文回饋、服務呼叫及資產快取；瀏覽器驗收在 `frontend/test/`。JS 與 CSS 直接供檔，沒有編譯步驟。 | `frontend/dist/index.html:10–21`、`src/server.ts:101–112`、`package.json:8–15` |
 
-以下單列的前端檔名（如 `app.js:1403`、`styles.css:160`）都相對於 `frontend/dist/`；其他路徑皆相對於 repo 根目錄。行號對應這次交付的工作樹。
+下文單列的前端檔名均相對於 `frontend/dist/`。舊版行號供查找歷史流程，修改時請以目前 `main` 的函式名稱及測試定位。
 
 ## 2. 如何執行與更新快取
 
@@ -32,7 +32,7 @@
 | `/api/v1/…`、`/review` | Node 轉送本機 Python，預設 `127.0.0.1:8765`；API 保留路徑與 query，`/review` 轉成 Python 的 `/`。見 `src/server.ts:114–116`、`src/syllabus-proxy.ts:13–30`、`syllabus_extracting/web.py:44–49,131–134`。 |
 | `/api/plans…` 等排程路由、`/` | Node 處理排程 API，根路徑目前提供 `viewer/` 開發檢視頁。見 `src/server.ts:25–38,118–129,295–324`。 |
 
-**每次改 PWA 資產都一起升版**。目前是 v136，URL 寫成 `?v=136`。同步更新 `index.html` 的 CSS／script、`app.js` 的 SW 註冊 URL，以及 `sw.js` 的 `CACHE` 和 `ASSETS` 所有帶版本 URL。新增檔案也要核對 Node 允許清單與離線清單。SW 安裝時預抓、立即接手，新版啟用只清同前綴舊 cache；白名單 GET 優先連網，網路失敗才讀快取，API 永遠走網路。見 `src/server.ts:39–46,105–110`、`sw.js:9–28`。
+**每次改 PWA 資產都一起升版**。目前是 v146，URL 寫成 `?v=146`。同步更新 `index.html` 的 CSS／script、`app.js` 的 SW 註冊 URL，以及 `sw.js` 的 `CACHE` 和 `ASSETS` 所有帶版本 URL。新增檔案也要核對 Node 允許清單與離線清單。SW 安裝時預抓、立即接手，新版啟用只清同前綴舊 cache；白名單 GET 優先連網，網路失敗才讀快取，API 永遠走網路。見 `src/server.ts:39–46,105–110`、`sw.js:9–28`。
 
 要強制看新版，在該來源的瀏覽器開發工具「應用程式」取消註冊 **`/planner/` 範圍**的 Service Worker，在 Cache Storage 刪除 `ncu-study-planner-prototype-` 前綴快取，回到連線中的 PWA 按 Ctrl+Shift+R。從 Network 核對 HTML 引用的版本，從 Service Workers 核對腳本版本。只清這個 SW 與快取即可保留 localStorage 的帳號入口及裝置偏好。依據見 `sw.js:1–17`、`app.js:156–181,2042–2046`、`syllabus-integration.js:3–14`。
 
@@ -52,7 +52,7 @@
 
 **狀態怎麼走。** `let state = loadState()` 是各 script 共用的畫面狀態。`route` 選今日／計畫／課程／進度；`setupStep` 存內部值 0、1、4、5，對應給學生看的第 1–4 步；`studyPage` 存第 3 步的 1–3 子頁，`highestSetupStage` 控制側欄解鎖。課表用 `timetable/importedSections/activeCell`，讀書設定用 `coursePreferences/globalStudySettings`，範圍用 `planRange/excluded`。見 `app.js:111–156,226–239,680–690`、`planner-settings.js:97–113`。
 
-啟動先讀帳號與 latest，再依帳號讀 `planningInput`。`userState` 是帳號快照；`plan` 是伺服器完整計畫，`historical/needsRefresh` 防止在歷史版或不確定回報結果時寫入，`draft/draftBase/savedException` 管短缺決策，`feedback` 帶重排原因。可讀格的 `weeklyEdits`、忙碌日的 `busyDates` 是未存修改。裝置儲存的帳號代碼、版面模式、依帳號分開的 `profile/courseSupplements/semester` 各有自己的鍵；計畫與設定進度由 API 還原。見 `planner-workflow.js:1–56,59–107,203–225`、`planner-views.js:178–198`、`planner-settings.js:347–389`、`app.js:1–16,156–187`、`syllabus-integration.js:3–14`。
+啟動先讀帳號與 latest，再依帳號讀 `planningInput`。`userState` 是帳號快照；`plan` 是伺服器完整計畫，`historical/needsRefresh` 防止在歷史版或不確定回報結果時寫入，`draft/draftBase/savedException` 管短缺決策，`feedback` 帶重排原因。可讀格的 `weeklyEdits`、忙碌日的 `busyDates` 是未存修改。裝置儲存的帳號代碼、依帳號分開的 `profile/courseSupplements/semester` 各有自己的鍵；計畫與設定進度由 API 還原。見 `planner-workflow.js:1–56,59–107,203–225`、`planner-views.js:178–198`、`planner-settings.js:347–389`、`app.js:1–16,156–187`、`syllabus-integration.js:3–14`。
 
 **新增畫面或動作的最短路徑**
 
@@ -110,25 +110,25 @@
 | `POST /api/plans/latest/adjust` | `{user_id,trigger,trigger_ref}` → 計畫或草稿。普通重排沿用現有任務；無回報提示時送 `user_adjust,null`。 | `planner-workflow.js:53–56`、`src/server.ts:219–236` |
 | `POST /api/plans/latest/regenerate-course` | `{user_id,course_key}` → 計畫或草稿。只替這門課剩餘期間呼叫 AI，帶入已完成項目。 | `app.js:1601–1605`、`src/server.ts:190–211,228–236` |
 | `POST /api/plans/drafts/{draft_id}/decision` | `{user_id,action}` → 計畫或草稿。`reschedule` 讀目前設定再排，`accept_pending` 接受部分任務待排；草稿失效 404／409 時重讀 latest。 | `app.js:1620–1621`、`planner-workflow.js:39–50`、`src/server.ts:165–185,213–236` |
-| `POST /api/tasks/{task_id}/completions` | `{user_id,actual_minutes,difficulty,understanding,block_id?}` → `{task,review_task,user_course,reschedule}`。PWA 送實際分鐘 1–1440、兩項評分各 1–5；逐段必帶所點的 block_id，整項確認才省略。 | `planner-views.js:86–112`、`planner-workflow.js:59–69`、`src/feedback.ts:55–85,96–125`、`src/feedback-routes.ts:71–100` |
+| `POST /api/tasks/{task_id}/completions` | `user_id` 與 `request_id` 加上回報欄位。單段傳 `block_id` 和 `block_completion_percent`；整項傳 `cumulative_completion_percent`。百分比為 0–100 的整數；可另附 `actual_minutes`、`difficulty`、`understanding`。沿用同一個 `request_id` 可安全重試同一筆提交。 | `planner-views.js` 的 `apiTaskDialog`、`planner-workflow.js` 的 `submitIndependentProgress`、`src/feedback-routes.ts`、`src/feedback.ts` |
 | `POST /api/plans/latest/missed` | `{user_id}` → `{missed_blocks,missed_tasks,reschedule}`，陣列是此次標記的 ID。UI 依重排建議更新提示。 | `planner-workflow.js:75–88`、`src/feedback-routes.ts:103–114` |
 | `POST /api/tasks/{task_id}/skip` | `{user_id}` → 更新的任務本體，狀態 `skipped`；釋出尚未開始的 planned 段。PWA 由逾期任務詳情進入。 | `planner-views.js:92–94,113–115`、`planner-workflow.js:70–81`、`src/server.ts:269–288` |
 | `POST /api/tasks/{task_id}/extend` | `{user_id,deadline}` → 更新的任務本體，狀態 `pending`。限已過期限的 missed 任務，新期限介於當地今天與課程結束日，之後可重排。 | `planner-views.js:113–115`、`planner-workflow.js:70–88`、`src/server.ts:259–268,285–288` |
 
 **錯誤如何呈現。** JSON 錯誤取 `{error}`。現行 Python GET／PUT 的欄位驗證與 Node 的 `RequestError` 回 **400**。**422** 是代理測試刻意注入的上游回應，代理會透傳；沒有「欄位錯誤一律等 422」這項契約。403 查 Host／Origin 或 Python PUT 的 JSON 類型。404 可代表指定版本、任務或草稿不存在。429／503、網路逾時或 5xx 應保留輸入並原位提示重試；代理無法連 Python 回 502，缺少所選模型金鑰時，初排回 503。見 `syllabus_extracting/web.py:90–106,123–128`、`src/errors.ts:16–22`、`src/server.ts:81–96,171–183,245–252`、`src/syllabus-proxy.ts:18–30`、`test/syllabus-proxy.test.ts:22,41`、`planner-workflow.js:249–261,344–354`。
 
-**409 要依操作辨識。** 已回報段重送的精確訊息是「這段已回報過」，重讀 latest 並提示已完成；整項重送、帳號版本衝突、已有規劃進行中、草稿原版已被取代，各有自己的處理。回報若在途中斷線，先重讀確認，讀失敗就保持 `needsRefresh`，避免重複認列分鐘。服務中斷顯示原位錯誤或啟動畫面的「重新載入」。正式畫面沒有 mock／demo 備援。見 `src/feedback.ts:96–103`、`src/server.ts:130–132,219–222`、`syllabus_extracting/user_state.py:255–259`、`planner-workflow.js:39–49,77–108,203–225`、`app.js:1406–1412`。
+**回報中斷時如何判讀。** 進度表單會重讀 latest，依 `request_id` 判斷是否已寫入，重試時保留輸入。舊版以分鐘完成的請求仍支援「這段已回報過」的 409。另有帳號版本衝突、規劃進行中、草稿原版已被取代等 409，各由其操作入口處理。
 
 ## 5. 要保留的設計規則
 
-- **沿用原型的外框與元件。** 保留霧景 `.shell-mist`、可暫停的頁首動物動畫、桌機側欄與手機底部導覽。內容用 `.content`、`.page-title`、`.section-title`、`.stack`／`.stack-lg`、`.row-between`；分層用 `.card`、`.card.soft`、`.status.confirmed`、`.status.warning`；欄位用 `.field`，時間表沿用 `.schedule-wrap`、`.schedule-cell`。原作者的卡片、藍色主鈕與時間表可比對 `65cdea8:frontend/dist/styles.css:64–81,164,205,425`；現版見 `styles.css:1–48,151–219,223–232,275–276,542–556`、`app.js:203–239,271–279,323–328`。
+- **沿用 Sqedule 原稿。** 共用外框與元件樣式依 `styles.css`、`setup.css`、`dashboard.css` 的載入順序套用。主色深綠，桌面側欄，手機綠色標頭與底部導覽；「網頁版／手機版」由視窗大小自動切換。週計畫的時間欄、任務色塊與獎牌圖案分別按原稿對齊。
 - **每頁一個主要動作。** `.btn.primary` 留給下一步或當下可完成的一件事；`.btn.secondary` 用於修改／返回，`.btn.ghost` 用於關閉或短操作，確認退選用 `.btn.danger`。今日首屏先給下一段，管理工具放計畫面板，單科操作放該科任務區。畫面用課名班別、時段、中文狀態；任務鍵、課程鍵、UUID 放在資料屬性，生成的文字也要走 `studentPlanText`。見 `styles.css:187–220`、`planner-views.js:1–3,32–46,202–229,245–257`、`app.js:1099–1104`、`frontend/test/wp3.spec.js:12–13,100–102`。
 - **送出要能看見等待，也能放心重試。** 用真正的 `:disabled` 灰底與禁止游標，按鈕換「儲存中…」等文字，同組操作鎖住；表單需交給 `FormData` 的輸入用 `inert` 防改。容器設 `aria-busy`，原操作旁附 `role="status"`；失敗以 `role="alert"` 放回欄位或按鈕旁，保留輸入、恢復焦點。下一次嘗試清舊錯誤。慢回應時雙擊與 Enter 均只送一次。見 `styles.css:211–218`、`planner-workflow.js:274–329,332–363`、`app.js:1768–1775`、`frontend/test/browser.mjs:66–71`、`frontend/test/step3.spec.js:30–41,99–106`。
 - **視窗用原生 dialog。** 共用入口是 `openDynamicModal`；放入含 `h2` 的 `<dialog class="modal-backdrop">`，長表單用 `.modal.course-picker.stack`。入口呼叫 `showModal()`，標題供 `aria-labelledby` 並接焦點；處理 Tab／Shift+Tab、Esc 及等待時的關閉限制。結束用 `closeAndRestore()` 或沿用會還原焦點的 render，確認重繪後也回到原觸發鈕。見 `app.js:1087–1096,1451–1455,1547–1583,1977–2015`、`styles.css:309–328,769–774`、`planner-views.js:161–175`。
 
 | 已採用的產品決定 | 新畫面也要符合的行為 |
 |---|---|
-| A1 回報範圍 | 點今日／週表的時段就預填該段分鐘、送該段 ID。「完成整項任務」只放在任務詳情，再列會一併完成的時段供確認。見 `app.js:875–885,1607–1610`、`planner-views.js:80–112,202–219`。 |
+| A1 回報範圍 | 從今日／週表點時段，預填該段分鐘與已存進度。拉桿在難度、理解程度下方，只顯示「完成度」、百分比與拉桿；按底部按鈕才寫入。100% 完成該段，調低後同一段仍在週表。點任務名稱看詳情，或用進度清單獨立的「回報進度」進入整項回報。見 `frontend/test/progress.spec.js`。 |
 | A2 服務中斷 | 留住輸入與真實服務的重試入口。正式頁面不生成示範課、任務或本機計畫。見 `planner-api.js:22–43`、`planner-workflow.js:203–225,249–261`、`app.js:1403–1412`。 |
 | A3 帳號續填 | 固定行程、原始可讀區間、步驟與子頁跟帳號；私人補充及基本資料表單中的裝置偏好依帳號鍵存在本機。見 `planner-settings.js:97–132,347–368`、`planner-workflow.js:211–219`、`app.js:156–181`。 |
 | A4 部分規劃 | 至少一門可排且已選才可產生；其餘課可列原因及「去補資料」。使用 `planningScope().keys` 維持全選／部分的 API 語意。見 `planner-workflow.js:151–195`、`app.js:726–749`。 |
@@ -137,11 +137,11 @@
 
 ## 6. 測試與截圖
 
-產生計畫時，閱讀松鼠下只有一行 `role="status" aria-live="polite"`。初排依序顯示「讀取課程資料」、「分析每週學習目標」、「安排讀書任務」、「排入可讀時段」、「完成」。單科重產跟隨該門課的階段。相同階段內，批次、等待或模型切換都不更新這行文字。舊伺服器只回 `message` 時顯示「產生計畫中…」。成功後短暫顯示「完成」，再進入計畫或草稿。失敗會關閉松鼠視窗，保留設定並在原處顯示錯誤與重試按鈕。
+生成視窗呈現「分析每週需求、產生計畫、前往今日安排」三步。單一 `role="status"` 依後端進度顯示讀取、分析、安排、排入與完成，重試及等待保留當前階段。失敗保留設定並提供原位重試。
 
-`frontend/test/stages.spec.js` 以離線模型驗證上述行為。各階段與錯誤截圖位於 `.local/screenshots/stages/`，檔名結尾標示 `390x844` 或 `1440x900`。三張 `tasks-*` 對應三次批次取樣，畫面都應只有「安排讀書任務」。
+`frontend/test/stages.spec.js` 以離線模型驗證上述行為。各階段與錯誤截圖位於 `.local/screenshots/stages/`，檔名結尾標示 `390x844` 或 `1440x900`。三張 `tasks-*` 對應三次批次取樣，狀態文字均為「安排讀書任務」。
 
-**低記憶體機器一次只跑一套，等上一套程序結束再跑下一套。** 從根目錄執行下列指令；PowerShell 若限制 npm 腳本，可用 `npm.cmd`。這份交接是靜態核對，最近一次拆頁驗收紀錄是 v83 的 Node 89、Edge 17、Python 75；v84 的結果須由接手分支實跑後記錄。見 `package.json:9–15`、`doc/pwa-ux-review.md:121–123`、`index.html:10–21`、`sw.js:2`。
+低記憶體環境可依序跑以下各套。2026-12-04 本版 Node 測試 128 項、Edge 測試 27 項通過。Windows PowerShell 可用 `npm.cmd`。
 
 1. `npm test` — Node 原生測試執行 `test/*.test.ts`，涵蓋排程、回報、課綱來源、代理與整合流程。見 `package.json:11`、`test/syllabus-proxy.test.ts:22–41`、`test/release-flow.test.ts:1–20`。
 2. `npm run test:e2e` — 執行 `frontend/test/*.spec.js`，已設 `--test-isolation=none --test-concurrency=1`。維持單一 Edge，兩個尺寸依序驗收。見 `package.json:12–15`、`frontend/test/browser.mjs:7–25`。
@@ -153,7 +153,7 @@
 |---|---|
 | `workflow.spec.js:7–44,69–92,122–153,171–227` | 建帳、查班、覆核失敗再存、範圍、生成進度、只送一次 POST、逐段回報、歷史版及 viewer 帳號。 |
 | `semester.spec.js:6–45,57–75` | 跨學期切換、必填起日、已存但被略過的課在補登日期後恢復資格。 |
-| `reports.spec.js:6–53` | 跨畫面舊資料重送段回報的 409、其他錯誤仍顯示、學習庫未重算、逾期操作可達。 |
+| `progress.spec.js`、`reports.spec.js` | 逐段回報 60% → 100% → 60%、同任務其他時段維持原值、整項獨立回報、送出失敗重試、過期任務。 |
 | `sw.spec.js:6–56` | 裝新版只清自家舊 cache，其他快取保留，兩種 API 讀新資料，離線只取得清單資產。 |
 | `wp1.spec.js:7–117,138–173` | 服務中斷後重試、鍵盤焦點、固定行程與帳號續填、非常時期視窗可捲可取消、只重試決策。 |
 | `wp2.spec.js:9–57,74–140` | 規劃範圍與零門防送、今日、週表、歷史、逐段與整項確認、進度與缺口。 |
@@ -173,7 +173,7 @@
 | 03／1 | 非常時期長視窗可捲到儲存及取消。 | `planner-views.js:166–175`、`styles.css:769–774`、`frontend/test/wp1.spec.js:138–173` |
 | 04／1 | 具名行程與續填位置存入帳號，重整可取回。 | `planner-settings.js:99–131,334–344`、`planner-workflow.js:211–219` |
 | 05／2 | 今日先呈現下一個能回報的讀書段，無段時有空狀態。 | `planner-views.js:202–229` |
-| 06／2 | 今日與週表預設回報一段；整項由詳情開確認清單。 | `app.js:875–885,1607–1610`、`planner-views.js:80–112` |
+| 06／2 | 今日與週表預設回報所選段，任務詳情和進度清單提供整項回報。 | `planner-views.js`、`frontend/test/progress.spec.js` |
 | 07／3 | 課程頁顯示排程資格、缺件可修、退選先確認，單科重產回到該科。 | `app.js:956–996,1099–1122`、`frontend/test/wp3.spec.js:85–102` |
 | 08／1 | 共用視窗命名、初始焦點、Tab 圈限及關閉還原。 | `app.js:1547–1583,1977–2015` |
 | 09／2、3 | 正向勾選可排課、即時計數、零門禁送；每門略過課有對應修正入口。 | `planner-workflow.js:151–195`、`app.js:726–741` |
@@ -198,7 +198,6 @@
 | **非常時期仍是逐日選單**。視窗用 `slotsEditor(permanent.weekly_slots,"exception")`；開始、結束標籤與「移除」在 `.custom-activity-times` 的起點對齊，舊週時段移除鈕仍在此處。見 `planner-views.js:156–188`、`planner-settings.js:9–48`、`styles.css:808–809`。 | 可共用 3-2 的格線操作與區間轉換，但給視窗獨立草稿和容器，不直接借用平常頁的 `state.weeklyEdits`。若先保留選單，先將「移除」對齊選單底邊。保留起迄、上限、完整雙週表比較與長視窗捲動。見 `planner-settings.js:147–203`、`planner-views.js:144–175`。 | 從短缺草稿開窗，先看見平常時段，能改半小時與 24:00、預覽立即更新；取消後永久規則原封，日期重疊可原位修，儲存後有效期內取代、到期恢復。重排失敗再試只送 decision，沒有第二筆限期規則。 |
 | **私人補充何時開放（產品）**。程式與裝置資料仍在，開關為 false，初排 payload 只有帳號與範圍。見 `app.js:179–181,484–496,739–750,1696–1703`。 | 維持隱藏；和排程器負責人先決定文字／圖片如何成為規劃輸入、如何呈現用途，確定契約後才恢復原卡片。 | 現階段驗收 3-3 無補充入口、既有裝置資料可保留。若日後開放，以一筆補充從 UI 走到正式規劃輸入並能驗證其用途，再啟用旗標。 |
 | **viewer 開發頁去留（產品）**。`/` 仍供 viewer，`/planner/` 是 PWA；原報告提出的「單科重產」「排程依據」已在 PWA。見 `doc/report-2026-12-02.md:82`、`src/server.ts:25–46,101–124`、`app.js:1601–1605,1762`。 | 與排程器負責人決定保留開發入口或退役；先對照 viewer 的讀寫操作及測試依賴，再決定首頁導向、開發入口與說明。 | 從正式入口可完成選課、生成、讀依據、回報、調整與單科重產。若保留，能區分使用者／開發入口；若退役，一併更新根路徑、啟動提示、使用文件及目前開 viewer 的 E2E。見 `scripts/dev.mjs:73–77`、`frontend/test/workflow.spec.js:204–227`。 |
-| **本次讀碼發現：手機導覽缺少目前頁的可讀狀態**。桌機導覽有 `aria-current="page"`，手機只切換 `.active`。見 `app.js:218–224,246–258`。 | 手機 `.nav-btn` 沿用桌機的條件屬性；可見文字與原版面維持現狀。 | 在手機依次切換今日、計畫、課程、進度，每次可見導覽恰有一個 `aria-current="page"`，與藍色作用中按鈕及畫面一致。 |
 | **本次讀碼發現：剪貼簿失敗時沒有手動取回帳號的入口**。帳號區僅提供複製鈕與用來輸入另一帳號的密碼欄，失敗要求允許剪貼簿。見 `planner-settings.js:392–397`、`app.js:1636–1641`。 | 在原位錯誤旁提供使用者主動展開的「手動複製」與唯讀可選取欄。平時繼續收合，維持代碼不出現在一般頁面的設計。 | 模擬剪貼簿遭拒，使用鍵盤能手動複製並到另一 context 切回同帳號；收合後主畫面與 toast 均不顯示代碼。 |
 
 ## 9. 注意事項與容易踩到的陷阱

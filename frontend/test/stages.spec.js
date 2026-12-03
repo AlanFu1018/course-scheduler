@@ -6,7 +6,7 @@ import { A } from '../../test/support/release.mjs';
 
 const titles = ['讀取課程資料', '分析每週學習目標', '安排讀書任務', '排入可讀時段', '完成'];
 
-for (const size of sizes) test('single-line generation stages, legacy regeneration and retry at ' + size.width, async t => {
+for (const size of sizes) test('generation stages, legacy regeneration and retry at ' + size.width, async t => {
   const r = await browserCase(t, size);
   const { page } = r;
   await r.onboard();
@@ -45,8 +45,12 @@ for (const size of sizes) test('single-line generation stages, legacy regenerati
     await loader.getByText(title, { exact: true }).waitFor();
     assert.equal(await loader.getByRole('status').count(), 1);
     assert.equal(await loader.getByRole('status').getAttribute('aria-live'), 'polite');
-    assert.equal((await loader.innerText()).trim(), title);
-    assert.equal(await loader.locator('ol, ul, li').count(), 0);
+    assert.equal((await loader.getByRole('status').innerText()).trim(), title);
+    assert.deepEqual(await loader.getByRole('listitem').allTextContents(), ['分析每週需求','產生計畫','前往今日安排']);
+    const phase = titles.indexOf(title);
+    assert.deepEqual(await loader.locator('.planning-steps li').evaluateAll(rows => rows.map(row => row.dataset.phase)),
+      phase < 0 ? ['waiting','waiting','waiting'] : phase < 2 ? ['current','waiting','waiting'] :
+        phase < 4 ? ['done','current','waiting'] : ['done','done','done']);
   }
   async function capture(title, name) {
     await checkLine(title);
@@ -60,7 +64,7 @@ for (const size of sizes) test('single-line generation stages, legacy regenerati
       window.stageTitles = [];
       new MutationObserver(() => {
         const dialog = document.querySelector('.planning-loader[open]');
-        if (dialog) window.stageTitles.push(dialog.innerText.trim());
+        if (dialog) window.stageTitles.push(dialog.querySelector('[data-planning-progress]').innerText.trim());
       }).observe(document.body, { childList: true, characterData: true, subtree: true });
     });
     await action(page, 'finish-setup').click();

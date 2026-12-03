@@ -118,17 +118,21 @@ function activityCell(activity) {
   return day + "-" + PERIODS[activity.start_minutes / 60 - 8][0];
 }
 
-async function persistActivity(cell, title, endMinutes) {
+async function persistActivity(cell, title, endMinutes, originalCell = cell) {
   const [day, period] = cell.split("-");
   const start = (PERIODS.findIndex(([id]) => id === period) + 8) * 60;
-  const previous = state.userState.user.fixed_activities?.find(a => activityCell(a) === cell);
+  const previous = state.userState.user.fixed_activities?.find(a => activityCell(a) === originalCell);
   const snapshot = await Syllabus.updateState(({ user }) => {
     const activities = user.fixed_activities || [];
-    const existing = activities.find(a => activityCell(a) === cell);
+    const existing = activities.find(a => activityCell(a) === originalCell);
     if (JSON.stringify(previous) !== JSON.stringify(existing)) throw new Error("這個行程已在其他裝置修改，請重新整理課表。");
     user.original_weekly_slots ??= user.availability[0].weekly_slots;
-    user.fixed_activities = activities.filter(a => activityCell(a) !== cell);
-    if (title) user.fixed_activities.push({ title, weekday: DAY_SEQUENCE.indexOf(day) || 7, start_minutes: start, end_minutes: endMinutes });
+    user.fixed_activities = activities.filter(a => activityCell(a) !== originalCell);
+    const weekday = DAY_SEQUENCE.indexOf(day) || 7;
+    if (title && user.fixed_activities.some(a => a.weekday === weekday && a.start_minutes < endMinutes && start < a.end_minutes)) {
+      throw new Error("這段時間已有其他固定行程，請調整開始或結束時間。");
+    }
+    if (title) user.fixed_activities.push({ title, weekday, start_minutes: start, end_minutes: endMinutes });
   });
   acceptUserState(snapshot);
   renderAtCurrentScroll();
@@ -177,10 +181,10 @@ function weeklyRanges(minutes) {
 function availabilityGrid() {
   const user = state.userState.user;
   const selected = selectedMinutes(user.original_weekly_slots ?? user.availability[0].weekly_slots);
-  const busy = [...(user.fixed_activities || [])];
+  const busy = (user.fixed_activities || []).map(activity => ({ ...activity, kind: "event" }));
   for (const section of selectedSections()) {
     for (const meeting of section.meetings) {
-      busy.push({ title: section.name, weekday: DAY_SEQUENCE.indexOf(meeting.day) || 7,
+      busy.push({ title: section.name, kind: "course", weekday: DAY_SEQUENCE.indexOf(meeting.day) || 7,
         start_minutes: minutesFromClock(meeting.start), end_minutes: minutesFromClock(meeting.end) });
     }
   }
@@ -188,11 +192,11 @@ function availabilityGrid() {
     const start = clockFromMinutes(minute), end = clockFromMinutes(minute + 30);
     const cells = DAYS.map(([, day], i) => {
       const key = slotKey(i + 1, minute);
-      const conflict = busy.filter(b => b.weekday === i + 1 && b.start_minutes < minute + 30 && minute < b.end_minutes)
-        .map(b => escapeHtml(b.title)).join("、");
+      const busyHere = busy.filter(b => b.weekday === i + 1 && b.start_minutes < minute + 30 && minute < b.end_minutes);
+      const conflict = busyHere.map(b => escapeHtml(b.title)).join("、");
       const pressed = !conflict && selected.has(key);
       return `<button type="button" class="schedule-cell ${pressed ? "filled" : ""}" data-slot="${key}" tabindex="-1"
-        aria-pressed="${pressed}" aria-label="週${day} ${start}–${end} ${conflict || "可讀書"}" ${conflict ? "disabled" : ""}>
+        aria-pressed="${pressed}" aria-label="週${day} ${start}–${end} ${conflict || "可讀書"}" ${conflict ? `disabled data-occupied="${busyHere[0].kind}"` : ""}>
         ${conflict ? `<strong>${conflict}</strong>` : `<span aria-hidden="true">${pressed ? "✓" : "＋"}</span>`}</button>`;
     }).join("");
     return `<div class="schedule-row"><div class="period-label"><strong>${start}</strong></div>${cells}</div>`;
@@ -210,9 +214,11 @@ function bindAvailabilityGrid(grid) {
   const card = grid.closest(".availability-card");
   const status = card.querySelector("[data-range-status]");
   const total = card.querySelector("[data-selected-hours]");
+  const mobileTotal = grid.closest("form").querySelector("[data-mobile-selected]");
   function updateTotal() {
     const count = grid.querySelectorAll('[aria-pressed="true"]').length;
     total.textContent = `${count} 格・${count / 2} 小時`;
+    mobileTotal.textContent = total.textContent;
   }
   updateTotal();
   let anchor, drag, pointerType, dragged = false;
@@ -283,7 +289,8 @@ function bindAvailabilityGrid(grid) {
     if (touch) {
       anchor = cell;
       cell.classList.add("range-start");
-      status.textContent = "已切換這一格。再點同一天的結束格，可套用到整段。";
+      const minute = Number(cell.dataset.slot);
+      status.textContent = `起點：週${DAYS[Math.floor(minute / 1440)][1]} ${clockFromMinutes(minute % 1440)}。再點同一天的結束格，可套用到整段。`;
     }
   };
   grid.onfocusin = event => {
@@ -313,9 +320,9 @@ function bindAvailabilityGrid(grid) {
 function availabilityFields() {
   const dates = state.busyDates ?? (state.userState?.user.date_overrides || []).filter(d => !d.slots.length).map(d => d.date);
   const periods = state.userState?.user.availability.slice(1) || [];
-  return `<section class="availability-card"><div class="availability-calendar"><p class="slot-legend"><span>✓ 已選時段</span><span>▧ 課程／行程</span><span class="mobile-grid-hint">左右滑動看全週</span></p>
+  return `<section class="availability-card"><div class="availability-calendar"><p class="small" role="status" data-range-status></p>
     ${availabilityGrid()}</div><aside class="availability-aside"><div class="card availability-total"><span>每週已選</span><strong data-selected-hours></strong>
-    <p class="small muted" role="status" data-range-status></p></div>
+    <p class="slot-legend"><span>✓ 可讀</span><span>◆ 行程占用</span><span>■ 上課占用</span></p></div>
     <details ${dates.length ? "open" : ""}><summary>整天忙碌的日期（${dates.filter(Boolean).length} 天）</summary>
       <div class="stack" data-busy-dates>${dates.map(busyDateRow).join("")}<button type="button" class="btn secondary small-btn" data-action="add-busy-date">新增日期</button></div></details>
     ${periods.map(rule => `<details><summary>非常時期　${escapeHtml(rule.valid_from)} ～ ${escapeHtml(rule.valid_to)}</summary>
@@ -402,13 +409,20 @@ async function persistStudySettings(step, page) {
   state.busyDates = null;
 }
 
+function accountCopyControl(label) {
+  return `<div class="account-copy"><button type="button" class="btn secondary" data-action="copy-account">${label}</button><span data-copy-status role="status"></span>
+    <label class="field" data-manual-copy hidden>手動複製帳號代碼<input readonly type="text" autocomplete="off" spellcheck="false"></label></div>`;
+}
+
 function accountFields(expanded = false) {
-  return `<details class="card account-card" ${expanded ? "open" : ""}><summary>帳號</summary><form id="account-form" class="stack">
+  const nickname = state.profile.nickname || "中央學生";
+  const school = state.profile.school === "ncu" ? "國立中央大學" : state.profile.school ? "其他學校" : "";
+  return `<details class="card account-card" ${expanded ? "open" : ""}><summary><span>帳號</span></summary><form id="account-form" class="stack">
+    <div class="account-identity"><b aria-hidden="true">${escapeHtml(Array.from(nickname).at(-1))}</b><div><strong>${escapeHtml(nickname)}</strong><small>${escapeHtml([school, state.profile.grade].filter(Boolean).join("・"))}</small></div></div>
     <p class="account-help">在另一台裝置輸入帳號代碼，就能找回同一份課表與進度。</p>
-    <button type="button" class="btn secondary" data-action="copy-account">複製我的帳號代碼</button><p class="small muted" data-copy-status role="status"></p>
-    <label class="field" data-manual-copy hidden>手動複製帳號代碼<input readonly type="text" autocomplete="off" spellcheck="false"></label>
-    <label class="field">切換到另一個帳號<input id="switch-id" type="password" autocomplete="off" placeholder="貼上帳號代碼"></label>
-    <button type="submit" class="btn secondary" data-action="switch-account">切換帳號</button>
+    ${accountCopyControl("複製我的帳號代碼")}
+    <div class="account-switch"><label for="switch-id">切換到其他帳號</label><div><input id="switch-id" type="password" autocomplete="off" placeholder="貼上帳號代碼">
+    <button type="submit" class="btn secondary" data-action="switch-account">切換</button></div></div>
     <button type="button" class="btn ghost" data-action="create-account">建立新帳號</button></form></details>`;
 }
 
@@ -437,9 +451,10 @@ function semesterLabel(term) {
 
 function chooseOtherSemester(select) {
   select.value = state.semester;
-  openDynamicModal(`<dialog class="modal-backdrop"><form class="modal stack"><h2 class="section-title">選擇其他學期</h2>
-    <label class="field">學年度<input name="year" type="number" min="100" max="999" required value="${Number(state.semester.slice(0, 3))}"></label>
-    <fieldset class="setup-choice"><legend>學期</legend><div>${["1","2"].map(half => `<label><input type="radio" name="half" value="${half}" ${state.semester.endsWith(half) ? "checked" : ""}><span>第 ${half} 學期</span></label>`).join("")}</div></fieldset>
+  openDynamicModal(`<dialog class="modal-backdrop setup-dialog" aria-labelledby="other-term-title"><form class="modal stack semester-picker"><header class="row-between"><div><div class="eyebrow">其他學期</div><h2 class="section-title" id="other-term-title">選擇清單以外的學期</h2></div><button type="button" class="btn secondary setup-close" data-action="close-modal" aria-label="關閉">×</button></header>
+    <div class="semester-choice-row"><label class="field">學年度<input name="year" type="number" min="100" max="999" required value="${Number(state.semester.slice(0, 3))}"></label>
+    <fieldset class="setup-choice"><legend>學期</legend><div>${["1","2"].map(half => `<label><input type="radio" name="half" aria-label="第 ${half} 學期" value="${half}" ${state.semester.endsWith(half) ? "checked" : ""}><span>第 ${half}</span></label>`).join("")}</div></fieldset></div>
+    <p class="small muted">請填三位數學年度。選擇後會查詢這個學期的課程。</p>
     <div class="button-grid"><button class="btn secondary" type="button" data-action="close-modal">取消</button>
     <button class="btn primary" type="submit" data-action="choose-semester">選擇學期</button></div></form></dialog>`);
 }

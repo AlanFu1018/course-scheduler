@@ -1922,3 +1922,122 @@ html[data-view-mode="desktop"] .report-ratings { gap: 16px; }
 html[data-view-mode="desktop"] .report-actions { padding: 16px 32px 24px; }
 html[data-view-mode="desktop"] .settings-modal .account-card { border: 0; border-left: 1px solid var(--sq-line); padding: 0 0 0 24px; }
 html[data-view-mode="desktop"] .setup-step:disabled { opacity: .75; }
+
+/* Navigation and settings use the same measurements as the two design boards. */
+html[data-view-mode="desktop"] .sidebar-drawer { padding-block: 20px; }
+html[data-view-mode="desktop"] .sidebar-heading { min-height: 34px; margin: 4px 8px 22px; position: relative; }
+html[data-view-mode="desktop"] .sidebar-rail { position: absolute; right: -6px; }
+html[data-view-mode="desktop"] .sidebar-rail:not(:focus-visible):not(:hover) { opacity: .55; }
+html[data-view-mode="desktop"] #planner-sidebar > aside { min-height: 0; }
+html[data-view-mode="desktop"] .sidebar-label { padding: 14px 12px 10px; }
+html[data-view-mode="desktop"] :is(.setup-steps,.dashboard-nav) { gap: 4px; }
+html[data-view-mode="desktop"] .setup-step { grid-template-columns: 26px 1fr; padding: 9px 12px; min-height: 44px; gap: 12px; }
+html[data-view-mode="desktop"] .setup-step-number { width: 26px; height: 26px; font-size: 13px; }
+html[data-view-mode="desktop"] .setup-step strong, html[data-view-mode="desktop"] .dashboard-profile-info strong { font-size: 15px; }
+html[data-view-mode="desktop"] .dashboard-sidebar-footer { display: grid; gap: 4px; }
+html[data-view-mode="desktop"] .dashboard-profile { grid-template-columns: 24px 1fr; gap: 12px; padding: 10px 12px; margin: 0; }
+html[data-view-mode="desktop"] .dashboard-profile > span[aria-hidden] { width: 24px; height: 24px; font-size: 12px; }
+html[data-view-mode="desktop"] .setup-frame .topbar-settings { display: none; }
+html[data-view-mode="desktop"] .mascot-toggle { border: 1px solid var(--sq-line); border-radius: 12px; }
+html[data-view-mode="mobile"] .setup-frame .topbar-details .small { display: none; }
+html[data-view-mode="mobile"] .nav { min-height: 84px; padding-bottom: max(26px, env(safe-area-inset-bottom)); }
+
+.modal.settings-panel, .modal.settings-confirm { padding: 0; gap: 0; display: flex; flex-direction: column; overflow: hidden; }
+.settings-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 10px 20px 12px; }
+.settings-heading h2 { margin: 0; font-size: 22px; line-height: 30px; font-weight: 800; }
+.settings-heading p, .settings-mobile-note, .settings-confirm-body p { color: var(--sq-ink-2); font-size: 14px; line-height: 20px; }
+.settings-body { overflow-y: auto; overscroll-behavior: contain; min-height: 0; padding: 0 20px max(34px,env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 16px; }
+.settings-links button { display: grid; grid-template-columns: 40px minmax(0,1fr) 18px; gap: 14px; align-items: center; padding: 14px 16px; font: inherit; color: var(--sq-ink); }
+.settings-links button i { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; color: var(--sq-pine-text); background: var(--sq-pine-50); }
+.settings-links button > svg { color: var(--sq-line-strong); width: 18px; }
+.settings-links strong, .settings-links small, .account-identity small { display: block; }
+.settings-links small, .account-identity small { font-size: 13px; line-height: 18px; color: var(--sq-ink-2); }
+.settings-body .account-card { min-width: 0; padding: 0; align-self: stretch; }
+.settings-body .account-card summary { display: flex; justify-content: space-between; align-items: center; min-height: 56px; padding: 0 16px; }
+.account-card summary::marker { content: ""; }
+.settings-body .account-card summary::after { content: "展開 ▾"; font-size: 13px; font-weight: 600; color: var(--sq-ink-2); }
+.settings-body .account-card[open] summary::after { content: "收合 ▴"; }
+.settings-body #account-form { margin: 0; padding: 4px 16px 16px; gap: 12px; }
+.account-identity { display: flex; align-items: center; gap: 12px; }
+.account-identity b { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--sq-study); background: var(--sq-acorn-50); }
+.account-switch { border-top: 1px solid var(--sq-line); padding-top: 12px; display: grid; gap: 6px; }
+.account-switch label { font-size: 14px; font-weight: 700; }
+.account-switch > div { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; }
+.account-copy { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
+.account-copy [data-copy-status] { font-size: 14px; color: var(--sq-ok); }
+.account-copy:has([data-manual-copy]:not([hidden])) [data-copy-status] { color: var(--sq-warn); }
+.account-copy [data-manual-copy] { flex-basis: 100%; padding: 12px 14px; border-radius: 12px; background: var(--sq-warn-50); }
+.account-copy [data-manual-copy] input { background: white; }
+.settings-panel .restart-settings, #account-form [data-action="create-account"] { justify-self: start; align-self: start; padding-inline: 4px; }
+.settings-panel .restart-settings { color: var(--sq-bad); margin-top: 8px; }
+.settings-edit-confirmation .eyebrow { color: var(--sq-warn); }
+.account-switch-status { font-size: 13px; }
+.account-switch-status[role="alert"] { color: var(--sq-bad); }
+.account-switch:has([role="alert"]:not([hidden])) input { border-color: var(--sq-bad); }
+.settings-confirm-body { padding: 4px 20px 20px; display: flex; flex-direction: column; gap: 16px; overflow-y: auto; }
+.settings-impact { display: grid; grid-template-columns: 36px 1fr; gap: 12px; }
+.settings-impact > b { height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--sq-surface-2); }
+.settings-impact:first-child > b { background: var(--sq-warn-50); color: var(--sq-warn); }
+.settings-impact:nth-child(2) > b { background: var(--sq-pine-50); color: var(--sq-pine-text); }
+.settings-impact strong { font-size: 15px; }
+.reset-effects { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.reset-effects > div { display: grid; align-content: start; gap: 6px; padding: 14px; border-radius: 14px; background: var(--sq-bad-50); color: var(--sq-bad); font-size: 14px; }
+.reset-effects > div + div { background: var(--sq-ok-50); color: var(--sq-ok); }
+.reset-effects p { color: inherit; font-size: 13px; }
+.settings-confirm footer { margin-top: auto; border-top: 1px solid var(--sq-line); padding: 12px 20px max(34px,env(safe-area-inset-bottom)); display: grid; gap: 10px; }
+html[data-view-mode="mobile"] .modal:is(.settings-confirm,.settings-panel,.task-details-panel)::before { flex: 0 0 5px; margin: 8px auto 0; background: #c7cec4; }
+html[data-view-mode="mobile"] .settings-panel { height: min(780px,calc(100dvh - 12px)); }
+html[data-view-mode="mobile"] .settings-panel :is(.settings-heading p,.settings-section-label,.account-identity) { display: none; }
+html[data-view-mode="mobile"] .settings-links { gap: 0; border: 1px solid var(--sq-line); border-radius: 16px; overflow: hidden; }
+html[data-view-mode="mobile"] .settings-links button { border: 0; min-height: 68px; border-radius: 0; }
+html[data-view-mode="mobile"] .settings-links button + button { border-top: 1px solid var(--sq-surface-2); }
+html[data-view-mode="mobile"] .account-card .account-copy > button { width: 100%; }
+html[data-view-mode="mobile"] .settings-confirm { height: min(560px,calc(100dvh - 12px)); }
+html[data-view-mode="mobile"] .reset-planner-modal { height: min(600px,calc(100dvh - 12px)); }
+html[data-view-mode="mobile"] .reset-planner-modal footer .btn:last-child { order: -1; }
+html[data-view-mode="mobile"] .settings-edit-confirmation footer { grid-template-columns: 1fr 2fr; }
+html[data-view-mode="desktop"] .modal-backdrop:has(.settings-panel) { align-items: start; padding-top: min(96px, 11dvh); }
+html[data-view-mode="desktop"] :is(.modal.settings-panel,.modal.settings-confirm,.modal.task-details-panel) { padding: 0; }
+html[data-view-mode="desktop"] .modal.settings-panel { width: min(920px,100%); max-height: calc(100dvh - min(96px,11dvh) - 24px); }
+html[data-view-mode="desktop"] .settings-heading { padding: 24px 32px; align-items: center; border-bottom: 1px solid var(--sq-surface-2); }
+html[data-view-mode="desktop"] .settings-heading h2 { font-size: 24px; line-height: 32px; }
+html[data-view-mode="desktop"] .settings-body { display: grid; grid-template-columns: 1fr 1fr; gap: 0; padding: 0; }
+html[data-view-mode="desktop"] .settings-section-label, html[data-view-mode="desktop"] .settings-body .account-card summary { display: block; padding: 0; min-height: 0; font-size: 13px; color: var(--sq-ink-2); margin-bottom: 10px; }
+html[data-view-mode="desktop"] .settings-mobile-note, html[data-view-mode="desktop"] .settings-body .account-card summary::after { display: none; }
+html[data-view-mode="desktop"] .settings-planning { padding: 20px 24px 28px 32px; }
+html[data-view-mode="desktop"] .settings-body .account-card { border: 0; border-left: 1px solid var(--sq-surface-2); border-radius: 0; padding: 20px 32px 28px 24px; }
+html[data-view-mode="desktop"] .settings-body #account-form { padding: 0; gap: 14px; }
+html[data-view-mode="desktop"] .settings-links button { grid-template-columns: 44px 1fr 18px; }
+html[data-view-mode="desktop"] .settings-links button i { width: 44px; height: 44px; }
+html[data-view-mode="desktop"] .modal-backdrop:has(.settings-confirm) { align-items: start; padding-top: min(150px,17dvh); }
+html[data-view-mode="desktop"] .modal.settings-confirm { width: min(560px,100%); max-height: calc(100dvh - min(150px,17dvh) - 20px); }
+html[data-view-mode="desktop"] .modal.reset-planner-modal { width: min(580px,100%); }
+html[data-view-mode="desktop"] .settings-confirm .settings-heading { padding: 26px 32px 16px; border: 0; align-items: flex-start; }
+html[data-view-mode="desktop"] .settings-confirm-body { padding: 4px 32px 24px; }
+html[data-view-mode="desktop"] .settings-confirm footer { display: flex; justify-content: flex-end; padding: 16px 32px 24px; }
+
+.modal.task-details-panel { display: flex; flex-direction: column; gap: 0; overflow: hidden; padding: 0; }
+.task-details-panel .settings-heading { padding-bottom: 16px; align-items: flex-start; border: 0; }
+.task-details-panel .settings-heading > div { display: grid; justify-items: start; gap: 6px; }
+.task-details-body { padding: 4px 20px 24px; display: flex; flex-direction: column; gap: 14px; overflow: auto; }
+.task-details-body h3 { margin: 0; font-size: 15px; }
+.task-facts { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
+.task-facts > div, .task-scope-note { padding: 10px 12px; border-radius: 12px; background: var(--sq-ground); }
+.task-facts small, .detail-slot small { display: block; font-size: 12px; font-weight: 700; color: var(--sq-ink-2); }
+.task-scope-note { padding: 12px 14px; background: var(--sq-surface-2); font-size: 14px; }
+.task-scope-note p { color: var(--sq-ink-2); }
+.detail-slot { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid var(--sq-line); border-radius: 14px; }
+.detail-slot strong { font-size: 15px; }
+.detail-slot small { width: fit-content; border-radius: 8px; padding: 2px 8px; margin-top: 4px; background: var(--sq-surface-2); }
+.detail-slot:has(.primary) small { color: var(--sq-acorn); background: var(--sq-acorn-50); }
+.task-details-panel footer { margin-top: auto; padding: 12px 20px max(34px,env(safe-area-inset-bottom)); border-top: 1px solid var(--sq-line); display: flex; justify-content: space-between; gap: 10px; }
+html[data-view-mode="mobile"] .task-details-panel { height: min(720px, calc(100dvh - 12px)); }
+html[data-view-mode="mobile"] .task-details-panel footer { flex-direction: row-reverse; }
+html[data-view-mode="mobile"] .task-details-panel footer .btn { flex: 1; }
+html[data-view-mode="desktop"] .modal-backdrop:has(.task-details-panel) { align-items: start; padding-top: min(96px,11dvh); }
+html[data-view-mode="desktop"] .modal.task-details-panel { width: min(620px,100%); max-height: calc(100dvh - min(96px,11dvh) - 24px); }
+html[data-view-mode="desktop"] .task-details-body { padding: 4px 32px 24px; gap: 16px; }
+html[data-view-mode="desktop"] .task-details-panel footer { padding: 16px 32px 24px; }
+html[data-view-mode="desktop"] .settings-body .account-card { grid-column: 2; grid-row: 1 / span 2; }
+html[data-view-mode="desktop"] .settings-planning:has(~ .restart-settings) { padding-bottom: 0; }
+html[data-view-mode="desktop"] .settings-panel .restart-settings { margin: 8px 32px 28px; }

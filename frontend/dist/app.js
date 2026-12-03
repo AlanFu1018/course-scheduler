@@ -193,6 +193,7 @@ let sidebarCollapsed = false;
 let mascotPaused = false;
 
 function topbar(title, action = "") {
+  const pageTitle = !state.setupComplete ? `第 ${logicalStageForSetupStep(state.setupStep)} / 4 步・${title}` : title;
   const settings = `<button type="button" class="topbar-settings" data-target="topbar" data-action="open-settings" aria-label="開啟設定">${uiIcon(settingsIcon)}</button>`;
   return `<header class="topbar${mascotPaused ? " is-paused" : ""}">
     <div class="mascot-track" aria-hidden="true">
@@ -201,7 +202,7 @@ function topbar(title, action = "") {
     </div>
     <div class="topbar-title">
       <div class="brand">Sqedule 讀書規劃器</div>${sidebarBrand(true)}
-      <div class="topbar-details">${title ? `<div class="small muted">${title}</div>` : ""}${action}</div>
+      <div class="topbar-details">${title ? `<div class="small muted">${pageTitle}</div>` : ""}${action}</div>
     </div>
     <div class="topbar-actions"><button type="button" class="mascot-toggle" aria-label="${mascotPaused ? "播放頁首動物動畫" : "暫停頁首動物動畫"}" aria-pressed="${mascotPaused}"><span aria-hidden="true">${mascotPaused ? "▶" : "Ⅱ"}</span></button>${settings}</div>
   </header>`;
@@ -218,22 +219,22 @@ function setupSidebar() {
   if (state.setupComplete) return "";
   const current = logicalStageForSetupStep(state.setupStep);
   const steps = [
-    [1, 0, "基本資料", "學校與年級"],
-    [2, 1, "建立課表", "課程與固定行程"],
-    [3, 4, "學習狀況", "共用與各科條件"],
-    [4, 5, "確認規劃範圍", "日期與課程"],
+    [1, 0, "基本資料"], [2, 1, "課表"], [3, 4, "讀書條件"], [4, 5, "確認範圍"],
   ];
-  return `<aside class="setup-sidebar"><div class="sidebar-label">設定步驟</div><nav class="setup-steps" aria-label="設定流程">${steps.map(([stage, target, label, description]) => {
+  return `<aside class="setup-sidebar"><div class="sidebar-label">設定步驟</div><nav class="setup-steps" aria-label="設定流程">${steps.map(([stage, target, label]) => {
     const locked = stage > state.highestSetupStage;
     const active = stage === current;
-    return `<button type="button" class="setup-step ${active ? "active" : ""} ${stage < current || (!locked && !active) ? "complete" : ""}" data-action="goto-setup-step" data-setup-target="${target}" data-stage="${stage}" aria-label="步驟 ${stage}，${label}" title="${label}" ${locked ? "disabled" : ""} ${active ? `aria-current="step"` : ""}><span class="setup-step-number">${stage}</span><span><strong>${label}</strong><small>${description}</small></span></button>`;
-  }).join("")}</nav>${state.profile.nickname.trim() ? sidebarProfile() : ""}</aside>`;
+    return `<button type="button" class="setup-step ${active ? "active" : ""} ${stage < current || (!locked && !active) ? "complete" : ""}" data-action="goto-setup-step" data-setup-target="${target}" data-stage="${stage}" aria-label="步驟 ${stage}，${label}" title="${label}" ${locked ? "disabled" : ""} ${active ? `aria-current="step"` : ""}><span class="setup-step-number">${stage}</span><span><strong>${label}</strong></span></button>`;
+  }).join("")}</nav><div class="dashboard-sidebar-footer">${sidebarSettingsButton()}</div></aside>`;
+}
+
+function sidebarSettingsButton() {
+  return `<button class="dashboard-nav-item" data-target="sidebar" data-action="open-settings" aria-label="開啟設定" title="設定">${uiIcon(settingsIcon)}<span>設定</span></button>`;
 }
 
 function sidebarProfile() {
   const nickname = state.profile.nickname || "中央學生";
-  const schoolAndGrade = `${state.profile.school === "ncu" ? "國立中央大學" : "其他學校"}${state.profile.grade ? `・${state.profile.grade}` : ""}`;
-  return `<button type="button" class="dashboard-profile" data-action="open-account" aria-haspopup="dialog" aria-label="${escapeHtml(nickname)}・帳號" title="帳號管理"><span aria-hidden="true">${escapeHtml(Array.from(nickname)[0])}</span><span class="dashboard-profile-info"><strong>${escapeHtml(nickname)}</strong><small>${escapeHtml(schoolAndGrade)}</small></span></button>`;
+  return `<button type="button" class="dashboard-profile" data-action="open-account" aria-haspopup="dialog" aria-label="${escapeHtml(nickname)}・帳號" title="帳號管理"><span aria-hidden="true">${escapeHtml(Array.from(nickname).at(-1))}</span><span class="dashboard-profile-info"><strong>${escapeHtml(nickname)}・帳號</strong></span></button>`;
 }
 
 function dashboardSidebar() {
@@ -243,7 +244,7 @@ function dashboardSidebar() {
       ${navigation.map(([route, label, path]) => `<button type="button" class="dashboard-nav-item" data-nav="${route}" title="${label}" aria-label="${label}" ${state.route === route ? 'aria-current="page"' : ""}>${uiIcon(path)}<span>${label}</span></button>`).join("")}
     </nav>
     <div class="dashboard-sidebar-footer">
-      <button class="dashboard-nav-item" data-target="sidebar" data-action="open-settings" aria-label="開啟設定" title="設定">${uiIcon(settingsIcon)}<span>設定</span></button>
+      ${sidebarSettingsButton()}
       ${sidebarProfile()}
     </div>
   </aside>`;
@@ -288,7 +289,7 @@ function onboarding() {
   return shell(`<section class="content profile-page stack-lg">
     ${setupProgress(1)}
     <div class="import-hero">
-      <div class="eyebrow">第 1／4 步</div>
+      <div class="eyebrow"><span>第 1／4 步</span>・基本資料</div>
       <h1 class="page-title">嗨，先認識你一下</h1>
       <p class="muted">學校與學期用來查詢課程目錄，開學日則用來推算每門課的週次。</p>
     </div>
@@ -323,11 +324,11 @@ function timetablePage() {
   }).join("")}</div>`).join("");
   return shell(`<section class="content timetable-page stack-lg">
     ${setupProgress(2)}
-    <div class="row-between timetable-heading"><div><div class="eyebrow">第 2／4 步</div><h1 class="page-title">建立你的課表</h1>
+    <div class="row-between timetable-heading"><div><div class="eyebrow"><span>第 2／4 步</span>・課表</div><h1 class="page-title">建立你的課表</h1>
     <p class="muted schedule-help">08:00–24:00 都能安排。點空格的「＋」選課，也可以加入固定行程。</p></div>
     <div class="setup-actions"><button class="btn secondary" data-action="back-profile">上一步</button><button class="btn primary" data-action="timetable-next">下一步：讀書條件</button></div></div>
     <dialog id="mobile-activity-dialog" class="mobile-activity-dialog" aria-labelledby="mobile-activity-heading">
-      <div class="row-between"><h2 id="mobile-activity-heading" class="section-title">加入其他行程</h2><button type="button" class="btn ghost" data-action="close-custom-activity" autofocus>關閉</button></div>
+      <div class="row-between"><header><span class="eyebrow" data-activity-caption>固定行程</span><h2 id="mobile-activity-heading" class="section-title">新增固定行程</h2></header><button type="button" class="btn secondary setup-close" data-action="close-custom-activity" aria-label="關閉" autofocus>×</button></div>
       <div class="mobile-activity-body"></div>
     </dialog>
     <div class="timetable-workspace"><section class="timetable-board"><div class="timetable-controls">${semesterOptions()}
@@ -351,20 +352,19 @@ function sectionCells(section) {
   return section.meetings.flatMap(meeting => meeting.periods.map(period => `${meeting.day}-${period}`));
 }
 
-function customActivityRange(cell) {
-  const existing = state.timetable[cell];
-  const startCell = existing?.type === "custom" && existing.startCell ? existing.startCell : cell;
+function customActivityRange(startCell, originalCell = startCell) {
+  const existing = state.timetable[originalCell];
   const [day, period] = startCell.split("-");
   const startIndex = PERIODS.findIndex(([id]) => id === period);
   if (startIndex < 0) return null;
   const cells = PERIODS.slice(startIndex).map(([id]) => `${day}-${id}`);
   const firstConflict = cells.findIndex(key => {
     const item = state.timetable[key];
-    return item && !(item.type === "custom" && (item.startCell || key) === startCell);
+    return item && !(item.type === "custom" && (item.startCell || key) === originalCell);
   });
   const start = (startIndex + 8) * 60;
   const limit = start + (firstConflict === -1 ? cells.length : firstConflict) * 60;
-  const end = Math.min(limit, existing?.type === "custom" ? existing.endMinutes || start + 50 : start + 60);
+  const end = Math.min(limit, originalCell === startCell && existing?.type === "custom" ? existing.endMinutes || start + 50 : start + 60);
   return { startCell, start, end, limit, cells };
 }
 
@@ -515,15 +515,16 @@ function courseResults(query = "", cell = state.activeCell) {
     .some(value => String(value ?? "").toLowerCase().includes(term)));
   return courses.map(course => {
     const selected = Object.values(state.timetable).some(item => item?.type === "course" && item.sectionId === course.id);
-    return `<button class="course-option ${selected ? "selected" : ""}" data-course-id="${escapeHtml(course.id)}">
+    return `<article class="course-option ${selected ? "selected" : ""}">
       <div class="course-option-main">
-        <div class="row course-option-title"><span class="course-category ${course.category}">${courseCategoryLabel(course)}</span><strong>${escapeHtml(course.name)}</strong>${selected ? '<span class="status confirmed">已加入</span>' : ""}</div>
+        <div class="row course-option-title"><strong>${escapeHtml(course.name)}</strong>${selected ? '<span class="status confirmed">已加入</span>' : ""}</div>
         ${course.nameEn && course.nameEn !== course.name ? `<span class="course-name-en" lang="en">${escapeHtml(course.nameEn)}</span>` : ""}
         <span>${escapeHtml(course.code)}・${escapeHtml(course.teacher)}</span>
-        <span class="course-times">${escapeHtml(formatSectionTimes(course))}</span>
+        <span class="course-times">校方時段　${escapeHtml(formatSectionTimes(course))}</span>
         ${course.note ? `<span class="course-note">備註：${escapeHtml(course.note)}</span>` : ""}
       </div>
-    </button>`;
+      <div class="picker-actions"><button type="button" class="btn ${selected ? "secondary" : "primary"}" data-course-id="${escapeHtml(course.id)}"><span class="visually-hidden">${escapeHtml(course.name)}，</span>${selected ? "查看課綱" : "選這班，下一步覆核"}</button>${selected ? '<button type="button" class="btn danger" data-action="remove-course">退選</button>' : ""}</div>
+    </article>`;
   }).join("") || `<div class="empty-results">${term ? "這個時段找不到符合搜尋條件的課程" : "這個時段沒有課程"}</div>`;
 }
 
@@ -543,40 +544,42 @@ function activitySelect(name, label, options, value) {
 }
 
 function customActivityForm({ editCell = "", day, startCell, title, mobile = false } = {}) {
+  const existing = state.timetable[editCell];
+  const editing = existing?.type === "custom";
+  const originalCell = editing ? existing.startCell || editCell : "";
   const emptyStarts = DAYS.map(([key, label]) => ({
     key, label,
-    slots: PERIODS.filter(([period]) => !state.timetable[`${key}-${period}`]),
+    slots: PERIODS.filter(([period]) => {
+      const cell = `${key}-${period}`, item = state.timetable[cell];
+      return !item || (editing && item.type === "custom" && (item.startCell || cell) === originalCell);
+    }),
   })).filter(({ slots }) => slots.length);
-  const editing = state.timetable[editCell]?.type === "custom";
-  const selectedDay = emptyStarts.find(({ key }) => key === day) || emptyStarts[0];
+  const selectedDay = emptyStarts.find(({ key }) => key === (day || originalCell.split("-")[0])) || emptyStarts[0];
   if (!editing && !selectedDay) {
     return `<div class="custom-activity"><strong>其他行程</strong><p>課表已排滿。移除現有項目後即可加入行程。</p></div>`;
   }
   const starts = selectedDay?.slots.map(([period, time]) => [`${selectedDay.key}-${period}`, time.split("–")[0]]) || [];
-  const cell = editing ? (state.timetable[editCell].startCell || editCell) : starts.find(([key]) => key === startCell)?.[0] || starts[0][0];
-  const range = customActivityRange(cell);
+  const cell = starts.find(([key]) => key === (startCell || originalCell))?.[0] || starts[0][0];
+  const range = customActivityRange(cell, originalCell || cell);
   const endOptions = Array.from({ length: (range.limit - range.start) / 5 }, (_, index) => {
     const end = range.start + (index + 1) * 5;
     return [end, clockFromMinutes(end)];
   });
-  const existing = state.timetable[cell];
-  return `<form id="custom-activity-form" class="custom-activity" data-edit-cell="${editing ? cell : ""}">
+  return `<form id="custom-activity-form" class="custom-activity" data-edit-cell="${originalCell}">
     <div><strong>${editing ? "編輯固定行程" : "新增固定行程"}</strong><span>打工、社團、通勤都算，排程會自動避開。</span></div>
     <label class="label" for="custom-activity">行程名稱</label>
     <input id="custom-activity" data-custom-activity-input type="text" inputmode="text" enterkeyhint="done" name="title" autocomplete="off" autocapitalize="sentences" placeholder="例如：彈鋼琴" value="${escapeHtml(title ?? (editing ? existing.title : ""))}" />
-    ${editing
-      ? `<span>星期${DAY_LABELS[range.startCell.split("-")[0]]}・開始時間 ${clockFromMinutes(range.start)}</span>`
-      : mobile ? `<fieldset class="setup-choice weekday-choice"><legend>星期</legend><div>${DAYS.map(([key, label]) =>
+    ${mobile ? `<fieldset class="setup-choice weekday-choice"><legend>星期</legend><div>${DAYS.map(([key, label]) =>
         `<label><input type="radio" id="activity-day-${key}" name="day" data-activity-day value="${key}" ${key === selectedDay.key ? "checked" : ""} ${emptyStarts.some(day => day.key === key) ? "" : "disabled"}><span>${label}</span></label>`).join("")}</div></fieldset>`
       : activitySelect("day", "星期", emptyStarts.map(({ key, label }) => [key, `星期${label}`]), selectedDay.key)}
     <div class="custom-activity-times">
-      ${editing ? "" : activitySelect("startCell", "開始時間", starts, cell)}
+      ${activitySelect("startCell", "開始（整點）", starts, cell)}
       ${activitySelect("endMinutes", "結束時間", endOptions, range.end)}
     </div>
     ${range.limit < 24 * 60 ? `<span>下一個已占用時段從 ${clockFromMinutes(range.limit)} 開始。</span>` : ""}
     <span class="custom-activity-error" role="alert" data-activity-error hidden></span>
-    <button class="btn secondary block" type="submit">${editing ? "儲存行程" : "加入行程"}</button>
-    ${editing ? `<div class="activity-edit-actions"><button class="btn danger" type="button" data-action="remove-custom-activity">移除行程</button><button class="btn ghost" type="button" data-action="cancel-custom-activity">取消</button></div>` : ""}
+    ${editing ? '<p class="activity-note">排程會避開這段時間。已選課程的時段無法加入固定行程。</p>' : ""}
+    <div class="activity-edit-actions">${editing ? '<button class="btn danger" type="button" data-action="remove-custom-activity">移除行程</button>' : ""}<button class="btn ${mobile ? "primary" : "secondary"}" type="submit">${editing ? "儲存行程" : "加入行程"}</button>${editing && !mobile ? '<button class="btn ghost" type="button" data-action="cancel-custom-activity">取消</button>' : ""}</div>
   </form>`;
 }
 
@@ -590,7 +593,8 @@ function showActivityForm(options, focusId) {
 function openActivityDialog(options = {}) {
   const dialog = document.querySelector("#mobile-activity-dialog");
   const panel = document.querySelector("#timetable-activities");
-  dialog.querySelector("#mobile-activity-heading").textContent = options.editCell ? "編輯其他行程" : "加入其他行程";
+  dialog.querySelector("[data-activity-caption]").textContent = options.editCell ? "編輯固定行程" : "固定行程";
+  dialog.querySelector("#mobile-activity-heading").textContent = state.timetable[options.editCell]?.title || "新增固定行程";
   dialog.querySelector(".mobile-activity-body").append(panel);
   showActivityForm(options);
   dialog.onclose = () => {
@@ -609,42 +613,44 @@ function coursePicker(cell) {
   const [day, period] = cell.split("-");
   const dayLabel = DAYS.find(([value]) => value === day)?.[1];
   const time = PERIODS.find(([value]) => value === period)?.[1];
-  const current = state.timetable[cell];
-  const currentSection = current?.type === "course" ? sectionById(current.sectionId) : null;
-  const removeLabel = currentSection ? `${currentSection.course_key ? "退選" : "移除"}「${currentSection.name}」` : "";
   const keyword = syllabusSearch?.cell === cell ? syllabusSearch.keyword : "";
-  const remove = removeLabel ? `<button class="btn ghost block" data-action="remove-course">${escapeHtml(removeLabel)}</button>` : "";
+  const chosen = sectionById(state.timetable[cell]?.sectionId);
   return `<dialog class="modal-backdrop course-picker-backdrop" role="dialog" aria-modal="true" aria-labelledby="course-slot-title">
     <section class="modal course-picker slot-picker" data-slot-picker>
       <div class="picker-handle"></div>
-      <div class="row-between"><div><div class="eyebrow">選擇課程</div><h2 id="course-slot-title" class="section-title">週${dayLabel}・第 ${period} 節 ${time}</h2></div><button class="btn ghost small-btn" data-action="close-modal">關閉</button></div>
+      <div class="row-between"><div><div class="eyebrow">選擇班別</div><h2 id="course-slot-title" class="section-title">週${dayLabel}・第 ${period} 節 ${time}</h2></div><button class="btn secondary setup-close" data-action="close-modal" aria-label="關閉">×</button></div>
       <section class="slot-course-panel" aria-label="該時段的課程">
         <div class="search-field"><input id="course-search" type="search" autocomplete="off" value="${escapeHtml(keyword)}" placeholder="搜尋課名、課號、序號或老師" aria-label="搜尋這個時段的課程" /></div>
         <p class="small muted slot-courses-status" role="status" data-slot-courses-status hidden></p>
+        <p class="small muted" data-slot-count></p>
         <button class="btn secondary small-btn" type="button" data-action="retry-slot-courses" hidden>重新載入課程</button>
         <div id="course-results" class="course-results"></div>
       </section>
-      ${remove}
+      ${chosen ? `<button type="button" class="btn danger" data-offlist-remove data-action="remove-course" hidden>退選「${escapeHtml(chosen.name)}」</button>` : ""}
     </section></dialog>`;
 }
 
 function conflictModal(section, conflictCells) {
+  const seen = new Set();
   const items = conflictCells.map(cell => {
     const [day, period] = cell.split("-");
     const dayLabel = DAYS.find(([value]) => value === day)?.[1];
     const time = PERIODS.find(([value]) => value === period)?.[1];
     const conflict = state.timetable[cell];
+    const key = conflict?.startCell || conflict?.sectionId || cell;
+    if (seen.has(key)) return "";
+    seen.add(key);
     const existingSection = conflict?.type === "course" ? sectionById(conflict.sectionId) : null;
     const name = existingSection ? `${existingSection.name}・${existingSection.teacher}` : conflict?.title || "既有行程";
-    return `<li><strong>週${dayLabel} ${time}</strong><span>${escapeHtml(name)}</span></li>`;
+    return `<li><strong>週${dayLabel}　${escapeHtml(conflict?.type === "custom" ? customActivityTime(conflict) || time : time)}</strong><span>◆ ${escapeHtml(name)}</span><small>整段移除</small></li>`;
   }).join("");
-  return `<dialog class="modal-backdrop" data-syllabus-conflict role="dialog" aria-modal="true"><section class="modal stack-lg"><div><div class="eyebrow">時段衝突</div><h2 class="page-title">要取代原有行程嗎？</h2><p class="muted">加入「${escapeHtml(section.name)}・${escapeHtml(section.teacher)}」會與以下內容重疊。</p></div><ul class="conflict-list">${items}</ul><div class="conflict-rule">確認取代後，會移除衝突的整門課程或整段自訂行程。</div><div class="button-grid"><button class="btn secondary" data-action="cancel-syllabus-conflict">取消</button><button class="btn primary" data-action="save-conflicting-syllabus">取代並加入</button></div></section></dialog>`;
+  return `<dialog class="modal-backdrop setup-dialog" data-syllabus-conflict role="dialog" aria-modal="true" aria-labelledby="setup-conflict-title"><section class="modal stack-lg"><header><div class="eyebrow">時段衝突</div><h2 class="section-title" id="setup-conflict-title">這門課和 ${seen.size} 個既有行程重疊</h2><p class="muted">加入「${escapeHtml(section.name)}・${escapeHtml(section.teacher)}」會占用以下時間。</p></header><ul class="conflict-list">${items}</ul><div class="conflict-rule">確認取代後，會移除衝突的整門課程或整段自訂行程。</div><div class="button-grid"><button class="btn secondary" data-action="cancel-syllabus-conflict">取消</button><button class="btn primary" data-action="save-conflicting-syllabus">取代並加入</button></div></section></dialog>`;
 }
 
 function coursePreferenceCard(section) {
   const preference = coursePreference(section.id);
   return `<article class="preference-card">
-    <div class="preference-card-head"><div><div class="row preference-title"><span class="course-category ${section.category}">${courseCategoryLabel(section)}</span><h2>${escapeHtml(section.name)}</h2></div><p>${escapeHtml([section.code, section.teacher].filter(Boolean).join("・"))}</p></div><span class="status confirmed">已排入課表</span></div>
+    <div class="preference-card-head"><div><div class="row preference-title"><h2>${escapeHtml(section.name)}</h2></div><p>${escapeHtml([section.code, section.teacher].filter(Boolean).join("・"))}</p></div><span class="status confirmed">已排入課表</span></div>
     <div class="preference-grid">
       <div class="field"><label for="${escapeHtml(section.id)}-familiarity">熟悉度</label>${preferenceDropdown(section.id, "familiarity", `${section.id}-familiarity`, [[1,"1 完全不熟悉"],[2,"2 不熟悉"],[3,"3 普通"],[4,"4 熟悉"],[5,"5 非常熟悉"]], preference.familiarity)}</div>
       <div class="field"><label for="${escapeHtml(section.id)}-difficulty">課程難度</label>${preferenceDropdown(section.id, "difficulty", `${section.id}-difficulty`, [[1,"1 非常簡單"],[2,"2 簡單"],[3,"3 普通"],[4,"4 困難"],[5,"5 非常困難"]], preference.difficulty)}</div>
@@ -655,10 +661,10 @@ function coursePreferenceCard(section) {
 
 function sharedStudySettingsCard() {
   const settings = globalStudySettings();
-  const fields = [["sessionMinutes","單次讀書長度","分鐘",1,1440],["dailyLimitMinutes","單日安排上限","分鐘",1,1440],
-    ["breakMinutes","休息長度","分鐘",0,1440],["bufferDays","考前預留","天",0,365]];
-  return `<section class="card shared-study-settings" aria-label="共用讀書設定"><div class="shared-study-settings-grid">${fields.map(([key, label, unit, min, max]) =>
-    `<label class="field">${label}<span class="input-unit"><input aria-label="${label}（${unit}）" aria-describedby="${key}-error" required type="number" min="${min}" max="${max}" data-global-preference="${key}" value="${escapeHtml(settings[key])}"><span aria-hidden="true">${unit}</span></span><small id="${key}-error" class="field-error" role="alert" hidden></small></label>`).join("")}</div></section>
+  const fields = [["sessionMinutes","單次讀書長度","分鐘",1,1440,"每段讀多久"],["dailyLimitMinutes","單日安排上限","分鐘",1,1440,"一天最多排多少"],
+    ["breakMinutes","休息長度","分鐘",0,1440,"0 代表可連排"],["bufferDays","考前預留","天",0,365,"考前幾天只排複習"]];
+  return `<section class="card shared-study-settings" aria-label="共用讀書設定"><div class="shared-study-settings-grid">${fields.map(([key, label, unit, min, max, help]) =>
+    `<label class="field">${label}<span class="input-unit"><input aria-label="${label}（${unit}）" aria-describedby="${key}-help ${key}-error" required type="number" min="${min}" max="${max}" data-global-preference="${key}" value="${escapeHtml(settings[key])}"><span aria-hidden="true">${unit}</span></span><small id="${key}-help" class="muted">${help}，${min}–${max}</small><small id="${key}-error" class="field-error" role="alert" hidden></small></label>`).join("")}</div></section>
     <aside class="card shared-summary"><h2 class="section-title">換算成一天</h2><p data-study-summary>${studySettingsSummary(settings)}</p></aside>`;
 }
 
@@ -667,7 +673,8 @@ function studySettingsSummary(settings) {
   if (Object.values(settings).some(value => value === "" || !Number.isInteger(Number(value))) ||
       sessionMinutes < 1 || dailyLimitMinutes < 1 || breakMinutes < 0 || bufferDays < 0 ||
       sessionMinutes > 1440 || dailyLimitMinutes > 1440 || breakMinutes > 1440 || bufferDays > 365) return "請填寫有效的讀書長度、上限、休息與考前預留天數。";
-  return `每日最多 ${dailyLimitMinutes} 分鐘，每段 ${sessionMinutes} 分鐘。${breakMinutes ? `段落間休息 ${breakMinutes} 分鐘` : "段落間不休息"}，考前預留 ${bufferDays} 天。`;
+  const full = Math.floor(dailyLimitMinutes / sessionMinutes);
+  return `每日最多 ${dailyLimitMinutes} 分鐘，${full ? `可排 ${full} 段 × ${sessionMinutes} 分鐘` : `每段最多 ${dailyLimitMinutes} 分鐘`}。${breakMinutes ? `段落間休息 ${breakMinutes} 分鐘` : "段落間不休息"}，考前預留 ${bufferDays} 天。`;
 }
 
 function courseStudySettings() {
@@ -679,18 +686,19 @@ function courseStudySettings() {
 function availabilitySetup() {
   const page = state.studyPage;
   const content = [sharedStudySettingsCard, availabilityFields, courseStudySettings][page - 1]();
-  const next = ["確認，下一步", "下一步", "儲存設定，繼續"][page - 1];
+  const next = ["確認，下一步", "下一步：各科狀況", "儲存設定，繼續"][page - 1];
   const nextButton = `<button class="btn primary" type="submit" data-action="save-study-settings">${next}</button>`;
-  const backButton = `<button class="btn secondary" type="button" data-action="study-back">上一步</button>`;
+  const backButton = `<button class="btn secondary" type="button" data-action="study-back">${page === 1 ? "返回課表" : "上一步"}</button>`;
   const titles = ["所有課程共用的讀書規則", "每週哪些時間能讀書？", "每門課目前的狀況"];
   const descriptions = ["這裡決定每天能排多少讀書時間。之後還可以分別調整各科的熟悉度與難度。",
     "點一格可選取或取消半小時。用滑鼠拖曳可選整段；手機可依序點同一天的起點和終點。",
     "熟悉度與難度各 1–5，目標成績 0–100 分。"];
   return shell(`<section class="content stack-lg study-settings-page" data-study-page="${page}">${setupProgress(3)}
-    <div><div class="eyebrow"><span>第 3／4 步</span><span class="study-substep">${["3-1", "3-2", "3-3"].map((label, i) => i + 1 === page ? `<strong aria-current="step">${label}</strong>` : label).join("／")}</span></div>
-    <h1 class="page-title" ${page === 1 ? 'id="shared-study-settings-title"' : ""} tabindex="-1">${titles[page - 1]}</h1><p class="setup-description">${descriptions[page - 1]}</p></div>
+    <div class="study-heading"><div class="eyebrow"><span>第 3／4 步</span>・讀書條件</div>
+    <h1 class="page-title" ${page === 1 ? 'id="shared-study-settings-title"' : ""} tabindex="-1">${titles[page - 1]}</h1>
+    <div class="study-substep">${["3-1 共用設定", "3-2 可讀時段", "3-3 各科"].map((label, i) => `<span ${i + 1 === page ? 'aria-current="step"' : ""}>${label}${i + 1 < page ? " ✓" : ""}</span>`).join("")}</div><p class="setup-description">${descriptions[page - 1]}</p></div>
     <form id="study-settings-form" class="stack-lg">${content}<div class="settings-form-actions">
-    ${backButton}${nextButton}</div></form></section>`, "學習狀況設定");
+    ${page === 2 ? '<div class="availability-footer-total">每週已選 <strong data-mobile-selected></strong></div>' : ""}${backButton}${nextButton}</div></form></section>`, "學習狀況設定");
 }
 
 async function saveStudySettings(direction = 1) {
@@ -732,6 +740,7 @@ function updateScopeSummary(updateOptions = false) {
   if (!form) return;
   const summary = form.querySelector("[data-plan-range-summary]");
   summary.textContent = scope.summary;
+  form.querySelector("[data-mobile-scope]").textContent = scope.summary;
   summary.className = "plan-range-summary " + (scope.count ? "valid" : "invalid");
   if (updateOptions) form.querySelector("#scope-options").innerHTML = scopeOptions(scope);
   form.querySelector("[data-scope-skipped]").innerHTML = skippedList(scope);
@@ -739,7 +748,10 @@ function updateScopeSummary(updateOptions = false) {
   form.querySelector("[data-action=finish-setup]").disabled = !scope.count;
 }
 
-function planningLoader() {
+function planningLoader(scope) {
+  const included = scope && selectedSections().filter(section => !state.excluded.includes(section.course_key) &&
+    (!scope.course_keys?.length || scope.course_keys.includes(section.course_key)) && state.planningInput?.courses?.some(course =>
+      course.course_key === section.course_key && course.start_date <= scope.to && course.end_date >= scope.from));
   return `<dialog class="planning-loader" aria-label="正在產生讀書計畫">
     <svg class="planning-squirrel" viewBox="0 0 220 166" aria-hidden="true">
       <ellipse cx="111" cy="151" rx="87" ry="7" fill="#eee2d3"/>
@@ -772,6 +784,9 @@ function planningLoader() {
         <ellipse cx="116" cy="120" rx="6" ry="4.5" fill="#cb8a5c" stroke="#814b36" stroke-width="1.3"/>
       </g>
     </svg>
+    <h2 class="section-title">正在為你排計畫</h2>
+    ${scope ? `<div class="planning-range">${escapeHtml([scope.from + " ～ " + scope.to, ...included.map(section => section.name)].join("・"))}</div>` : ""}
+    <ol class="planning-steps">${["分析每週需求", "產生計畫", "前往今日安排"].map((label,i) => `<li data-phase="${i ? "waiting" : "current"}" ${i ? "" : 'aria-current="step"'}><i aria-hidden="true"></i><strong>${label}</strong></li>`).join("")}</ol>
     <p role="status" aria-live="polite" data-planning-progress>讀取課程資料</p>
   </dialog>`;
 }
@@ -820,11 +835,12 @@ async function saveProfileAndContinue(form = document.querySelector("#profile-fo
 }
 
 function planReady() {
+  if (state.draft) return shell(`<section class="content stack-lg draft-page">${draftPanel()}</section>`, "計畫草稿");
   const scope = planningScope();
   return shell(`<section class="content stack-lg plan-preview-page">${setupProgress(4)}
-    <div><div class="eyebrow">第 4／4 步</div><h1 class="page-title">這次要排哪些天、哪些課？</h1></div>
-    ${state.draft ? draftPanel() : `<form id="plan-scope-form" class="stack-lg"><section class="plan-range-card stack">
-    <div class="plan-range-heading"><h2 class="section-title">計畫日期</h2></div>
+    <div><div class="eyebrow"><span>第 4／4 步</span>・最後確認</div><h1 class="page-title">這次要排哪些天、哪些課？</h1></div>
+    <form id="plan-scope-form" class="stack-lg"><section class="plan-range-card stack">
+    <div class="plan-range-heading"><h2 class="section-title">計畫日期</h2><span class="range-mobile-summary" data-mobile-scope>${escapeHtml(scope.summary)}</span></div>
     <div class="plan-range-fields">
       <label class="field">開始日期<input id="plan-start-date" type="date" data-plan-range="startDate" value="${escapeHtml(state.planRange.startDate)}"></label>
       <label class="field">結束日期<input id="plan-end-date" type="date" data-plan-range="endDate" value="${escapeHtml(state.planRange.endDate)}"></label></div><p class="small muted">含首尾日，最多 365 天。這裡的日期只套用到本次計畫。</p></section>
@@ -836,7 +852,7 @@ function planReady() {
     <p class="small" data-scope-hint>${escapeHtml(scope.hint)}</p>
     <div class="completion-actions"><button class="btn secondary" type="button" data-action="back-availability">返回修改條件</button>
     ${state.plan ? '<button class="btn secondary" type="button" data-action="api-latest">返回目前計畫</button>' : ""}
-    <button type="submit" class="btn primary" data-action="finish-setup" ${scope.count ? "" : "disabled"}>產生計畫</button></div></div></form>`}</section>`, "確認規劃範圍");
+    <button type="submit" class="btn primary" data-action="finish-setup" ${scope.count ? "" : "disabled"}>產生計畫</button></div></div></form></section>`, "確認規劃範圍");
 }
 
 function freeTimeSuggestion(period) {
@@ -957,7 +973,7 @@ function calendarPage() {
   const columns = days.map(day => ({ ...day, hours: weekBlocksByHour(day.day, dateInputValue(day.date), releasedHistory) }));
   const header = columns.map(({ date, label, short }) => {
     const isToday = dateInputValue(date) === today;
-    return `<th scope="col" ${isToday ? 'aria-current="date" class="current-day"' : ""}>週${label}<span>${short}</span>${isToday ? '<b class="today-pill">今日</b>' : ""}</th>`;
+    return `<th scope="col" tabindex="-1" data-calendar-date="${dateInputValue(date)}" ${isToday ? 'aria-current="date" class="current-day"' : ""}>週${label}<span>${short}</span>${isToday ? '<b class="today-pill">今日</b>' : ""}</th>`;
   }).join("");
   const firstHour = Math.min(8, ...columns.flatMap(c => [...c.hours.keys()]));
   const rows = Array.from({ length: 24 - firstHour }, (_, index) => {
@@ -974,8 +990,8 @@ function calendarPage() {
     <button type="button" class="btn secondary" aria-label="下一週" data-action="next-plan-week" ${activeWeek === totalWeeks - 1 ? "disabled" : ""}>›</button></section>`;
   const { controls, notice } = planToolbar();
   return shell(`<section class="content stack-lg plan-page"><header class="plan-heading"><div class="week-title"><div class="eyebrow">${range.valid ? range.label : "目前規劃期間"}・${state.historical ? "歷史版本" : "目前版本"}</div><h1 class="page-title">每週計畫</h1></div>
-    ${controls}${state.historical || state.needsRefresh ? "" : '<button class="btn secondary" data-action="api-history">計畫歷史</button>'}
-    <button class="btn secondary" data-action="show-analysis-reasons">查看排程依據</button>
+    ${controls}${state.needsRefresh ? "" : `<button class="btn secondary" data-action="api-history">${state.historical ? "其他版本" : "計畫歷史"}</button>`}
+    <button class="btn secondary" data-action="show-analysis-reasons"><span class="week-reasons-verb">${state.historical ? "查看當時的" : "查看"}</span>排程依據</button>
     ${state.historical || state.needsRefresh ? "" : '<button class="btn primary" data-action="plan-scope">調整規劃範圍</button>'}</header>
     ${notice}<div class="week-toolbar">${pagination}
     <div class="week-table-legend" aria-label="課表圖例"><span class="course">課程</span><span class="study">讀書</span><span class="custom">行程</span><span class="reported">✓ 已回報</span></div></div>${timetable}
@@ -1012,19 +1028,25 @@ function courseDataLabel(section) {
 }
 
 function savedAssessmentDetails(section) {
+  const assessmentList = rows => `<div class="assessment-list">${rows.join("")}</div>${rows.length > 1
+    ? `<button class="btn ghost more-assessments" aria-expanded="false" data-action="toggle-assessments" data-count="${rows.length}">查看全部 ${rows.length} 項評量</button>` : ""}`;
+  const dateTile = value => {
+    const date = value && parseDateInput(value);
+    return date ? `<time datetime="${escapeHtml(value)}"><small>${date.getMonth() + 1} 月</small><b>${date.getDate()}</b></time>` : "";
+  };
   if (!section.syllabus) {
-    const dated = datedAssessments(section);
-    return dated.length ? dated.map(item => `<div class="assessment-highlight"><strong>${escapeHtml(item.title || "評量")}</strong>
-      <span>${escapeHtml(item.date)}${item.weight == null ? "" : "・占比 " + escapeHtml(item.weight) + "%"}</span></div>`).join("")
+    const dated = [...datedAssessments(section)].sort((a, b) => a.date.localeCompare(b.date));
+    return dated.length ? assessmentList(dated.map(item => `<div class="assessment-highlight">${dateTile(item.date)}<div><strong>${escapeHtml(item.title || "評量")}</strong>
+      <span>${escapeHtml(item.date)}${item.weight == null ? "" : "・占比 " + escapeHtml(item.weight) + "%"}</span></div></div>`))
       : "<p>尚無已定日期的評量。</p>";
   }
-  const rows = section.syllabus.assessments.map(item => {
+  const rows = [...section.syllabus.assessments].sort((a,b) => (a.date.value || "9999").localeCompare(b.date.value || "9999")).map(item => {
     const timing = item.date.value || (item.date.week ? `第 ${item.date.week} 週` : "日期未確認");
     const weight = item.weight.value == null ? "" : `・占比 ${item.weight.value}%`;
     const scope = section.syllabus.course.textbook.chapters.filter(c => item.scope.value.includes(c.id)).map(c => c.title).filter(Boolean).join("、");
-    return `<div class="assessment-highlight"><strong>${escapeHtml(item.title)}</strong><span>${escapeHtml(timing + weight)}</span>${scope ? `<span>範圍 ${escapeHtml(scope)}</span>` : ""}${item.note ? `<span>${escapeHtml(item.note)}</span>` : ""}</div>`;
+    return `<div class="assessment-highlight">${dateTile(item.date.value)}<div><strong>${escapeHtml(item.title)}</strong><span>${escapeHtml(timing + weight)}</span>${scope ? `<span>範圍 ${escapeHtml(scope)}</span>` : ""}${item.note ? `<span>${escapeHtml(item.note)}</span>` : ""}</div></div>`;
   });
-  return `${rows.join("") || "<p>課綱未列評量。</p>"}<div class="source-note">來源 ${Syllabus.sourceLinks(section.syllabus.source.sources) || "中央大學課綱"}・已儲存的個人覆核版</div>`;
+  return `${rows.length ? assessmentList(rows) : "<p>課綱未列評量。</p>"}<div class="source-note">來源 ${Syllabus.sourceLinks(section.syllabus.source.sources) || "中央大學課綱"}・已儲存的個人覆核版</div>`;
 }
 
 function coursesPage() {
@@ -1040,34 +1062,38 @@ function coursesPage() {
     const changed = !state.historical && !state.needsRefresh && state.plan?.reschedule?.reasons?.some(r =>
       r.course_key === key && ["content_changed", "reactivated"].includes(r.kind));
     const list = sections.map(section => `<button class="course-list-choice" data-action="open-course-detail" data-section-id="${escapeHtml(section.id)}" ${section.id === active.id ? 'aria-current="true"' : ""}>
-      <strong>${escapeHtml(section.name)}</strong><small>${escapeHtml([section.code, section.teacher].filter(Boolean).join("・"))}</small>
+      <strong>${escapeHtml(section.name)}</strong><small>${escapeHtml([section.code, section.teacher, formatSectionTimes(section)].filter(Boolean).join("・"))}</small>
+      <small>熟悉度 ${escapeHtml(coursePreference(section.id).familiarity)}／5・待完成 ${state.plan.tasks.filter(t => t.course_key === section.course_key && !['done', 'superseded', 'skipped'].includes(t.status)).length} 項</small>
       <span class="status ${courseDataLabel(section) === "已可排程" ? "confirmed" : "warning"}">${courseDataLabel(section)}</span></button>`).join("");
     return shell(`<section class="content course-detail-page">
       <aside class="course-detail-list stack"><header class="row-between"><div><div class="eyebrow">${semesterLabel(state.semester)}</div><h2 class="section-title">我的課程</h2></div>
         <button class="btn secondary" data-action="add-another">調整課表</button></header>${list}</aside>
       <div class="course-detail-body stack"><button class="back-link" data-action="close-course-detail">‹ 返回所有課程</button>
       <div class="course-detail-hero"><div><span class="course-category ${active.category}">${courseCategoryLabel(active)}</span>
-        <h1 class="page-title">${escapeHtml(active.name)}</h1><p>${escapeHtml([active.teacher, formatSectionTimes(active)].filter(Boolean).join("・"))}</p></div>
-        <span class="status ${status === "已可排程" ? "confirmed" : "warning"}">${status}</span></div>
+        <h1 class="page-title">${escapeHtml(active.name)}</h1><p>${escapeHtml([active.code, active.teacher, formatSectionTimes(active)].filter(Boolean).join("・"))}</p></div>
+        <span class="status ${status === "已可排程" ? "confirmed" : "warning"}">${status}</span>
+        <div class="course-hero-actions"><button class="btn secondary withdraw-link" data-action="withdraw-section" data-section-id="${escapeHtml(active.id)}">退選</button>
+        ${fixButton(key, -1, "查看與修改課綱", "primary")}</div></div>
       <div class="course-detail-grid"><section class="card stack"><h2 class="section-title">${problems.length ? "需要補齊的資料" : "最近評量"}</h2>
         ${problems.length ? problems.map((p, i) => fixButton(key, i, p.label, i ? "secondary" : "primary")).join("") :
-          savedAssessmentDetails(active) + fixButton(key, -1, "查看與修改課綱", "secondary")}</section>
-      <section class="card stack"><h2 class="section-title">個人學習條件</h2><div class="detail-pairs">
+          savedAssessmentDetails(active)}</section>
+      <section class="card stack course-learning"><div class="row-between"><h2 class="section-title">我的條件</h2>
+        <button class="btn ghost small-btn" data-action="edit-learning-settings">修改條件</button></div><div class="detail-pairs">
         <span>熟悉度<strong>${escapeHtml(preference.familiarity)}</strong></span><span>難度<strong>${escapeHtml(preference.difficulty)}</strong></span>
         <span>目標<strong>${escapeHtml(preference.target_grade)} 分</strong></span><span>單次長度<strong>${escapeHtml(globalStudySettings().sessionMinutes)} 分鐘（共用）</strong></span></div>
-        <button class="btn secondary" data-action="edit-learning-settings">修改條件</button></section>
+        </section>
       <section class="card stack course-task-section"><div class="row-between"><h2 class="section-title">排程任務</h2><span>${tasks.length} 個</span></div>
         ${changed ? `<button class="btn secondary" data-action="regenerate-course" data-id="${escapeHtml(key)}">重新產生這門課的任務</button>` : ""}
         ${tasks.length ? tasks.map(task => apiTaskCard(task)).join("") : '<div class="empty-results">目前沒有這門課的任務</div>'}</section>
       ${SHOW_SUPPLEMENT ? `<section class="card stack"><h2 class="section-title">補充資料</h2><small>僅供個人參考，不影響排程</small>
         <p class="muted">${escapeHtml(supplement?.note || "尚未提供額外文字或圖片。")}</p>
         <button class="btn secondary" data-action="edit-learning-settings">前往補充資料</button></section>` : ""}</div>
-      <button class="btn ghost" data-action="withdraw-section" data-section-id="${escapeHtml(active.id)}">退選這門課</button></div></section>`, "課程詳情");
+      </div></section>`, "課程詳情");
   }
   const cards = sections.map(section => {
     const assessment = courseAssessment(section);
     const preference = coursePreference(section.id);
-    const tasks = state.plan.tasks.filter(t => t.course_key === section.course_key && t.status !== "done");
+    const tasks = state.plan.tasks.filter(t => t.course_key === section.course_key && !['done', 'superseded', 'skipped'].includes(t.status));
     return `<article class="course-overview-card"><div class="row-between"><span class="course-category ${section.category}">${courseCategoryLabel(section)}</span><span class="status ${courseDataLabel(section) === "已可排程" ? "confirmed" : "warning"}">${courseDataLabel(section)}</span></div><div><h2>${escapeHtml(section.name)}</h2><p>${escapeHtml([section.code, section.teacher].filter(Boolean).join("・"))}</p></div><div class="course-overview-meta"><span>最近評量<strong>${escapeHtml([assessment.title, assessment.week].filter(Boolean).join("・"))}</strong></span><span>熟悉度<strong>${escapeHtml(preference.familiarity)}</strong></span><span>待完成<strong>${tasks.length} 個任務</strong></span></div><button class="btn secondary block" data-action="open-course-detail" data-section-id="${escapeHtml(section.id)}">查看課程詳情</button></article>`;
   }).join("");
   return shell(`<section class="content stack-lg courses-page"><header class="row-between"><div><div class="eyebrow">${semesterLabel(state.semester)}</div><h1 class="page-title">我的課程 <small>${sections.length} 門</small></h1></div>
@@ -1082,25 +1108,46 @@ function accountModal() {
   </section></dialog>`;
 }
 
+function dialogCloseButton() {
+  return `<button type="button" class="dialog-close" aria-label="關閉" data-action="close-modal">${uiIcon("M6 6l12 12M18 6L6 18")}</button>`;
+}
+
 function settingsModal() {
-  return `<dialog class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settings-title"><section class="modal stack-lg settings-modal"><div class="row-between"><div><h2 id="settings-title" class="page-title">調整你的規劃資料</h2><p class="small muted">選一項修改，改完可選擇要不要重排計畫。</p></div><button class="dialog-close" aria-label="關閉" data-action="close-modal">${uiIcon("M6 6l12 12M18 6L6 18")}</button></div>
-    <div class="settings-links"><button type="button" data-action="settings-profile"><span><strong>基本資料</strong><small>學校、年級與學期日期</small></span><span aria-hidden="true">›</span></button>${state.setupComplete || state.highestSetupStage >= 2 ? `<button type="button" data-action="settings-timetable"><span><strong>課表與生活行程</strong><small>課程、打工、運動等固定時間</small></span><span aria-hidden="true">›</span></button>` : ""}${state.setupComplete || state.highestSetupStage >= 3 ? `<button type="button" data-action="settings-learning"><span><strong>學習偏好</strong><small>共用讀書設定與各科熟悉度、難度、目標</small></span><span aria-hidden="true">›</span></button>` : ""}</div>
-    ${accountFields(document.documentElement.dataset.viewMode === "desktop")}
-    ${state.setupComplete ? '<button type="button" class="btn danger restart-settings" data-action="open-reset-planner">從頭開始</button>' : ""}
-  </section></dialog>`;
+  const links = [
+    ["profile", "基本資料", "稱呼、學校、年級、學期日期", "M12 12a4 4 0 1 0 0-8a4 4 0 0 0 0 8z M4.5 20a7.5 7.5 0 0 1 15 0"],
+    ["timetable", "課表與生活行程", "改動會影響可排的時段", navigation[1][2]],
+    ["learning", "學習偏好", "單次長度、可讀時段、各科狀況", settingsIcon],
+  ].slice(0, state.setupComplete ? 3 : Math.max(1, state.highestSetupStage));
+  const note = "選一項修改，改完可選擇要不要重排計畫。";
+  return `<dialog class="modal-backdrop" aria-labelledby="settings-title"><section class="modal settings-panel">
+    <header class="settings-heading"><div><h2 id="settings-title">設定</h2><p>${note}</p></div>${dialogCloseButton()}</header>
+    <div class="settings-body"><p class="settings-mobile-note">${note}</p><div class="settings-planning">
+    <strong class="settings-section-label">規劃資料</strong><div class="settings-links">${links.map(([id, label, hint, icon]) =>
+      `<button type="button" data-action="settings-${id}"><i>${uiIcon(icon)}</i><span><strong>${label}</strong><small>${hint}</small></span>${uiIcon("M9 6l6 6-6 6")}</button>`).join("")}</div>
+    </div>${accountFields(document.documentElement.dataset.viewMode === "desktop")}
+    ${state.setupComplete ? '<button type="button" class="btn ghost restart-settings" data-action="open-reset-planner">重新開始規劃…</button>' : ""}</div></section></dialog>`;
 }
 
 function settingsEditConfirmation(target) {
   const timetable = target === "timetable";
-  const title = timetable ? "即將修改課表與行程" : "即將修改學習偏好";
-  const description = timetable
-    ? "課程或固定行程改變後，原本可用的讀書時段也會改變。"
-    : "熟悉度、難度、目標或共用讀書設定改變後，各科任務分配也會改變。";
-  return `<dialog class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settings-edit-title"><section class="modal stack-lg settings-edit-confirmation"><div><div class="eyebrow">修改前確認</div><h2 id="settings-edit-title" class="page-title">${title}</h2><p class="muted">${description}</p></div><div class="card warning small"><strong>儲存後可選擇重新排程。</strong><br>重排會沿用目前計畫的任務。</div><div class="button-grid"><button type="button" class="btn secondary" data-action="cancel-settings-edit">取消</button><button type="button" class="btn primary" data-action="confirm-settings-edit" data-settings-target="${target}">確定修改</button></div></section></dialog>`;
+  const impacts = [
+    ["!", timetable ? "可讀的時段可能變少" : "會影響每科任務的分配", timetable ? "課程和固定行程會占用時間，已排在這些時間的讀書段會受影響。" : "熟悉度、難度、目標和共用讀書設定會影響各科需要的讀書時間。"],
+    ["↻", "儲存後可以選擇要不要重排", "重排會沿用目前計畫的任務，只調整時間；也可以先不重排。"],
+    ["✓", "已回報的進度會保留", "過去的回報與獎牌紀錄都會保留。"],
+  ];
+  return `<dialog class="modal-backdrop" aria-labelledby="settings-edit-title"><section class="modal settings-confirm settings-edit-confirmation">
+    <header class="settings-heading"><div><span class="eyebrow">修改前確認</span><h2 id="settings-edit-title">要修改${timetable ? "課表與生活行程" : "學習偏好"}嗎？</h2><p>會帶你回到第 ${timetable ? "2 步「建立課表」" : "3 步「讀書條件」"}</p></div>${dialogCloseButton()}</header>
+    <div class="settings-confirm-body">${impacts.map(([icon, title, hint]) => `<div class="settings-impact"><b aria-hidden="true">${icon}</b><div><strong>${title}</strong><p>${hint}</p></div></div>`).join("")}</div>
+    <footer><button type="button" class="btn secondary" data-action="cancel-settings-edit">取消</button><button type="button" class="btn primary" data-action="confirm-settings-edit" data-settings-target="${target}">確定修改</button></footer></section></dialog>`;
 }
 
 function resetPlannerModal() {
-  return `<dialog class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="reset-planner-title"><section class="modal stack-lg reset-planner-modal"><div><div class="eyebrow danger-text">重新開始</div><h2 id="reset-planner-title" class="page-title">確定要從頭設定嗎？</h2><p class="muted">這會清除這台裝置上目前帳號的顯示偏好與私人補充資料，並回到新帳號設定。</p></div><div class="card warning small"><strong>原帳號的計畫與回報仍儲存在伺服器。</strong><br>可先在設定的「帳號」複製代碼，以便切換回來。</div><div class="button-grid"><button type="button" class="btn secondary" data-action="close-modal">保留目前資料</button><button type="button" class="btn danger" data-action="confirm-reset-planner">清除並從頭開始</button></div></section></dialog>`;
+  return `<dialog class="modal-backdrop" aria-labelledby="reset-planner-title"><section class="modal settings-confirm reset-planner-modal">
+    <header class="settings-heading"><div><span class="eyebrow danger-text">重新開始</span><h2 id="reset-planner-title">要從頭開始規劃嗎？</h2></div>${dialogCloseButton()}</header>
+    <div class="settings-confirm-body"><div class="reset-effects"><div><strong>× 會清除（這台裝置）</strong><p>顯示偏好、私人補充</p></div><div><strong>✓ 會保留（伺服器）</strong><p>舊帳號的課表、計畫與回報</p></div></div>
+    <p>確認後會另開一個新帳號，從第 1 步開始。想之後找回目前的資料，請先複製帳號代碼。</p>
+    ${accountCopyControl("先複製我的帳號代碼")}</div>
+    <footer><button type="button" class="btn secondary" data-action="close-modal">保留目前資料</button><button type="button" class="btn danger" data-action="confirm-reset-planner">確認清除並從頭開始</button></footer></section></dialog>`;
 }
 
 async function goToSetupTarget(button) {
@@ -1125,10 +1172,13 @@ function paintSlotCourses(picker, search) {
   retry.hidden = !search.error && !search.loading;
   retry.disabled = search.loading;
   retry.textContent = search.loading ? "正在載入課程…" : "重新載入課程";
-  const remove = picker.querySelector('[data-action="remove-course"]');
-  if (remove) remove.disabled = search.loading;
   const results = picker.querySelector("#course-results");
   results.innerHTML = status.hidden ? courseResults(search.keyword, search.cell) : "";
+  const count = picker.querySelector("[data-slot-count]");
+  count.hidden = !status.hidden;
+  count.textContent = `這個時段有 ${search.sections.length} 個班別`;
+  const remove = picker.querySelector("[data-offlist-remove]");
+  if (remove) remove.hidden = search.loading || Boolean(results.querySelector(".course-option.selected"));
   bindInteractiveControls(results);
 }
 
@@ -1191,8 +1241,9 @@ function cancelSyllabusReview() {
 }
 
 function confirmWithdrawal(section) {
-  openDynamicModal(`<dialog class="modal-backdrop"><section class="modal stack-lg"><h2 class="page-title">退選「${escapeHtml(section.name)}」嗎？</h2>
-    <div class="conflict-rule">這門課會從課表移除，之後產生計畫時會略過。${state.plan ? "目前計畫的時段會保留到下次重排。" : ""}</div>
+  openDynamicModal(`<dialog class="modal-backdrop"><section class="modal stack-lg withdraw-dialog"><header class="row-between"><div><span class="eyebrow">退選前確認</span><h2 class="section-title">確定要退選這門課嗎？</h2></div><button class="dialog-close" aria-label="關閉" data-action="cancel-withdraw">${uiIcon("M6 6l12 12M18 6L6 18")}</button></header>
+    <div class="withdraw-course"><strong>${escapeHtml(section.name)}</strong><small>${escapeHtml([section.code, section.teacher, formatSectionTimes(section)].filter(Boolean).join("・"))}</small></div>
+    <p>這門課會從課表移除，之後產生計畫時會略過。${state.plan ? "目前計畫的時段會保留到下次重排。" : ""}</p>
     <div class="button-grid"><button class="btn secondary" data-action="cancel-withdraw">保留課程</button>
     <button class="btn danger" data-action="confirm-withdraw" data-section-id="${escapeHtml(section.id)}">確認退選</button></div></section></dialog>`);
 }
@@ -1218,8 +1269,10 @@ function focusReviewField(path) {
 }
 
 function openFixSemester(term) {
-  openDynamicModal(`<dialog class="modal-backdrop"><form class="modal course-picker stack" id="fix-semester-form" data-term="${escapeHtml(term)}">
-    <h2 class="section-title">${semesterLabel(term)}日期</h2>${semesterDates(term)}
+  const affected = selectedSections().filter(section => section.course_key?.startsWith(term + "_"));
+  openDynamicModal(`<dialog class="modal-backdrop setup-dialog" aria-labelledby="fix-semester-title"><form class="modal course-picker stack" id="fix-semester-form" data-term="${escapeHtml(term)}">
+    <header><div class="eyebrow">修正學期日期</div><h2 id="fix-semester-title" class="section-title">${semesterLabel(term)}</h2></header>${semesterDates(term)}
+    ${affected.length ? `<section class="semester-affected"><strong>會一起更新</strong><ul>${affected.map(section => `<li>${escapeHtml(section.name)}</li>`).join("")}</ul></section>` : ""}
     <div class="button-grid"><button class="btn secondary" type="button" data-action="cancel-fix-semester">取消</button>
     <button class="btn primary" type="submit" data-action="save-fix-semester">儲存學期日期</button></div></form></dialog>`);
   document.querySelector("#fix-semester-form #semester-start").focus();
@@ -1267,17 +1320,17 @@ function showSyllabusReview(review, message = "") {
   const editor = draft ? `
     ${Syllabus.editor(draft)}
     ${outdated ? '<section class="card soft stack"><p>共用課綱已有更新。切換至最新分析會更換此視窗的草稿。</p><button class="btn secondary" type="button" data-action="latest-syllabus-review">重新覆核最新分析</button></section>' : ""}
-    ${review.exists && !review.repair?.preferences ? "" : coursePreferenceCard(section)}` : "";
+    ${review.exists && !review.repair?.preferences ? "" : `<div id="review-preferences">${coursePreferenceCard(section)}</div>`}` : "";
+  const sections = [["review-dates", "概要與日期"], ["review-assessments", "評量"], ["review-grading", "評分方式"], ["review-weeks", "逐週進度"]];
+  if (!review.exists || review.repair?.preferences) sections.push(["review-preferences", "學習條件"]);
   openDynamicModal(`<dialog class="modal-backdrop course-picker-backdrop syllabus-dialog" role="dialog" aria-modal="true" aria-labelledby="syllabus-review-title"><form id="syllabus-review-form" class="modal course-picker syllabus-review stack" aria-busy="${Boolean(review.busy)}">
-    <h2 id="syllabus-review-title" class="page-title">覆核課綱</h2>
-    <div class="syllabus-course-heading">
-      <strong>${escapeHtml(name)}</strong>
+    <header class="row-between"><div class="syllabus-course-heading"><span class="eyebrow">覆核課綱</span>
+      <h2 id="syllabus-review-title" class="section-title">${escapeHtml(name)}</h2>
       ${nameEn && nameEn !== name ? `<span class="course-name-en" lang="en">${escapeHtml(nameEn)}</span>` : ""}
-      <span class="small muted">${escapeHtml([section.code, section.teacher].filter(Boolean).join("・"))}</span>
-      ${note ? `<span class="small muted course-note">備註：${escapeHtml(note)}</span>` : ""}
-    </div>
-    ${section.meetings.length ? `<p class="small muted">校方開課時段 ${escapeHtml(formatSectionTimes(section))}</p>` : ""}
-    <fieldset class="syllabus-editor">${editor}</fieldset>
+      <span class="small muted">${escapeHtml([section.code, section.teacher, section.meetings.length && "校方時段 " + formatSectionTimes(section)].filter(Boolean).join("・"))}</span>
+      ${note ? `<span class="small muted course-note">備註：${escapeHtml(note)}</span>` : ""}</div>
+      <button type="button" class="btn secondary setup-close" data-action="dismiss-syllabus-review" aria-label="關閉覆核課綱">×</button></header>
+    <div class="syllabus-workspace">${draft ? `<nav class="syllabus-sections" aria-label="課綱區段">${sections.map(([id,label]) => `<button type="button" data-review-section="${id}">前往${label}</button>`).join("")}</nav>` : ""}<fieldset class="syllabus-editor">${editor}</fieldset></div>
     <p class="small" role="status" data-syllabus-review-status>${escapeHtml(message)}</p>
     <div class="button-grid">
       <button class="btn secondary" type="button" data-action="back-syllabus-picker" ${review.busy && !review.loadController ? "disabled" : ""}>取消</button>
@@ -1285,6 +1338,16 @@ function showSyllabusReview(review, message = "") {
         : `<button type="submit" class="btn primary" data-action="retry-syllabus-review" ${review.busy ? "disabled" : ""}>${review.busy ? "正在取得課綱…" : "重試"}</button>`}
     </div>
   </form></dialog>`);
+  const form = document.querySelector("#syllabus-review-form");
+  form.querySelector('[data-action="dismiss-syllabus-review"]').onclick = cancelSyllabusReview;
+  form.querySelectorAll("[data-review-section]").forEach(button => {
+    button.onclick = () => {
+      const section = form.querySelector("#" + button.dataset.reviewSection);
+      if (section.tagName === "DETAILS") section.open = true;
+      section.scrollIntoView({ block: "start" });
+      section.querySelector("summary, input, button")?.focus({ preventScroll: true });
+    };
+  });
 }
 
 async function openSyllabusReview(section, repair = null) {
@@ -1320,7 +1383,7 @@ async function openSyllabusReview(section, repair = null) {
 function setReviewBusy(dialog, busy) {
   dialog.querySelector(".modal").setAttribute("aria-busy", String(busy));
   dialog.querySelector("fieldset").disabled = busy;
-  dialog.querySelectorAll(".button-grid button").forEach(button => { button.disabled = busy; });
+  dialog.querySelectorAll(".button-grid button, header button, .syllabus-sections button").forEach(button => { button.disabled = busy; });
 }
 
 async function refreshSyllabusReview() {
@@ -1504,8 +1567,8 @@ function render() {
   if (state.startupError) {
     html = `<div class="app-frame"><div class="shell">
       <header class="topbar">${sidebarBrand()}</header>
-      <section class="content empty"><div class="card stack">
-      <h1 class="section-title">暫時無法載入規劃器</h1><p role="alert">${escapeHtml(state.startupError)}</p>
+      <section class="content empty setup-outage"><div class="card stack"><span class="outage-icon">${uiIcon("M3 3l18 18M3 8c2-1 4-2 6-2m4 0c3 0 6 1 8 3M5 12c2-1 4-2 6-2m5 1 3 2m-12 3 3-2m3 0 3 2m-4 3h.01")}</span>
+      <h1 class="section-title">暫時無法載入規劃器</h1><p role="alert">${escapeHtml(state.startupError)} 已儲存的課表與計畫會保留在伺服器。</p>
       <button class="btn primary" data-action="retry-startup">重新載入</button></div></section></div></div>`;
   } else if (!state.setupComplete) {
     const screens = { 0: onboarding, 1: timetablePage, 4: availabilitySetup, 5: planReady };
@@ -1732,12 +1795,39 @@ function handleActionButton(actionButton) {
       planningResult(await requestPlan("plans/latest/regenerate-course", { course_key: id }));
     },
     "api-latest": () => loadLatest(true),
+    "tomorrow-plan": () => {
+      const tomorrow = dateInputValue(dateForOffset(1));
+      const days = (Date.parse(tomorrow) - Date.parse(state.plan.schedule.scope.from)) / 86400000;
+      setState({ route: "calendar", planWeekPage: Math.max(0, Math.floor(days / 7)) });
+      const heading = app.querySelector(`[data-calendar-date="${tomorrow}"]`);
+      heading?.focus({ preventScroll: true });
+      heading?.scrollIntoView({ block: "nearest", inline: "center" });
+    },
     "next-block": () => apiTaskDialog(id, actionButton.dataset.block),
     "change-minutes": () => {
       const input = actionButton.form.elements.actual_minutes;
       input.value = Math.min(Number(input.max), Math.max(Number(input.min), (input.valueAsNumber || 0) + Number(actionButton.dataset.delta)));
     },
     "progress-report": () => apiTaskDialog(id),
+    "toggle-assessments": () => {
+      const expanded = actionButton.getAttribute("aria-expanded") !== "true";
+      actionButton.setAttribute("aria-expanded", String(expanded));
+      actionButton.textContent = expanded ? "收合評量" : `查看全部 ${actionButton.dataset.count} 項評量`;
+    },
+    "edit-exception-day": () => {
+      const day = document.querySelector(`#exception-form [data-slot-day="${Number(actionButton.dataset.index)}"]`);
+      if (!day) return;
+      day.open = true;
+      day.querySelector("summary").focus();
+    },
+    "select-medal": () => {
+      state.activeMedal = Number(actionButton.dataset.index);
+      render();
+      const choice = document.querySelector('.medal-choice[aria-pressed="true"]');
+      const target = choice?.offsetWidth ? choice : document.querySelector('.streak-card');
+      target?.focus({ preventScroll: true });
+      if (target !== choice) target?.scrollIntoView({ block: 'nearest' });
+    },
     "progress-full": () => {
       const form = actionButton.form;
       const values = Object.fromEntries(new FormData(form));
@@ -1753,7 +1843,7 @@ function handleActionButton(actionButton) {
       apiTaskDialog(id, actionButton.dataset.block, values);
     },
     "api-progress-report": () => taskMutation(action, actionButton),
-    "api-detail": () => apiTaskDialog(id, actionButton.dataset.block),
+    "api-detail": () => actionButton.dataset.block ? apiTaskDialog(id, actionButton.dataset.block) : taskDetailsDialog(id),
     "api-report": () => taskMutation(action, actionButton),
     "api-skip": () => taskMutation(action, actionButton),
     "api-extend": () => taskMutation(action, actionButton),
@@ -1939,17 +2029,17 @@ function handleFormSubmit(formElement) {
     const title = form.get("title")?.trim();
     const endMinutes = Number(form.get("endMinutes"));
     const editCell = formElement.dataset.editCell;
-    const cell = editCell || form.get("startCell");
+    const cell = form.get("startCell");
     const current = state.timetable[cell];
-    const canSave = editCell ? current?.type === "custom" : !current;
-    const range = cell && canSave ? customActivityRange(cell) : null;
+    const canSave = (!editCell || state.timetable[editCell]?.type === "custom") && (!current || (current.startCell || cell) === editCell);
+    const range = cell && canSave ? customActivityRange(cell, editCell || cell) : null;
     if (!title || !range || endMinutes <= range.start || endMinutes > range.limit || !Number.isInteger(endMinutes) || endMinutes % 5 !== 0) {
       const error = formElement.querySelector("[data-activity-error]");
       error.textContent = title ? "請選擇未與其他項目重疊的結束時間。" : "請輸入其他行程名稱。";
       error.hidden = false;
       return;
     }
-    perform(formElement.querySelector('[type="submit"]'), () => persistActivity(range.startCell, title, endMinutes), "儲存中…");
+    perform(formElement.querySelector('[type="submit"]'), () => persistActivity(range.startCell, title, endMinutes, editCell || cell), "儲存中…");
     return;
   }
 }
@@ -1962,7 +2052,7 @@ document.addEventListener("submit", (event) => {
 document.addEventListener("change", async (event) => {
   if (event.target.hasAttribute("data-activity-day")) {
     const values = new FormData(event.target.form);
-    showActivityForm({ day: values.get("day"), title: values.get("title") }, event.target.id);
+    showActivityForm({ editCell: event.target.form.dataset.editCell, day: values.get("day"), title: values.get("title") }, event.target.id);
     return;
   }
   if (event.target.dataset.include) {
@@ -2100,6 +2190,7 @@ document.addEventListener("click", (event) => {
     if (input.dataset.activitySelect !== undefined && input.name !== "endMinutes") {
       const values = new FormData(input.form);
       showActivityForm({
+        editCell: input.form.dataset.editCell,
         day: values.get("day"),
         startCell: values.get("startCell"),
         title: values.get("title"),
@@ -2214,14 +2305,14 @@ document.addEventListener("keydown", (event) => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=145", { updateViaCache: "none" })
+    navigator.serviceWorker.register("./sw.js?v=146", { updateViaCache: "none" })
       .then(registration => registration.update())
       .catch(() => {});
   });
 }
 
 app.setAttribute("role", "status");
-app.innerHTML = `<section class="startup-screen">${sidebarBrand()}<p>正在載入帳號與計畫…</p><div class="loading-line" aria-hidden="true"></div></section>`;
+app.innerHTML = `<section class="startup-screen">${sidebarBrand()}<p role="status">正在載入帳號與計畫…</p><div class="loading-line" aria-hidden="true"></div></section>`;
 MedalProgress.update(true);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;

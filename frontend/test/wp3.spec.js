@@ -76,7 +76,11 @@ for (const size of sizes) test('repair a saved course in place and edit weekly t
   await r.open();
   await action(page,'open-settings').click();
   assert.equal(await dialog.locator('.account-card').evaluate(el => el.open), size.width >= 900);
-  assert.equal(await dialog.locator('.settings-links + .account-card').count(), 1);
+  assert.equal(await dialog.locator('.settings-planning + .account-card').count(), 1);
+  const planning = await dialog.locator('.settings-planning').boundingBox();
+  const account = await dialog.locator('.account-card').boundingBox();
+  if (size.width >= 900) assert.ok(planning.x + planning.width <= account.x + 1);
+  else assert.ok(planning.y + planning.height <= account.y + 1);
   await shot('settings');
   await dialog.getByText('帳號', { exact:true }).click();
   assert.ok(!(await dialog.innerText()).includes(user_id));
@@ -128,7 +132,8 @@ for (const size of sizes) test('repair a saved course in place and edit weekly t
   await r.open();
   await action(page,'finish-setup').click();
   await action(page,'exception-rule').click();
-  await dialog.locator('[data-slot-day="1"] summary').click();
+  const monday = dialog.locator('[data-slot-day="1"]');
+  if (!await monday.evaluate(el => el.open)) await monday.locator('summary').click();
   await dialog.locator('[data-slot-day="1"]').getByLabel('結束').selectOption('21:00');
   assert.match(await dialog.innerText(), /取代平常時段/);
   const preview = dialog.locator('[data-period-preview]');
