@@ -14,8 +14,8 @@ const Syllabus = (() => {
     return selectedId;
   }
 
-  async function request(resource, { params, payload } = {}) {
-    return PlannerAPI.request("v1/" + resource, { params, method: payload ? "PUT" : "GET", body: payload });
+  async function request(resource, { params, payload, signal } = {}) {
+    return PlannerAPI.request("v1/" + resource, { params, method: payload ? "PUT" : "GET", body: payload, signal });
   }
 
   const readState = (id = userId()) => PlannerAPI.request("v1/user-state", { params: { user_id: id }, signal: AbortSignal.timeout(8000) });
@@ -32,11 +32,11 @@ const Syllabus = (() => {
     return { semester: section.semester, serial_no: section.serialNo, user_id: userId() };
   }
 
-  async function load(section) {
+  async function load(section, signal) {
     const params = courseParams(section);
-    await request("analyses", { params });
-    const status = await request("user-courses/status", { params });
-    const draft = await request(status.exists ? "user-courses" : "user-courses/draft", { params });
+    await request("analyses", { params, signal });
+    const status = await request("user-courses/status", { params, signal });
+    const draft = await request(status.exists ? "user-courses" : "user-courses/draft", { params, signal });
     return { draft, exists: status.exists, outdated: status.analysis_outdated };
   }
 

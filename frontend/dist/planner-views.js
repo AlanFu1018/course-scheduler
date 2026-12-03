@@ -222,7 +222,7 @@ function apiToday() {
   for (const item of dailyAgenda(currentDayKey()).filter(i => i.type === "course" || i.type === "custom")) {
     items.push({ start: item.time.split("–")[0], html: agendaRow(item) });
   }
-  return shell(`<section class="content stack-lg today-dashboard"><div class="today-heading"><div><h1 class="page-title">今日安排</h1>
+  return shell(`<section class="content stack-lg today-dashboard"><div class="today-heading"><div><h1 class="page-title"><span class="today-heading-desktop">今日安排</span><span class="today-heading-mobile">${escapeHtml(fullDateLabel())}</span></h1>
     <p>今天已完成 ${done}／${blocks.length} 個讀書時段</p></div></div>
     <div class="today-layout"><div class="stack-lg">${hero}${state.needsRefresh ? '<button class="btn primary" data-action="api-latest">載入最新計畫</button>' : ""}</div>
     ${items.length ? `<section class="stack today-side"><h2 class="section-title">今日行程</h2><div class="daily-agenda">${items.sort((a,b) => a.start.localeCompare(b.start)).map(i => i.html).join("")}</div></section>` : ""}</div></section>`, fullDateLabel());

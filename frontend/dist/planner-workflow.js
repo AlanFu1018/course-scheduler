@@ -318,6 +318,7 @@ function paintPending() {
     for (const control of app.querySelectorAll("[data-action]:not(:disabled), [data-nav], [data-view-mode]")) controls.add(control);
   }
   for (const control of controls) {
+    if (control.matches('[data-action="back-syllabus-picker"]') && syllabusReview?.loadController) continue;
     op.disabled.add(control);
     control.disabled = true;
   }
