@@ -934,14 +934,15 @@ function weekBlocksByHour(day, date) {
 
 function weekBlock(item) {
   const time = `${clockFromMinutes(item.start)}–${clockFromMinutes(item.end)}`;
-  const name = item.block ? courseName(item.task?.course_key) : item.task?.course || item.title;
   const done = item.block?.status === "done";
-  const label = escapeHtml([time, name, item.task && item.title, done && "已完成"].filter(Boolean).join("・"));
-  const style = `class="week-block ${item.type}${done ? " done" : ""}" style="--block-offset:${item.offset};--block-length:${item.length}" title="${label}"`;
+  const label = escapeHtml([time, item.task && courseName(item.task.course_key), item.title, done && "已完成"].filter(Boolean).join("・"));
+  const compact = item.length < 1 || item.type === "course";
+  const style = `class="week-block ${item.type}${compact ? " compact" : ""}${done ? " done" : ""}" style="--block-offset:${item.offset};--block-length:${item.length}" title="${label}"`;
+  const content = `<strong>${escapeHtml(item.title)}</strong>${compact ? "" : `<span class="week-block-time">${time}</span>`}`;
   if (item.block) {
-    return `<button type="button" ${style} data-action="api-detail" data-id="${escapeHtml(item.block.task_id)}" data-block="${escapeHtml(item.block.block_id)}" aria-label="${label}"><strong>${escapeHtml(name)}</strong><span>${escapeHtml(item.title)}</span>${done ? '<span class="status confirmed" role="status">這段已回報</span>' : ""}</button>`;
+    return `<button type="button" ${style} data-action="api-detail" data-id="${escapeHtml(item.block.task_id)}" data-block="${escapeHtml(item.block.block_id)}" aria-label="${label}">${content}</button>`;
   }
-  return `<div ${style}><strong>${escapeHtml(name)}</strong><span class="visually-hidden">${time}</span></div>`;
+  return `<div ${style}>${content}${compact ? `<span class="visually-hidden">${time}</span>` : ""}</div>`;
 }
 
 function calendarPage() {
@@ -974,7 +975,7 @@ function calendarPage() {
     const start = clockFromMinutes(hour * 60);
     return `<tr><th scope="row"><span>${start}</span></th>${cells}</tr>`;
   }).join("");
-  const timetable = `<div class="week-table-scroll" role="region" aria-label="週課表，可橫向捲動" tabindex="0"><table class="week-table" aria-label="第 ${activeWeek + 1} 週課表" style="--day-columns:${days.length}"><thead><tr><th scope="col">時間</th>${header}</tr></thead><tbody>${rows}</tbody></table></div>`;
+  const timetable = `<div class="week-table-scroll" role="region" aria-label="週課表，可橫向捲動" tabindex="0"><table class="week-table" aria-label="第 ${activeWeek + 1} 週課表" style="--day-columns:${days.length}"><thead><tr><th scope="col"><span class="visually-hidden">時間</span></th>${header}</tr></thead><tbody>${rows}</tbody></table></div>`;
   const pageButtons = Array.from({ length: totalWeeks }, (_, index) => `<button type="button" class="week-page-number ${index === activeWeek ? "active" : ""}" data-action="go-plan-week" data-week-page="${index}" aria-label="前往第 ${index + 1} 週" aria-current="${index === activeWeek ? "page" : "false"}">${index + 1}</button>`).join("");
   const pagination = `<section class="week-pagination" aria-label="週計畫頁數">
     <button type="button" class="btn secondary" aria-label="上一週" data-action="previous-plan-week" ${activeWeek === 0 ? "disabled" : ""}>‹</button>
@@ -2226,7 +2227,7 @@ document.addEventListener("keydown", (event) => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=138", { updateViaCache: "none" })
+    navigator.serviceWorker.register("./sw.js?v=139", { updateViaCache: "none" })
       .then(registration => registration.update())
       .catch(() => {});
   });

@@ -97,6 +97,15 @@ for (const size of sizes) test('planning choices and block reporting at ' + size
   assert.equal(await page.locator('[data-nav=calendar]:visible').getAttribute('aria-current'), 'page');
   assert.equal(await page.locator('[data-action=api-adjust]:visible, [data-action=whole-report]').count(), 0);
   assert.equal(await page.getByText('左右滑動看全週').isVisible(), size.width === 390);
+  const hour = page.locator('.week-table tbody th').first();
+  const shortBlock = page.locator('.week-block[data-block="' + first.block_id + '"]');
+  assert.equal(await hour.evaluate(el => getComputedStyle(el).borderBottomWidth), '0px');
+  assert.equal(await shortBlock.evaluate(el => getComputedStyle(el).borderLeftWidth), '0px');
+  assert.equal((await shortBlock.boundingBox()).height, size.width === 390 ? 16 : 17);
+  await shortBlock.click();
+  assert.equal(await action(page, 'api-report').getAttribute('data-block'), first.block_id);
+  await action(page, 'close-modal').click();
+  await page.evaluate(() => scrollTo(0, 0));
   await shot('plan');
   await page.locator('[data-plan-tools] > summary').click();
   assert.equal(await page.locator('[data-action=api-adjust]:visible').count(), 1);

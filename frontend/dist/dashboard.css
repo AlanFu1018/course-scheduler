@@ -71,13 +71,10 @@
 .week-block.course strong::before, .week-table-legend .course::before { content: "■ "; }
 .week-block.study strong::before, .week-table-legend .study::before { content: "● "; }
 .week-block.custom strong::before, .week-table-legend .custom::before { content: "◆ "; }
-.week-table .week-block.done { background: #fff; color: var(--sq-ok); box-shadow: inset 0 0 0 1.5px var(--sq-ok); }
+.week-table .week-block.done { background: #fff; color: var(--sq-ok); box-shadow: inset 0 0 0 1.5px #8fc79a; }
 .week-table .week-block.done strong::before { content: "✓ "; }
 .week-table button.week-block:hover { background: var(--sq-acorn-50); }
 .week-table thead th { color: var(--sq-ink); background: #fff; }
-.week-table thead .current-day { background: var(--sq-pine); color: #fff; }
-.week-table tbody th { color: var(--sq-ink-2); background: var(--sq-ground); }
-.week-table .week-block { justify-content: start; align-items: start; padding: 3px 5px; border-inline-start: 3px solid currentColor; text-align: start; }
 .week-table .week-block strong, .week-table .week-block > span { max-width: 100%; }
 .week-pagination { padding: 12px 16px; background: var(--sq-surface); border-color: var(--sq-line); }
 .plan-page .week-pagination { display: flex; justify-content: start; gap: 8px; }
@@ -89,7 +86,7 @@
 .week-toolbar .week-page-numbers { max-width: 230px; }
 .week-table .today-pill { display: inline-block; padding: 2px 6px; border-radius: 8px; background: var(--sq-pine); color: white; font-size: 11px; }
 .week-table thead .current-day { color: var(--sq-ink); background: var(--sq-pine-50); }
-.week-table tbody .current-day { background: #f7fbf8; }
+.week-table tbody .current-day { background: #f4faf6; border-bottom-color: #e3ece5; }
 .plan-heading .week-title { min-width: 0; margin-inline-end: auto; }
 .plan-heading [data-plan-tools] { position: relative; padding: 0; border-radius: 12px; }
 .plan-heading [data-plan-tools] > summary { padding: 12px; font-weight: 700; }
@@ -173,9 +170,11 @@ html[data-view-mode="mobile"] .progress-task .task-description { grid-area: titl
 html[data-view-mode="mobile"] .progress-task .task-estimate { grid-area: est; }
 html[data-view-mode="mobile"] .progress-task .task-segments { grid-area: seg; }
 html[data-view-mode="mobile"] .progress-task .task-state { grid-area: status; }
-html[data-view-mode="mobile"] .plan-page .week-table { min-width: calc(44px + var(--day-columns) * 74px); }
+html[data-view-mode="mobile"] .plan-page .week-table { --week-hour-height: 36px; --block-inset: 3px; --block-top: 0px; --block-gap: 2px; min-width: calc(44px + var(--day-columns) * 74px); }
 html[data-view-mode="mobile"] .plan-page .week-table th:first-child { width: 44px; }
-html[data-view-mode="mobile"] .plan-page .week-table tbody th { padding: 4px 1px; vertical-align: top; }
+html[data-view-mode="mobile"] .plan-page .week-table tbody th { padding: 2px 0 0; text-align: center; }
+html[data-view-mode="mobile"] .week-block { justify-content: center; padding: 0 5px; border-radius: 7px; font-size: 10px; line-height: 12px; }
+html[data-view-mode="mobile"] .week-block-time { display: none; }
 html[data-view-mode="mobile"] .plan-page .week-table tbody th span { white-space: nowrap; font-size: 11px; }
 html[data-view-mode="mobile"] .course-detail-body .back-link { min-height: 44px; }
 html[data-view-mode="desktop"] .dashboard-frame .content { padding: 32px 48px 48px; }
@@ -191,11 +190,8 @@ html[data-view-mode="desktop"] .week-toolbar { display: flex; flex-wrap: wrap; j
 html[data-view-mode="desktop"] .week-toolbar .week-pagination { padding: 4px; gap: 6px; max-width: 100%; }
 html[data-view-mode="desktop"] .week-toolbar .week-pagination-copy { display: flex; gap: 6px; order: 1; align-items: baseline; padding-inline: 6px; }
 html[data-view-mode="desktop"] .week-pagination > button, html[data-view-mode="desktop"] .week-page-number { border-color: transparent; }
-html[data-view-mode="desktop"] .week-table { --week-hour-height: 40px; }
 html[data-view-mode="desktop"] .week-table thead th { height: 52px; }
 html[data-view-mode="desktop"] .week-table thead th > :is(span,b) { display: inline-block; margin-inline-start: 4px; }
-html[data-view-mode="desktop"] .week-table tbody th { padding: 2px 8px; vertical-align: top; text-align: right; background: white; }
-html[data-view-mode="desktop"] .week-table .week-block { inset-inline: 3px; width: calc(100% - 6px); border-radius: 7px; font-size: 12px; }
 html[data-view-mode="desktop"] .today-layout .page-title { font-size: 32px; line-height: 40px; }
 html[data-view-mode="desktop"] .today-side { display: grid; padding-top: 64px; }
 html[data-view-mode="desktop"] .today-side .card { padding: 20px 22px; gap: 12px; }
