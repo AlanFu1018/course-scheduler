@@ -6,6 +6,6 @@ planner:
   fallback_order: [gemini, groq]
   providers:
     # max_request_tokens 為每次請求的估算上限（提示與 schema 每 3 字元約 1 token）。
-    # Groq 免費方案每分鐘 8000 tokens，提示與回覆合計；提示上限 3500，另保留 4096 給回覆。超出單次上限會依課程分組。
+    # Groq 預設提示上限 3500 tokens，另預留 4096 給回覆。分鐘配額依組織與模型而定。
     gemini: { enabled: true, model: gemini-3.1-flash-lite, max_request_tokens: 200000 }
     groq:   { enabled: true, model: openai/gpt-oss-120b, max_request_tokens: 3500 }

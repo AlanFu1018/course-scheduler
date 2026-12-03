@@ -2,13 +2,15 @@ export class RequestError extends Error {}
 export class ConflictError extends RequestError {}
 export class LlmResponseError extends Error {}
 export class LlmRequestTooLarge extends LlmResponseError {
+  readonly provider: string;
   readonly limit: number;
   readonly providerRejected: boolean;
   constructor(provider: string, tokens: number, limit: number, providerRejected = false, courseKey?: string) {
-    const context = courseKey ? `單門課「${courseKey}」已超過設定的單次上限 ${limit} tokens。` : '';
-    super(context + (provider === 'Groq'
-      ? `Groq 免費方案每分鐘最多 8000 tokens，這次請求約 ${tokens} tokens。請減少本次排的課程，或改用 Gemini／升級 Groq。`
-      : `${provider} 單次請求上限為 ${limit} tokens，這次請求約 ${tokens} tokens。請縮短規劃期間或調整請求上限。`));
+    const context = courseKey ? `課程「${courseKey}」：` : '';
+    super(context + (providerRejected
+      ? `${provider} 拒絕這次請求（HTTP 413）。輸入加上預留輸出估計約 ${tokens} tokens，超過供應商允許的請求大小。`
+      : `${provider} 提示與回應格式估計約 ${tokens} tokens，超過本機設定的單次輸入上限 ${limit} tokens。`));
+    this.provider = provider;
     this.limit = limit;
     this.providerRejected = providerRejected;
   }

@@ -24,9 +24,70 @@ function planWarnings(warnings, allowRepair = false) {
     ${group.repair ? fixButton(key, 0, "去補資料") : ""}</div>`).join("")}</section>` : "";
 }
 
-function planNotes(plan) {
-  return [plan.schedule.summary, ...(plan.notes || []).flatMap(n => [n.summary, ...(n.issues || [])])].filter(Boolean)
-    .map(note => `<p>${escapeHtml(studentPlanText(note))}</p>`).join("");
+function planReasonsDialog(plan) {
+  const { schedule } = plan;
+  const warnings = plan.data_warnings || {};
+  const notes = plan.notes || [];
+  const tasks = plan.tasks.filter(t => !["superseded", "skipped"].includes(t.status));
+  const blocks = plan.schedule_blocks.filter(b => b.status !== "cancelled");
+  const skipped = warnings.skipped_courses || [];
+  const range = planRangeDetails({ startDate: schedule.scope.from, endDate: schedule.scope.to }, false);
+  const version = state.historical ? "歷史版本" : "目前版本";
+  const dateLabel = range.valid ? range.label.split("，")[0] : "";
+  const visibleText = value => escapeHtml(studentPlanText(value));
+  const list = items => `<ul class="reasons-list">${items.map(s => `<li>${visibleText(s)}</li>`).join("")}</ul>`;
+  const issues = new Set(notes.flatMap(n => n.issues || []));
+  for (const task of tasks) {
+    if (task.pending_reason && !notes.some(n => n.issue_task_ids?.includes(task.task_id))
+      && ![...issues].some(s => s.startsWith(task.title + "（") && s.includes(task.pending_reason))) {
+      issues.add(task.title + "：" + task.pending_reason);
+    }
+  }
+  // Current plans embed the dated batch summaries in schedule.summary. Older plans may store them only in notes.
+  const summary = schedule.summary || "";
+  const reasons = new Set(summary.split(/\r?\n/).filter(Boolean));
+  for (const note of notes) {
+    if (note.summary && !summary.includes(note.summary)) reasons.add(note.summary);
+  }
+  for (const item of schedule.allocation || []) {
+    if (item.reason) reasons.add(courseName(item.course_key) + "：" + item.reason);
+  }
+  const explained = new Set((schedule.allocation || []).filter(item => item.reason).map(item => item.course_key));
+  const placed = new Set(blocks.map(block => block.task_id));
+  for (const task of tasks) {
+    if (placed.has(task.task_id) && task.reason && !explained.has(task.course_key)) {
+      reasons.add(courseName(task.course_key) + "：" + task.reason);
+      explained.add(task.course_key);
+    }
+  }
+  const lines = [...reasons];
+  const reminders = [];
+  function reminder(label, name, detail) {
+    reminders.push(`<li><span class="reason-badge">${label}</span> ${visibleText(name)}：${visibleText(detail)}</li>`);
+  }
+  for (const course of skipped) {
+    const problems = courseProblems(course.course_key, course).map(p => p.message);
+    reminder("略過", course.name || courseName(course.course_key), problems.join("、") || skippedReason(course));
+  }
+  for (const [entries, label] of [[warnings.excluded_assessments, "評量略過"], [warnings.adjusted_fields, "資料修正"], [warnings.ignored_mastery, "掌握度"]]) {
+    for (const entry of entries || []) {
+      const name = courseName(entry.course_key);
+      const text = studentPlanText(entry.reason);
+      reminder(label, name, text.startsWith(name + "：") ? text.slice(name.length + 1) : text);
+    }
+  }
+  const stats = [["期間", range.valid ? range.days + " 天" : "—"], ["任務", tasks.length + " 項・" + blocks.length + " 段"],
+    ["略過", new Set(skipped.map(c => c.course_key)).size + " 門"]];
+  return `<dialog class="modal-backdrop reasons-backdrop" aria-modal="true"><section class="modal reasons-dialog">
+    <div class="picker-handle" aria-hidden="true"></div>
+    <header class="reasons-header"><div><div class="eyebrow">排程依據</div><h2>這份計畫是怎麼排的</h2><p>${[dateLabel, version].filter(Boolean).join("・")}</p></div>
+    <button type="button" class="dialog-close" aria-label="關閉" data-action="close-modal">${uiIcon("M6 6l12 12M18 6L6 18")}</button></header>
+    <div class="reasons-body"><dl class="reason-stats">${stats.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join("")}</dl>
+    <section class="reason-allocation"><h3>怎麼分配的</h3>${lines.length ? list(lines.slice(0, 3)) : "<p>這份計畫沒有分配說明。</p>"}
+    ${lines.length > 3 ? `<details><summary>更多分配說明（${lines.length - 3} 則）</summary>${list(lines.slice(3))}</details>` : ""}</section>
+    ${issues.size ? `<details class="reason-group"><summary>待排原因<span class="reason-badge">${issues.size} 則</span></summary>${list([...issues])}</details>` : ""}
+    ${reminders.length ? `<details class="reason-group" open><summary>逐科資料提醒<span class="reason-badge">${reminders.length} 則</span></summary><ul class="reason-reminders">${reminders.join("")}</ul></details>` : ""}
+    </div><footer class="reasons-footer"><button type="button" class="btn primary" data-action="close-modal">我看完了</button></footer></section></dialog>`;
 }
 
 function courseName(key) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { estimateTokens, GroqLlmService, groqOutputTokens, plannerLlm } from '../src/llm.ts';
+import { estimateTokens, FallbackLlmService, GroqLlmService, groqOutputTokens, plannerLlm } from '../src/llm.ts';
 import { LlmResponseError, LlmUnavailable } from '../src/errors.ts';
 
 const schema = { type: 'object', properties: { title: { type: 'string' } }, required: ['title'], additionalProperties: false };
@@ -137,6 +137,62 @@ test('auto falls back on exhausted timeouts, and surfaces malformed responses an
     }
     stub.mock.restore();
   }
+});
+
+test('after four Gemini 503s child requests use Groq until the primary can be probed again', async t => {
+  let now = 0, geminiCalls = 0, groqCalls = 0;
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(globalThis, 'setTimeout', (resume: () => void) => queueMicrotask(resume));
+  t.mock.method(globalThis, 'fetch', (url: string) => {
+    if (new URL(url).hostname === 'api.groq.com') {
+      groqCalls++;
+      return reply();
+    }
+    if (++geminiCalls <= 4) return new Response(null, { status: 503, headers: { 'retry-after': '120' } });
+    return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{"title":"恢復"}' }] } }] });
+  });
+  const llm = plannerLlm(keys);
+  const checkpoint = llm.checkpointKey, primaryLimit = llm.maxRequestTokens;
+  await llm.generate('第一次', schema);
+  assert.equal(geminiCalls, 4);
+  assert.equal(llm.provider, 'Groq');
+  assert.equal(llm.responsePromptLimit, new GroqLlmService('fake').maxRequestTokens);
+  now = 119_999;
+  await llm.generate('第二批', schema);
+  assert.deepEqual([geminiCalls, groqCalls], [4, 2]);
+  assert.equal(llm.checkpointKey, checkpoint);
+  assert.equal(llm.maxRequestTokens, primaryLimit);
+  now++;
+  assert.deepEqual(await llm.generate('第三批', schema), { title: '恢復' });
+  assert.deepEqual([geminiCalls, groqCalls], [5, 2]);
+  assert.equal(llm.responsePromptLimit, primaryLimit);
+  assert.equal(llm.provider, 'Gemini');
+});
+
+test('when both providers are unavailable a later request probes the first ready provider', async t => {
+  let now = 100, recovered = false;
+  t.mock.method(Date, 'now', () => now);
+  const attempts: string[] = [];
+  const primaryError = new LlmUnavailable('primary quota', 429, 180);
+  const backupError = new LlmUnavailable('backup unavailable', 503, 2);
+  const llm = new FallbackLlmService([primaryError, backupError].map((error, index) => ({
+    model: index === 0 ? 'primary' : 'backup',
+    async generate() {
+      attempts.push(this.model);
+      if (recovered) return this.model;
+      throw error;
+    },
+  })));
+  await assert.rejects(llm.generate('a', {}), error => error === backupError);
+  now += 20_000;
+  await assert.rejects(llm.generate('b', {}), error => error instanceof LlmUnavailable && error.retryAfter === 40);
+  assert.deepEqual(attempts, ['primary', 'backup']);
+  recovered = true;
+  now += 40_000;
+  assert.equal(await llm.generate('c', {}), 'backup');
+  now += 120_000;
+  assert.equal(await llm.generate('d', {}), 'primary');
+  assert.deepEqual(attempts, ['primary', 'backup', 'backup', 'primary']);
 });
 
 test('Groq regenerates after json_validate_failed and reports other 400 reasons', async t => {

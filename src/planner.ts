@@ -189,8 +189,22 @@ async function generateValidated<T>(
   } catch (error) {
     log?.(`${llm.provider ?? llm.model} 回應驗證失敗，要求修正：${(error as Error).message}`);
     run.stage?.({ detail: '正在重新確認 AI 的安排' });
-    const correction = `\n上次回應不符合規則：${(error as Error).message}。請重新輸出完整 JSON。\n上次回應：${JSON.stringify(first)}`;
-    const second = await request(prompt + correction);
+    const correction = `\n上次回應不符合規則：${(error as Error).message}。請重新輸出完整 JSON。`;
+    const baseTokens = estimateTokens(prompt, schema);
+    function correctionFor(limit: number) {
+      const available = Math.max(0, limit - baseTokens) * 3;
+      return prompt + correction.slice(0, available);
+    }
+    const instruction = correctionFor(llm.responsePromptLimit ?? llm.maxRequestTokens ?? Infinity);
+    let second: unknown;
+    try {
+      second = await request(instruction);
+    } catch (sizeError) {
+      // The provider can change between the original response and its correction.
+      if (!(sizeError instanceof LlmRequestTooLarge) || sizeError.providerRejected
+        || baseTokens > sizeError.limit || estimateTokens(instruction, schema) <= sizeError.limit) throw sizeError;
+      second = await request(correctionFor(sizeError.limit));
+    }
     try {
       return validate(second);
     } catch (retryError) {
@@ -241,8 +255,11 @@ export interface PlanningRun {
 }
 const transientRun: PlanningRun = { step: (_, compute) => compute(), progress() {} };
 
-type GroupRequest<T> = { prompt: string; schema: object; validate(value: unknown): T[] };
-type GroupResult<T> = { rows: T[]; model: string } | { splitLimit: number; providerRejected: boolean };
+type GroupRequest<T> = {
+  prompt: string; schema: object; validate(value: unknown): T[];
+  focusIds?: string[]; smaller?: () => GroupRequest<T>[];
+};
+type GroupResult<T> = { rows: T[]; model: string } | { splitLimit: number; providerRejected: boolean; provider?: string };
 
 // Measure the rendered request, including course-specific instructions, history and schema.
 function packCourses<T>(courses: Course[], limit: number, build: (group: Course[]) => GroupRequest<T> | undefined) {
@@ -268,20 +285,23 @@ async function groupedStep<T, U>(run: PlanningRun, llm: LlmService, name: string
     const parts: T[][] = [];
     const models = new Set<string>();
     const limit = llm.maxRequestTokens ?? Infinity;
-    async function generate(group: Course[], after413: boolean, request = build(group)) {
+    async function generate(group: Course[], after413: boolean, request = build(group), budget = limit,
+      provider = llm.primaryProvider ?? llm.provider ?? llm.model) {
       if (!request) return;
       const { prompt, schema, validate } = request;
       const tokens = estimateTokens(prompt, schema);
-      if (tokens > limit) throw new LlmRequestTooLarge(llm.primaryProvider ?? llm.provider ?? llm.model, tokens, limit, false, group[0].course_key);
-      const key = 'group/' + name + '/' + JSON.stringify(group.map(c => c.course_key));
+      const groupKey = 'group/' + name + '/' + JSON.stringify(group.map(c => c.course_key));
+      const key = request.focusIds ? groupKey + '/focus/' + JSON.stringify(request.focusIds) : groupKey;
       const part = await run.step<GroupResult<T>>(key, async () => {
         try {
+          if (tokens > budget) throw new LlmRequestTooLarge(provider, tokens, budget, false, group[0].course_key);
           const rows = await generateValidated(llm, run, prompt, schema, validate);
           return { rows, model: llm.provider ? `${llm.provider}/${llm.model}` : llm.model };
         } catch (error) {
-          if (!(error instanceof LlmRequestTooLarge) || group.length === 1 || (after413 && error.providerRejected)) throw error;
+          if (!(error instanceof LlmRequestTooLarge) || (group.length === 1 && !request.smaller)
+              || (group.length > 1 && after413 && error.providerRejected)) throw error;
           // Save the split decision before either child runs, including on partial failure.
-          return { splitLimit: error.limit, providerRejected: error.providerRejected };
+          return { splitLimit: error.limit, providerRejected: error.providerRejected, provider: error.provider };
         }
       });
       if ('rows' in part) {
@@ -289,14 +309,28 @@ async function groupedStep<T, U>(run: PlanningRun, llm: LlmService, name: string
         models.add(part.model);
         return;
       }
-      let smaller = packCourses(group, part.splitLimit, build);
+      const childBudget = Math.min(budget, part.splitLimit);
+      const childProvider = part.splitLimit <= budget ? part.provider ?? provider : provider;
+      if (request.smaller) {
+        const requests = request.smaller();
+        const detail = requests.length === 1 ? '以本批學習重點與先前任務摘要繼續' : `分成 ${requests.length} 組學習重點處理`;
+        run.log?.(`${name} 超過請求限制，${detail}`);
+        run.stage?.({ detail });
+        for (const child of requests) {
+          await generate(group, after413 || part.providerRejected, child, childBudget, childProvider);
+        }
+        return;
+      }
+      let smaller = packCourses(group, childBudget, build);
       if (smaller.length === 1) {
         const mid = Math.ceil(group.length / 2);
         smaller = [group.slice(0, mid), group.slice(mid)];
       }
       run.log?.(`${name} 超過請求限制，拆成 ${smaller.length} 組`);
       run.stage?.({ detail: `資料較多，分成 ${smaller.length} 組處理` });
-      for (const child of smaller) await generate(child, after413 || part.providerRejected);
+      for (const child of smaller) {
+        await generate(child, after413 || part.providerRejected, build(child), childBudget, childProvider);
+      }
     }
     const full = build(courses);
     if (full && estimateTokens(full.prompt, full.schema) > limit) {
@@ -377,24 +411,48 @@ export async function generateTaskDraft(input: PlanningInput, scope: Scope, llm:
     const batchFocus = outline.filter(w => starts.includes(w.from)).flatMap(w => w.focus.map(f => ({ ...f, from: w.from })));
     if (!batchFocus.length) continue;
     const batchCourses = planningCourses.filter(c => c.start_date <= to && c.end_date >= from);
-    const result = await groupedStep(run, llm, `tasks-${i}`,
-      { stage: 'tasks', batch: { current: i + 1, total: batches.length } }, batchCourses, group => {
+    function taskRequest(group: Course[], focuses: CourseFocus[], compact: boolean): GroupRequest<ReturnType<typeof validateBatch>[number]> {
       const keys = new Set(group.map(c => c.course_key));
-      const focuses = batchFocus.filter(f => keys.has(f.course_key));
-      if (!focuses.length) return;
+      const previous = tasks.filter(t => keys.has(t.course_key));
+      const focusIds = focuses.map(f => f.id);
+      const focusedBatch = compact ? batch.filter(w => focuses.some(f => f.from === w.from)) : batch;
       const instruction = prompt('依整體分析產生本批各週的具體任務，每項任務引用 batch_focus 的 focus_id（id），並根據該重點的 topic 設計具體內容；每個 id 至少有一項任務，可以拆成多項。依目標成績、掌握度、難度與學習速度估算達成目標所需的時間，填寫估時四參數。基準可參考閱讀60分鐘、複習45分鐘。允許預習及補讀。優先度0到1。日常任務 assessment_id 為 null。past_exam / mock_exam / final_review 只用於考試；報告、作品發表、專題的準備用 review、examples 或 homework。考試期限最晚前一天。專門備考限考前14天，sprint 限考前保留期。避免重複先前任務。', {
         deadline_rule: 'deadline 可早於重點所屬週，必須落在規劃起日之後（含當日）及課程期限內。評量任務最晚是 latest_task_deadline。一般任務期限最晚是課程結束日。',
         chapter_rule: 'chapters 只能填該任務課程 courses[].course.textbook.chapters 的 id，依任務內容挑選；無法對應時給空陣列。',
         study_unit_guidance: `將同一重點的短活動組成可連續學習的任務，例如閱讀加例題。一般每段至少 ${minimumStudyMinutes} 分鐘，依實際內容估時。`,
-        ...completed, scope: { ...scope, course_keys: scope.course_keys.filter(key => keys.has(key)) }, batch, batch_focus: focuses,
-        outline: outline.map(w => ({ from: w.from, focus: w.focus.filter(f => keys.has(f.course_key)) })),
-        courses: group.map(c => promptCourse(c, from, to, true)), user_courses: stateDetail(group),
-        previous_tasks: tasks.filter(t => keys.has(t.course_key)).map(t => ({
+        ...completed, scope: { ...scope, course_keys: scope.course_keys.filter(key => keys.has(key)) }, batch: focusedBatch, batch_focus: focuses,
+        outline: compact ? undefined : outline.map(w => ({ from: w.from, focus: w.focus.filter(f => keys.has(f.course_key)) })),
+        courses: group.map(c => promptCourse(c, focusedBatch[0].from, focusedBatch.at(-1)!.to, true)), user_courses: stateDetail(group),
+        previous_tasks: compact ? undefined : previous.map(t => ({
           course_key: t.course_key, title: t.title, focus_id: focusesById[t.task_id].id, target_week: focusesById[t.task_id].from,
         })),
+        previous_work_summary: compact ? {
+          task_count: previous.length, assessment_ids: [...new Set(previous.map(t => t.assessment_id).filter(Boolean))],
+          chapters: [...new Set(previous.flatMap(t => t.chapters))], task_types: [...new Set(previous.map(t => t.type))],
+          recent_title_previews: previous.slice(-3).map(t => t.title.slice(0, 80)),
+        } : undefined,
       });
-      return { prompt: instruction, schema: batchSchema(focuses.map(f => f.id), group),
-        validate: response => validateBatch(response, focuses, group, scope, run.log) };
+      const request: GroupRequest<ReturnType<typeof validateBatch>[number]> = {
+        prompt: instruction, schema: batchSchema(focusIds, group),
+        validate: response => validateBatch(response, focuses, group, scope, run.log),
+      };
+      if (group.length === 1) {
+        if (!compact) request.smaller = () => [taskRequest(group, focuses, true)];
+        else {
+          request.focusIds = focusIds;
+          if (focuses.length > 1) request.smaller = () => {
+            const middle = Math.ceil(focuses.length / 2);
+            return [focuses.slice(0, middle), focuses.slice(middle)].map(f => taskRequest(group, f, true));
+          };
+        }
+      }
+      return request;
+    }
+    const result = await groupedStep(run, llm, `tasks-${i}`,
+      { stage: 'tasks', batch: { current: i + 1, total: batches.length } }, batchCourses, group => {
+      const keys = new Set(group.map(c => c.course_key));
+      const focuses = batchFocus.filter(f => keys.has(f.course_key));
+      return focuses.length ? taskRequest(group, focuses, false) : undefined;
     }, parts => parts.flat());
     for (const model of result.model.split(' + ')) models.add(model);
     for (const { draft, focus, id } of result.rows) {

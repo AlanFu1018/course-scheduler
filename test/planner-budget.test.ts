@@ -23,7 +23,7 @@ async function fixture() {
   return input;
 }
 
-type Call = { stage: string; keys: string[]; tokens: number };
+type Call = { stage: string; keys: string[]; tokens: number; prompt: string };
 const tooLarge = () => Response.json({ error: { code: 'rate_limit_exceeded', type: 'tokens' } }, { status: 413 });
 function backend(t: TestContext, intercept?: (call: Call) => Response | undefined) {
   const calls: Call[] = [];
@@ -33,7 +33,7 @@ function backend(t: TestContext, intercept?: (call: Call) => Response | undefine
     const prompt = body.messages[0].content;
     const data = JSON.parse(prompt.split('\n')[1]);
     const keys: string[] = data.courses.map((c: { course_key: string }) => c.course_key);
-    const call = { stage: data.weeks ? 'outline' : 'tasks', keys, tokens: estimateTokens(prompt, body.response_format.json_schema.schema) };
+    const call = { stage: data.weeks ? 'outline' : 'tasks', keys, prompt, tokens: estimateTokens(prompt, body.response_format.json_schema.schema) };
     calls.push(call);
     const failure = intercept?.(call);
     if (failure) return failure;
@@ -108,16 +108,40 @@ test('auto splits a Groq TPM 413 once and resumes a partially completed task bat
     Object.values(result.focuses).map(f => f.id));
 });
 
-test('single-course limits and a second 413 give the actionable Chinese message', async t => {
+test('a deadline correction on the smaller fallback fits without resending the rejected task list', async t => {
+  const input = await fixture();
+  let invalid = true;
+  const calls = backend(t, call => {
+    if (call.stage !== 'tasks' || !invalid) return;
+    invalid = false;
+    const { batch_focus: [focus] } = JSON.parse(call.prompt.split('\n')[1]);
+    const task = { focus_id: focus.id, course_key: focus.course_key, assessment_id: null,
+      title: '期中考複習', type: 'reading', phase: 'learn', chapters: [], deadline: '2099-12-31',
+      reason: '多餘的舊回應'.repeat(1800) };
+    return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ tasks: [task] }) } }] });
+  });
+  const unavailable = { model: 'primary', maxRequestTokens: 200000,
+    async generate() { throw new LlmUnavailable('busy', 503, 60); } };
+  const llm = new FallbackLlmService([unavailable, new GroqLlmService('fake', undefined, undefined, 3500)]);
+  const plan = await generateTaskDraft(input, { ...scope, course_keys: ['a'] }, llm, new Date());
+  const tasks = calls.filter(call => call.stage === 'tasks');
+  assert.equal(tasks.length, 2);
+  assert.ok(tasks[1].tokens <= 3500);
+  assert.match(tasks[1].prompt.slice(tasks[0].prompt.length), /期中考複習：deadline 收到 2099-12-31，允許範圍為/);
+  assert.doesNotMatch(tasks[1].prompt, /多餘的舊回應/);
+  assert.equal(plan.tasks[0].deadline, scope.to);
+});
+
+test('distinguishes the configured single-request input budget from a provider HTTP 413', async t => {
   const input = await fixture();
   const calls = backend(t, tooLarge);
-  const message = /Groq 免費方案每分鐘最多 8000 tokens，這次請求約 \d+ tokens。請減少本次排的課程，或改用 Gemini／升級 Groq。/;
+  const remoteError = /Groq 拒絕這次請求（HTTP 413）。輸入加上預留輸出估計約 \d+ tokens/;
   const plan = (keys: string[], limit: number) => generateTaskDraft(input, { ...scope, course_keys: keys },
     new GroqLlmService('fake', undefined, undefined, limit), new Date());
-  await assert.rejects(plan(['a'], 10), message);
+  await assert.rejects(plan(['a'], 10), /Groq 提示與回應格式估計約 \d+ tokens，超過本機設定的單次輸入上限 10 tokens/);
   assert.equal(calls.length, 0);
-  await assert.rejects(plan(['a'], 7000), message);
-  await assert.rejects(plan([], 7000), message);
+  await assert.rejects(plan(['a'], 7000), remoteError);
+  await assert.rejects(plan([], 7000), remoteError);
   assert.deepEqual(calls.map(c => c.keys), [['a'], ['a', 'b', 'c'], ['a', 'b']]);
 });
 

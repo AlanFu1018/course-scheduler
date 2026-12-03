@@ -282,7 +282,10 @@ function serviceUnavailable(error) {
 }
 
 function studentError(error, action) {
-  if (error.status === 413) return "這次要安排的資料較多，請減少課程或縮短日期後再試。";
+  if (error.status === 413) {
+    if (/本機設定的單次輸入上限|超過供應商允許的請求大小/.test(error.message)) return error.message;
+    return "這次要安排的資料較多，請減少課程或縮短日期後再試。";
+  }
   const unavailable = serviceUnavailable(error);
   if (unavailable && ["finish-setup", "regenerate-course"].includes(action)) {
     if (/^請在 \.env 設定|^請將 PLANNER_LLM/.test(error.message)) return "AI 服務尚未設定，請聯絡管理者。";

@@ -11,6 +11,7 @@ export interface LlmService {
   readonly provider?: string;
   readonly checkpointKey?: readonly string[];
   readonly maxRequestTokens?: number;
+  readonly responsePromptLimit?: number;
   readonly primaryProvider?: string;
   generate(prompt: string, schema: object, debug?: Debug): Promise<unknown>;
 }
@@ -224,11 +225,14 @@ export class GroqLlmService extends HttpLlmService {
   }
 }
 
-// One instance per planning run. Each request starts with the primary provider.
+// Keep outages local to this planning run. Honor a provider's longer retry hint.
+const minimumCooldownSeconds = 60;
+
 export class FallbackLlmService implements LlmService {
   private readonly services: readonly LlmService[];
   private readonly notify: Notify;
   private last: LlmService;
+  private readonly unavailable = new Map<LlmService, { until: number; error: LlmUnavailable }>();
   readonly checkpointKey: readonly string[];
 
   constructor(services: readonly LlmService[], notify: Notify = () => {}) {
@@ -242,18 +246,30 @@ export class FallbackLlmService implements LlmService {
   get provider() { return this.last.provider; }
   get model() { return this.last.model; }
   get maxRequestTokens() { return this.services[0].maxRequestTokens; }
+  get responsePromptLimit() { return this.last.maxRequestTokens; }
   get primaryProvider() { return this.services[0].provider; }
 
   async generate(prompt: string, schema: object, debug?: Debug) {
+    const now = Date.now();
+    const candidates = this.services.filter(service => (this.unavailable.get(service)?.until ?? 0) <= now);
+    if (!candidates.length) {
+      const next = Array.from(this.unavailable.values()).reduce((a, b) => a.until <= b.until ? a : b);
+      const seconds = Math.ceil((next.until - now) / 1000);
+      throw new LlmUnavailable(`AI 供應商暫時無法使用，建議等待 ${seconds} 秒後重試。`, next.error.status, seconds);
+    }
     for (let index = 0; ; index++) {
-      const service = this.services[index];
+      const service = candidates[index];
       try {
         const result = await service.generate(prompt, schema, debug);
+        this.unavailable.delete(service);
         this.last = service;
         return result;
       } catch (error) {
-        const next = this.services[index + 1];
-        if (!(error instanceof LlmUnavailable) || !next) throw error;
+        if (!(error instanceof LlmUnavailable)) throw error;
+        const until = Date.now() + Math.max(minimumCooldownSeconds, error.retryAfter) * 1000;
+        this.unavailable.set(service, { until, error });
+        const next = candidates[index + 1];
+        if (!next) throw error;
         this.notify(`${service.provider ?? service.model} 暫時無法使用，改用 ${next.provider ?? next.model}`, '改用備用 AI');
       }
     }

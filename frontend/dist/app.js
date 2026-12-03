@@ -1,21 +1,4 @@
 const STORAGE_KEY = "ncu-study-planner-prototype-v4";
-const VIEW_MODE_KEY = "ncu-study-planner-view-mode";
-const desktopMedia = window.matchMedia("(min-width: 900px)");
-const storedViewPreference = localStorage.getItem(VIEW_MODE_KEY);
-let viewPreference = ["desktop", "mobile"].includes(storedViewPreference)
-  ? storedViewPreference
-  : (desktopMedia.matches ? "desktop" : "mobile");
-localStorage.setItem(VIEW_MODE_KEY, viewPreference);
-
-function resolvedViewMode() {
-  return viewPreference;
-}
-
-function applyViewMode() {
-  document.documentElement.dataset.viewMode = resolvedViewMode();
-}
-
-applyViewMode();
 
 function currentSemester(today = new Date()) {
   const month = today.getMonth() + 1;
@@ -193,11 +176,6 @@ function escapeHtml(value = "") {
   })[character]);
 }
 
-function viewSwitcher() {
-  const mode = resolvedViewMode();
-  return `<div class="view-switcher" aria-label="版面模式"><button type="button" class="view-mode-btn ${mode === "desktop" ? "active" : ""}" data-view-mode="desktop" aria-pressed="${mode === "desktop"}">網頁版</button><button type="button" class="view-mode-btn ${mode === "mobile" ? "active" : ""}" data-view-mode="mobile" aria-pressed="${mode === "mobile"}">手機版</button></div>`;
-}
-
 const navigation = [
   ["today", "今日", "M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0 M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"],
   ["calendar", "計畫", "M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z M4 10h16M8 3v4M16 3v4"],
@@ -222,10 +200,10 @@ function topbar(title, action = "") {
       <div class="mascot-flyer"><div class="mascot-bird"></div></div>
     </div>
     <div class="topbar-title">
-      <div class="brand">Sqedule 讀書規劃器</div>${sidebarBrand()}
+      <div class="brand">Sqedule 讀書規劃器</div>${sidebarBrand(true)}
       <div class="topbar-details">${title ? `<div class="small muted">${title}</div>` : ""}${action}</div>
     </div>
-    <div class="topbar-actions"><button type="button" class="mascot-toggle" aria-label="${mascotPaused ? "播放頁首動物動畫" : "暫停頁首動物動畫"}" aria-pressed="${mascotPaused}"><span aria-hidden="true">${mascotPaused ? "▶" : "Ⅱ"}</span></button>${settings}${viewSwitcher()}</div>
+    <div class="topbar-actions"><button type="button" class="mascot-toggle" aria-label="${mascotPaused ? "播放頁首動物動畫" : "暫停頁首動物動畫"}" aria-pressed="${mascotPaused}"><span aria-hidden="true">${mascotPaused ? "▶" : "Ⅱ"}</span></button>${settings}</div>
   </header>`;
 }
 
@@ -1092,7 +1070,7 @@ function accountModal() {
 function settingsModal() {
   return `<dialog class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settings-title"><section class="modal stack-lg settings-modal"><div class="row-between"><div><h2 id="settings-title" class="page-title">調整你的規劃資料</h2><p class="small muted">選一項修改，改完可選擇要不要重排計畫。</p></div><button class="dialog-close" aria-label="關閉" data-action="close-modal">${uiIcon("M6 6l12 12M18 6L6 18")}</button></div>
     <div class="settings-links"><button type="button" data-action="settings-profile"><span><strong>基本資料</strong><small>學校、年級與學期日期</small></span><span aria-hidden="true">›</span></button>${state.setupComplete || state.highestSetupStage >= 2 ? `<button type="button" data-action="settings-timetable"><span><strong>課表與生活行程</strong><small>課程、打工、運動等固定時間</small></span><span aria-hidden="true">›</span></button>` : ""}${state.setupComplete || state.highestSetupStage >= 3 ? `<button type="button" data-action="settings-learning"><span><strong>學習偏好</strong><small>共用讀書設定與各科熟悉度、難度、目標</small></span><span aria-hidden="true">›</span></button>` : ""}</div>
-    ${accountFields(resolvedViewMode() === "desktop")}
+    ${accountFields(document.documentElement.dataset.viewMode === "desktop")}
     ${state.setupComplete ? '<button type="button" class="btn danger restart-settings" data-action="open-reset-planner">從頭開始</button>' : ""}
   </section></dialog>`;
 }
@@ -1568,12 +1546,6 @@ function render() {
       setState({ route: button.dataset.nav });
     });
   });
-  app.querySelectorAll("[data-view-mode]").forEach(button => {
-    button.addEventListener("click", event => {
-      event.stopPropagation();
-      setViewPreference(button.dataset.viewMode);
-    });
-  });
   if (!state.startupError && !state.setupComplete && state.setupStep === 1) {
     if (state.activeCell) openDynamicModal(coursePicker(state.activeCell));
   }
@@ -1603,17 +1575,6 @@ function updateCoursePreference(target) {
   state.coursePreferences[sectionId] = { ...coursePreference(sectionId), [field]: target.value === "" ? "" : Number(target.value) };
   save();
   return true;
-}
-
-function setViewPreference(mode) {
-  viewPreference = mode;
-  localStorage.setItem(VIEW_MODE_KEY, mode);
-  applyViewMode();
-  app.querySelectorAll("button[data-view-mode]").forEach(button => {
-    const selected = button.dataset.viewMode === mode;
-    button.classList.toggle("active", selected);
-    button.setAttribute("aria-pressed", String(selected));
-  });
 }
 
 function updateProfileNext(form) {
@@ -1838,7 +1799,7 @@ function handleActionButton(actionButton) {
     "open-cell": () => {
       const cell = actionButton.dataset.cell || actionButton.dataset.activityCell;
       if (state.timetable[cell]?.type === "custom") {
-        if (resolvedViewMode() === "mobile") {
+        if (document.documentElement.dataset.viewMode === "mobile") {
           openActivityDialog({ editCell: cell });
           return;
         }
@@ -1929,7 +1890,7 @@ function handleActionButton(actionButton) {
       render();
       window.scrollTo(0, 0);
     },
-    "show-analysis-reasons": () => openDynamicModal(`<dialog class="modal-backdrop" role="dialog"><section class="modal course-picker stack"><h2>排程依據</h2>${planNotes(state.plan)}${planWarnings(state.plan.data_warnings)}<button class="btn secondary" data-action="close-modal">關閉</button></section></dialog>`),
+    "show-analysis-reasons": () => openDynamicModal(planReasonsDialog(state.plan)),
     "open-course-detail": () => { state.activeCourseId = actionButton.dataset.sectionId; save(); render(); window.scrollTo(0, 0); },
     "close-course-detail": () => setState({ activeCourseId: "" }),
     "edit-learning-settings": () => enterSetup(4, 3),
@@ -2138,11 +2099,6 @@ document.addEventListener("click", (event) => {
       menu.closest("[data-custom-select]")?.querySelector(".custom-select-trigger")?.setAttribute("aria-expanded", "false");
     });
   }
-  const viewModeButton = event.target.closest("button[data-view-mode]");
-  if (viewModeButton) {
-    setViewPreference(viewModeButton.dataset.viewMode);
-    return;
-  }
   const navButton = event.target.closest("[data-nav]");
   if (navButton) return setState({ route: navButton.dataset.nav });
   const courseOption = event.target.closest("[data-course-id]");
@@ -2227,7 +2183,7 @@ document.addEventListener("keydown", (event) => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=139", { updateViaCache: "none" })
+    navigator.serviceWorker.register("./sw.js?v=141", { updateViaCache: "none" })
       .then(registration => registration.update())
       .catch(() => {});
   });

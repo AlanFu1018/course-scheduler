@@ -853,8 +853,8 @@ test('server resumes a mixed-provider plan with the original task IDs and regene
       return new Response(null, { status: 503 });
     }
     if (groq && interrupted) {
-      assert.deepEqual({ prompt, schema }, primaryRequest);
       if (step === 'second') return new Response('daily quota', { status: 429 });
+      assert.deepEqual({ prompt, schema }, primaryRequest);
     }
     const result = data.weeks ? { weeks: data.weeks.map(({ from }: { from: string }, i: number) =>
       ({ from, focus: i === 1 ? [] : [{ course_key, topic: from }] })) } : { tasks: [{
@@ -867,8 +867,7 @@ test('server resumes a mixed-provider plan with the original task IDs and regene
   const failure = await post('/api/plans', { scope });
   assert.equal(failure.status, 429);
   assert.match((await failure.json()).error, /Groq 每日配額不足/);
-  assert.deepEqual(calls, ['Gemini outline', ...Array(4).fill('Gemini first'), 'Groq first',
-    ...Array(4).fill('Gemini second'), 'Groq second']);
+  assert.deepEqual(calls, ['Gemini outline', ...Array(4).fill('Gemini first'), 'Groq first', 'Groq second']);
   assert.ok(messages.includes('Gemini 暫時無法使用，改用 Groq'));
   assert.ok(messages.some(message => message.startsWith('Groq 回傳')));
   const saved = (step: string) => JSON.parse(String(db.prepare('SELECT data FROM planning_steps WHERE step=?').get(step)!.data));

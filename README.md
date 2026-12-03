@@ -65,7 +65,8 @@ Invoke-RestMethod "$api/tasks/$taskId/completions" -Method Post -ContentType 'ap
 - 其他模組可直接使用 `src/data.ts` 的 `sqlitePlanningSource(db)` 或 `filePlanningSource(paths)`，再把 `load(userId)` 的回傳值交給 `src/planner.ts` 的 `generateInitialPlan(input, scope, llm)`。直接呼叫時預設在記憶體執行；要保存草稿與批次進度，可參照 `src/server.ts` 傳入 `checkpointRun`。
 - 檢視頁由 `viewer` 提供。規劃 API 是 `POST /api/plans`，接收 `{ user_id, scope: { from, to, course_keys } }`。日期使用 `YYYY-MM-DD`，空的 `course_keys` 代表該使用者在範圍內的所有啟用課程。完成的計畫包含 `schedule`、`tasks` 和 `schedule_blocks`。
 - AI 先分析整段期間的每週重點，再以兩個日曆週為一批產生任務。任務內容、重點對應或期限違規時，程式請模型修正一次。所有批次完成後，後端才核對各日期區間的總需求與共用容量。通過檢查後，由後端依截止日與優先度安排時段，必要時提前預習。實際排程還須滿足每段長度與休息限制。只有完整排入的任務才會輸出時段。
-- 介面透過 `GET /api/planning-progress?user_id=…` 顯示批次進度。429 與 503 會參考服務端建議時間並退避重試最多三次。日配額不足或暫時無法使用時，會依設定改試備援或暫停。使用相同帳號、供應商與模型組合、日期與輸入再次產生，即可從本機 `.planning-checkpoints.sqlite` 續跑；成功後清除該次暫存。
+- 介面透過 `GET /api/planning-progress?user_id=…` 顯示批次進度。429 與 503 會參考服務端建議時間並退避重試最多三次。在 `auto` 模式下，服務重試耗盡或日配額不足會改試備援，同一輪規劃至少 60 秒後才會再試該服務。Groq 的分鐘配額不足時會依回應標頭等待。錯誤訊息會區分本機設定的單次輸入上限和供應商回報的 HTTP 413。
+- 若規劃中斷，保留 `.planning-checkpoints.sqlite`，用相同帳號、日期、課程、學習資料及模型設定再按「產生計畫」。程式會沿用已儲存的批次與分組，成功後清除該次暫存。
 
 `npm test` 使用暫存 SQLite、檔案替身和固定的模型回應，可在沒有金鑰時執行。
 

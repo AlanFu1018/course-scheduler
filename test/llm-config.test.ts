@@ -119,7 +119,9 @@ test('startup prints the URL followed by the active models without exposing keys
   }
 });
 
-test('fallback tries three fake services in order per request and propagates the last failure', async () => {
+test('fallback tries three services in configured order again after cooldown and propagates the last failure', async t => {
+  let now = 0;
+  t.mock.method(Date, 'now', () => now);
   const attempts: string[] = [];
   const unavailable = new LlmUnavailable('配額不足', 429, 9);
   let success = true;
@@ -140,6 +142,7 @@ test('fallback tries three fake services in order per request and propagates the
   assert.equal(llm.provider, 'C');
   assert.equal(llm.model, 'c');
   success = false;
+  now += 61_000;
   await assert.rejects(run(), error => error === unavailable);
   assert.deepEqual(attempts, ['A', 'B', 'C', 'A', 'B', 'C']);
 });
