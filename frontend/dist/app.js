@@ -316,7 +316,7 @@ function onboarding() {
       ${Syllabus.local ? semesterFields() : ""}
       <div class="privacy-note">課表與學習偏好會儲存到目前帳號。</div>
       <p class="profile-error" role="alert" hidden></p>
-      <button class="btn primary block" type="submit" data-action="profile-next">下一步，填寫課表</button>
+      <button class="btn primary block" type="submit" data-action="profile-next" disabled>下一步，填寫課表</button>
     </form>
   </section>`, "基本資料");
 }
@@ -813,6 +813,7 @@ async function saveProfile(form, step = 1) {
     return false;
   }
   if (!form.reportValidity()) return false;
+  if (Syllabus.local && !/^\d{3}[12]$/.test(form.querySelector("#school-semester").value)) return false;
   if (Syllabus.local && !state.userState) {
     acceptUserState((await Syllabus.create()).state);
   }
@@ -1393,7 +1394,7 @@ function bindInteractiveControls(root = document) {
   root.querySelectorAll("#nickname:not([data-nickname-bound])").forEach(input => {
     const form = input.form;
     input.dataset.nicknameBound = "true";
-    input.addEventListener("compositionstart", () => { form.dataset.composing = "true"; });
+    input.addEventListener("compositionstart", () => { form.dataset.composing = "true"; updateProfileNext(form); });
     input.addEventListener("compositionend", () => {
       form.dataset.composing = "false";
       updateProfileDraft(input);
@@ -1478,6 +1479,18 @@ function render() {
     mascotToggle.firstElementChild.textContent = mascotPaused ? "▶" : "Ⅱ";
   });
   bindInteractiveControls(app);
+  const profileForm = app.querySelector("#profile-form");
+  if (profileForm) {
+    updateProfileNext(profileForm);
+    for (const type of ["input", "change"]) {
+      profileForm.addEventListener(type, event => {
+        if (event.target.id === "semester-start") {
+          profileForm.querySelector("#semester-end").min = event.target.value;
+        }
+        if (event.target.matches("#semester-start, #semester-end")) updateProfileNext(profileForm);
+      });
+    }
+  }
   const grid = app.querySelector(".availability-grid");
   if (grid) bindAvailabilityGrid(grid);
   const tools = app.querySelector("[data-plan-tools]");
@@ -1536,6 +1549,16 @@ function setViewPreference(mode) {
   });
 }
 
+function updateProfileNext(form) {
+  const semester = form.querySelector("#school-semester");
+  const ready = ["nickname", "school", "grade"].every(name => form.querySelector(`input[name="${name}"]`)?.value.trim())
+    && (!semester || /^\d{3}[12]$/.test(semester.value))
+    && form.dataset.composing !== "true"
+    && form.checkValidity();
+  const button = form.querySelector('[data-action="profile-next"]');
+  if (!operationPending?.disabled.has(button)) button.disabled = !ready;
+}
+
 function updateProfileDraft(input, persist = true) {
   const form = input.form;
   if (form?.id !== "profile-form" || !input.name) return false;
@@ -1548,6 +1571,7 @@ function updateProfileDraft(input, persist = true) {
     support.classList.toggle("supported", isNcu);
     support.innerHTML = schoolSupportText(isNcu);
   }
+  updateProfileNext(form);
   if (persist) save();
   return true;
 }
@@ -1868,6 +1892,7 @@ document.addEventListener("change", async (event) => {
       start.value = period?.start_date || "";
       end.min = start.value;
       end.value = period?.end_date || "";
+      updateProfileNext(event.target.form);
     } else render();
     return;
   }
@@ -2087,7 +2112,7 @@ document.addEventListener("keydown", (event) => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=97", { updateViaCache: "none" })
+    navigator.serviceWorker.register("./sw.js?v=99", { updateViaCache: "none" })
       .then(registration => registration.update())
       .catch(() => {});
   });

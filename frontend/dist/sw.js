@@ -1,8 +1,8 @@
 const PREFIX = "ncu-study-planner-prototype-";
-const CACHE = PREFIX + "v97";
-const ASSETS = ["./", "./index.html", "./styles.css?v=97",
-  "./syllabus-integration.js?v=97", "./planner-api.js?v=97", "./planner-settings.js?v=97",
-  "./planner-views.js?v=97", "./planner-workflow.js?v=97", "./app.js?v=97", "./manifest.webmanifest",
+const CACHE = PREFIX + "v99";
+const ASSETS = ["./", "./index.html", "./styles.css?v=99",
+  "./syllabus-integration.js?v=99", "./planner-api.js?v=99", "./planner-settings.js?v=99",
+  "./planner-views.js?v=99", "./planner-workflow.js?v=99", "./app.js?v=99", "./manifest.webmanifest",
   "./red-bellied-squirrel.png", "./taiwan-blue-magpie-flight.png", "./pine-mist-background.jpg"];
 const allowed = new Set(ASSETS.map(path => new URL(path, self.registration.scope).href));
 

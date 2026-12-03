@@ -1570,3 +1570,9 @@ html[data-view-mode="desktop"] .progress-medals-link { display: none; }
 }
 
 #plan-scope-form:has(+ .planning-loader[open]) [data-action="finish-setup"] { visibility: hidden; }
+
+#profile-form [data-action="profile-next"]:disabled {
+  background: #d6e6f6;
+  color: #385b7d;
+  border-color: transparent;
+}
