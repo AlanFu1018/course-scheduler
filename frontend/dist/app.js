@@ -331,7 +331,7 @@ function onboarding() {
       <p class="profile-error" role="alert" hidden></p>
       <button class="btn primary block" type="submit" data-action="profile-next" disabled>下一步，填寫課表</button>
     </form>
-  </section>`, fullDateLabel());
+  </section>`);
 }
 
 function scheduleGrid(rows, label, gridClass = "") {
@@ -357,8 +357,8 @@ function timetablePage() {
       <div class="mobile-activity-body"></div>
     </dialog>
     <div class="timetable-workspace">${scheduleGrid(rows, "每週課表")}
-    <aside class="timetable-actions"><div class="desktop-activity-panel"><section id="timetable-activities" aria-label="其他行程">${customActivityForm()}</section></div><div class="desktop-action-summary"><strong>課表設定</strong><span>確認課程與固定行程後，再設定各科讀書條件。</span></div><button class="btn primary block" data-action="timetable-next">確認課表，繼續</button><button class="btn secondary block" data-action="back-profile">返回基本資料</button></aside></div>
-  </section>`, fullDateLabel());
+    <aside class="timetable-actions"><div class="desktop-activity-panel"><section id="timetable-activities" aria-label="其他行程">${customActivityForm()}</section></div><div class="desktop-action-summary"><strong>課表設定</strong><span>確認課程與固定行程後，再設定各科讀書條件。</span></div><button class="btn primary block" data-action="timetable-next">下一步</button><button class="btn secondary block" data-action="back-profile">上一步</button></aside></div>
+  </section>`, "填寫課表");
 }
 
 function scheduleItem(value) {
@@ -694,14 +694,14 @@ function courseStudySettings() {
 function availabilitySetup() {
   const page = state.studyPage;
   const content = [sharedStudySettingsCard, availabilityFields, courseStudySettings][page - 1]();
-  const next = ["下一步，選可讀書時段", "下一步，設定各科狀況", "儲存設定，繼續"][page - 1];
-  const back = ["返回課表", "返回共用讀書設定", "返回可讀書時段"][page - 1];
+  const next = ["確認，下一步", "下一步", "儲存設定，繼續"][page - 1];
+  const nextButton = `<button class="btn primary" type="submit" data-action="save-study-settings">${next}</button>`;
+  const backButton = `<button class="btn secondary" type="button" data-action="study-back">上一步</button>`;
   return shell(`<section class="content stack-lg study-settings-page">${setupProgress(3)}
     <div><div class="eyebrow"><span>第 3／4 步</span><span class="study-substep">${["3-1", "3-2", "3-3"].map((label, i) => i + 1 === page ? `<strong aria-current="step">${label}</strong>` : label).join("／")}</span></div>
     <h1 class="page-title" tabindex="-1">調整讀書條件</h1></div>
     <form id="study-settings-form" class="stack-lg">${content}<div class="settings-form-actions">
-    <button class="btn primary" type="submit" data-action="save-study-settings">${next}</button>
-    <button class="btn secondary" type="button" data-action="study-back">${back}</button></div></form></section>`, "學習狀況設定");
+    ${backButton}${nextButton}</div></form></section>`, "學習狀況設定");
 }
 
 async function saveStudySettings(direction = 1) {
@@ -857,9 +857,9 @@ function planReady() {
     <div id="scope-options" class="stack">${scopeOptions(scope)}</div>
     <div class="small muted" data-scope-skipped>${skippedList(scope)}</div></section>
     <div class="stack"><p class="small" data-scope-hint>${escapeHtml(scope.hint)}</p>
-    <div class="completion-actions"><button type="submit" class="btn primary" data-action="finish-setup" ${scope.count ? "" : "disabled"}>產生計畫</button>
+    <div class="completion-actions"><button class="btn secondary" type="button" data-action="back-availability">返回修改條件</button>
     ${state.plan ? '<button class="btn secondary" type="button" data-action="api-latest">返回目前計畫</button>' : ""}
-    <button class="btn secondary" type="button" data-action="back-availability">返回修改條件</button></div></div></form>${planningLoader()}`}</section>`, "確認規劃範圍");
+    <button type="submit" class="btn primary" data-action="finish-setup" ${scope.count ? "" : "disabled"}>產生計畫</button></div></div></form>${planningLoader()}`}</section>`, "確認規劃範圍");
 }
 
 function freeTimeSuggestion(period) {
@@ -2149,7 +2149,7 @@ document.addEventListener("keydown", (event) => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=126", { updateViaCache: "none" })
+    navigator.serviceWorker.register("./sw.js?v=133", { updateViaCache: "none" })
       .then(registration => registration.update())
       .catch(() => {});
   });
