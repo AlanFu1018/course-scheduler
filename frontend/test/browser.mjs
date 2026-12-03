@@ -13,8 +13,6 @@ after(async () => { await sharedBrowser?.close(); });
 export const sizes = [{ width: 390, height: 844 }, { width: 1440, height: 900 }];
 export const action = (page, name) => page.locator('[data-action="' + name + '"]:visible').first();
 export async function nav(page, name) {
-  const rail = page.locator('.sidebar-rail');
-  if (await rail.isVisible()) await rail.hover();
   await page.locator('[data-nav="' + name + '"]:visible').first().click();
 }
 export async function browserCase(t, viewport, workers = false, hasTouch = false) {
@@ -71,6 +69,6 @@ export async function assertPending(button, label) {
   assert.equal(await button.isDisabled(), true);
   assert.equal(await button.innerText(), label);
   assert.equal(await button.evaluate(el => getComputedStyle(el).cursor), 'not-allowed');
-  assert.equal(await button.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(238, 241, 245)');
+  assert.equal(await button.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(236, 239, 231)');
   assert.equal(await button.evaluate(el => Boolean(el.closest('[aria-busy="true"]'))), true);
 }

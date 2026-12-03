@@ -12,6 +12,8 @@ for (const size of sizes) test('planning choices and block reporting at ' + size
   const dialog = page.getByRole('dialog');
   const shot = async name => {
     assert.doesNotMatch(await page.locator('body').innerText(), internalText, name);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      name + ' should fit the viewport horizontally');
     await r.shot('ux-wp2/after/' + name);
   };
   await r.onboard();
@@ -76,11 +78,23 @@ for (const size of sizes) test('planning choices and block reporting at ' + size
   assert.match(await dialog.innerText(), /回報這個時段/);
   assert.ok((await dialog.innerText()).includes(timeRange(first)));
   assert.equal(await dialog.locator('[name=actual_minutes]').inputValue(), '30');
+  assert.ok(await dialog.locator('.report-actions').evaluate(row => {
+    const bounds = row.getBoundingClientRect();
+    return [...row.children].every(button => {
+      const rect = button.getBoundingClientRect();
+      return rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1;
+    });
+  }), 'both report actions fit within the dialog');
+  await dialog.getByRole('button', { name: '增加五分鐘' }).click();
+  assert.equal(await dialog.locator('[name=actual_minutes]').inputValue(), '35');
+  await dialog.getByRole('button', { name: '減少五分鐘' }).click();
+  assert.equal(await dialog.locator('[name=actual_minutes]').inputValue(), '30');
   assert.equal(await action(page, 'api-report').getAttribute('data-block'), first.block_id);
   assert.equal(await page.locator('[data-action=whole-report]').count(), 0);
   await shot('block-report');
   await action(page, 'close-modal').click();
   await nav(page, 'calendar');
+  assert.equal(await page.locator('[data-nav=calendar]:visible').getAttribute('aria-current'), 'page');
   assert.equal(await page.locator('[data-action=api-adjust]:visible, [data-action=whole-report]').count(), 0);
   assert.equal(await page.getByText('左右滑動看全週').isVisible(), size.width === 390);
   await shot('plan');

@@ -75,7 +75,7 @@ for (const size of sizes) test('repair a saved course in place and edit weekly t
   const plan = await r.post('plans', { scope });
   await r.open();
   await action(page,'open-settings').click();
-  assert.equal(await dialog.locator('.account-card').getAttribute('open'), null);
+  assert.equal(await dialog.locator('.account-card').evaluate(el => el.open), size.width >= 900);
   assert.equal(await dialog.locator('.settings-links + .account-card').count(), 1);
   await shot('settings');
   await dialog.getByText('帳號', { exact:true }).click();

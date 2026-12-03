@@ -207,7 +207,14 @@ function bindAvailabilityGrid(grid) {
   const initial = firstSelected || cells.get(480) || cells.values().next().value;
   if (initial) initial.tabIndex = 0;
   if (initial) grid.scrollTop = initial.parentElement.offsetTop - grid.firstElementChild.offsetHeight - initial.offsetHeight * 2;
-  const status = grid.parentElement.querySelector("[data-range-status]");
+  const card = grid.closest(".availability-card");
+  const status = card.querySelector("[data-range-status]");
+  const total = card.querySelector("[data-selected-hours]");
+  function updateTotal() {
+    const count = grid.querySelectorAll('[aria-pressed="true"]').length;
+    total.textContent = `${count} 格・${count / 2} 小時`;
+  }
+  updateTotal();
   let anchor, drag, pointerType, dragged = false;
   const cellAt = target => target?.closest("[data-slot]:not(:disabled)");
   const sameDay = (a, b) => Math.floor(Number(a.dataset.slot) / 1440) === Math.floor(Number(b.dataset.slot) / 1440);
@@ -226,6 +233,7 @@ function bindAvailabilityGrid(grid) {
       cell.classList.toggle("filled", pressed);
       cell.firstElementChild.textContent = pressed ? "✓" : "＋";
     }
+    updateTotal();
   }
   function clearAnchor() {
     anchor?.classList.remove("range-start");
@@ -291,7 +299,13 @@ function bindAvailabilityGrid(grid) {
     const start = Number(event.target.dataset.slot);
     for (let key = start + offset; key >= 0 && key < 7 * 1440; key += offset) {
       if (Math.abs(offset) === 30 && Math.floor(start / 1440) !== Math.floor(key / 1440)) break;
-      if (cells.has(key)) { cells.get(key).focus(); break; }
+      if (cells.has(key)) {
+        if (event.shiftKey && Math.abs(offset) === 30 && !operationPending) {
+          paint(event.target, cells.get(key), event.target.getAttribute("aria-pressed") === "true");
+        }
+        cells.get(key).focus();
+        break;
+      }
     }
   };
 }
@@ -299,14 +313,13 @@ function bindAvailabilityGrid(grid) {
 function availabilityFields() {
   const dates = state.busyDates ?? (state.userState?.user.date_overrides || []).filter(d => !d.slots.length).map(d => d.date);
   const periods = state.userState?.user.availability.slice(1) || [];
-  return `<section class="card stack availability-card"><h2 class="section-title">每週可讀書時段</h2>
-    <p class="small muted">點一格可選取或取消半小時。選一整段時，用滑鼠拖曳，或在手機上依序點同一天的起點和終點。</p>
-    <p class="small muted">✓ 可讀書　灰色是課程或行程<span class="mobile-grid-hint">　左右滑動看全週</span></p>
-    ${availabilityGrid()}<p class="small muted" role="status" data-range-status></p>
+  return `<section class="availability-card"><div class="availability-calendar"><p class="slot-legend"><span>✓ 已選時段</span><span>▧ 課程／行程</span><span class="mobile-grid-hint">左右滑動看全週</span></p>
+    ${availabilityGrid()}</div><aside class="availability-aside"><div class="card availability-total"><span>每週已選</span><strong data-selected-hours></strong>
+    <p class="small muted" role="status" data-range-status></p></div>
     <details ${dates.length ? "open" : ""}><summary>整天忙碌的日期（${dates.filter(Boolean).length} 天）</summary>
       <div class="stack" data-busy-dates>${dates.map(busyDateRow).join("")}<button type="button" class="btn secondary small-btn" data-action="add-busy-date">新增日期</button></div></details>
     ${periods.map(rule => `<details><summary>非常時期　${escapeHtml(rule.valid_from)} ～ ${escapeHtml(rule.valid_to)}</summary>
-      <p>這段期間會以以下時段取代平常時段。</p>${weekComparison(state.userState.user.availability[0].weekly_slots, rule.weekly_slots)}</details>`).join("")}</section>`;
+      <p>這段期間會以以下時段取代平常時段。</p>${weekComparison(state.userState.user.availability[0].weekly_slots, rule.weekly_slots)}</details>`).join("")}</aside></section>`;
 }
 
 function acceptUserState(snapshot) {
@@ -391,7 +404,9 @@ async function persistStudySettings(step, page) {
 
 function accountFields(expanded = false) {
   return `<details class="card account-card" ${expanded ? "open" : ""}><summary>帳號</summary><form id="account-form" class="stack">
+    <p class="account-help">在另一台裝置輸入帳號代碼，就能找回同一份課表與進度。</p>
     <button type="button" class="btn secondary" data-action="copy-account">複製我的帳號代碼</button><p class="small muted" data-copy-status role="status"></p>
+    <label class="field" data-manual-copy hidden>手動複製帳號代碼<input readonly type="text" autocomplete="off" spellcheck="false"></label>
     <label class="field">切換到另一個帳號<input id="switch-id" type="password" autocomplete="off" placeholder="貼上帳號代碼"></label>
     <button type="submit" class="btn secondary" data-action="switch-account">切換帳號</button>
     <button type="button" class="btn ghost" data-action="create-account">建立新帳號</button></form></details>`;
@@ -424,14 +439,14 @@ function chooseOtherSemester(select) {
   select.value = state.semester;
   openDynamicModal(`<dialog class="modal-backdrop"><form class="modal stack"><h2 class="section-title">選擇其他學期</h2>
     <label class="field">學年度<input name="year" type="number" min="100" max="999" required value="${Number(state.semester.slice(0, 3))}"></label>
-    <label class="field">學期<select name="half"><option value="1">第 1 學期</option><option value="2">第 2 學期</option></select></label>
+    <fieldset class="setup-choice"><legend>學期</legend><div>${["1","2"].map(half => `<label><input type="radio" name="half" value="${half}" ${state.semester.endsWith(half) ? "checked" : ""}><span>第 ${half} 學期</span></label>`).join("")}</div></fieldset>
     <div class="button-grid"><button class="btn secondary" type="button" data-action="close-modal">取消</button>
     <button class="btn primary" type="submit" data-action="choose-semester">選擇學期</button></div></form></dialog>`);
 }
 
 function applyOtherSemester(form) {
   if (!form.reportValidity()) return;
-  const term = form.elements.year.value + form.elements.half.value;
+  const term = String(form.elements.year.valueAsNumber) + form.elements.half.value;
   state.catalogTerms = [...new Set([...(state.catalogTerms || []), term])];
   closeAndRestore();
   const select = document.querySelector("#school-semester");
@@ -446,7 +461,14 @@ function semesterKey(semester) {
 }
 
 function semesterFields() {
-  return semesterOptions() + semesterDates(semesterKey(state.semester));
+  return `<div class="profile-term">${semesterOptions()}<button type="button" class="btn ghost" data-action="other-profile-term">選其他學期</button></div>` + semesterDates(semesterKey(state.semester));
+}
+
+function semesterEndHint(start, end) {
+  const date = parseDateInput(start);
+  if (!date || end) return "學期結束日留空時以 18 週計算。";
+  date.setDate(date.getDate() + 18 * 7 - 1);
+  return `結束日留空會從開學日推 18 週，到 ${dateInputValue(date).replaceAll("-", "/")}。`;
 }
 
 function semesterDates(term) {
@@ -457,7 +479,7 @@ function semesterDates(term) {
       <input id="semester-start" type="date" required value="${start}"></div>
     <div class="field"><label for="semester-end">學期結束日（選填）</label>
       <input id="semester-end" type="date" min="${start}" value="${escapeHtml(period?.end_date || "")}" aria-describedby="semester-end-hint"></div></div>
-    <small class="muted" id="semester-end-hint">學期結束日留空時以 18 週計算</small></div>`;
+    <small class="muted" id="semester-end-hint">${semesterEndHint(start, period?.end_date)}</small></div>`;
 }
 
 async function persistSemester(form, step) {

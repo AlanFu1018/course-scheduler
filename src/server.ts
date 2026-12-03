@@ -39,10 +39,11 @@ const assets = new Map([
 // The PWA must be able to render its retry screen while the syllabus service is offline.
 const plannerAssets = new Map<string, string>([
   ['index.html', 'text/html; charset=utf-8'], ['manifest.webmanifest', 'application/manifest+json'],
-  ['styles.css', 'text/css; charset=utf-8'], ['pine-mist-background.jpg', 'image/jpeg'],
+  ...['styles', 'setup', 'dashboard'].map((name): [string, string] => [name + '.css', 'text/css; charset=utf-8']),
+  ...['plus-jakarta-sans', 'noto-sans-tc'].map((name): [string, string] => [name + '.woff', 'font/woff']),
   ...['app', 'planner-api', 'planner-settings', 'planner-views', 'planner-workflow', 'syllabus-integration', 'sw']
     .map((name): [string, string] => [name + '.js', 'text/javascript; charset=utf-8']),
-  ...['red-bellied-squirrel', 'squirrel-pinecone', 'taiwan-blue-magpie', 'taiwan-blue-magpie-flight']
+  ...['sqedule-ink', 'sqedule-white', 'red-bellied-squirrel', 'squirrel-pinecone', 'taiwan-blue-magpie', 'taiwan-blue-magpie-flight']
     .map((name): [string, string] => [name + '.png', 'image/png']),
 ]);
 

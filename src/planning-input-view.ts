@@ -23,6 +23,9 @@ export function planningInputView({ user, courses, user_courses, data_warnings }
         course_key, start_date, end_date,
         name: course.name || course_key, instructor: course.instructor ?? null,
         chapters: course.textbook.chapters.map(({ id, title }) => ({ id, title })),
+        upcoming_assessments: record.assessments.filter(item => item.date.value).map(item => ({
+          title: item.title, date: item.date.value, weight: item.weight?.value ?? null,
+        })),
         sessions: course.sessions.map(slot => ({ weekday: slot.weekday, ...clockRange(slot), room: slot.room ?? null })),
         settings: state ? {
           active: state.active, familiarity: state.familiarity, difficulty: state.difficulty, target_grade: state.target_grade,

@@ -22,7 +22,12 @@ for (const size of sizes) test('semester registration prepares a previously save
     await page.locator('[data-review-path="start_date"]').waitFor();
   };
 
-  await chooseTerm('1152');
+  await action(page, 'other-profile-term').click();
+  const otherTerm = page.getByRole('dialog');
+  await otherTerm.getByLabel('學年度').fill('115');
+  await otherTerm.getByRole('radio', { name: '第 2 學期' }).check();
+  await action(page, 'choose-semester').click();
+  assert.equal(await term.inputValue(), '1152');
   assert.ok(await next.isDisabled());
   assert.ok(await start.evaluate(input => input.validity.valueMissing));
   await start.fill('2027-02-15');

@@ -11,22 +11,30 @@ for (const size of sizes) test('one generate click, string IDs and server-owned 
   assert.equal(await page.locator('.account-card').count(), 0);
   await action(page, 'open-settings').click();
   const settings = page.getByRole('dialog');
-  assert.equal(await settings.locator('.account-card').evaluate(el => el.open), false);
+  assert.equal(await settings.locator('.account-card').evaluate(el => el.open), size.width >= 900);
   assert.equal(await page.evaluate(() => Syllabus.userId()), user_id);
   assert.equal(await settings.locator('.settings-links button').count(), 1);
   await shot('01-first-account');
   await r.init();
-  await settings.getByText('帳號', { exact: true }).click();
+  if (size.width < 900) await settings.getByText('帳號', { exact: true }).click();
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+    configurable: true, value: { writeText: async () => { throw new DOMException('Denied', 'NotAllowedError'); } },
+  }));
+  await action(page, 'copy-account').click();
+  const manualCopy = settings.locator('[data-manual-copy] input');
+  await manualCopy.waitFor();
+  assert.equal(await manualCopy.inputValue(), user_id);
+  assert.equal(await manualCopy.evaluate(el => el.selectionEnd - el.selectionStart), user_id.length);
   await action(page, 'create-account').click();
   await settings.waitFor({ state: 'detached' });
   await action(page, 'open-settings').click();
   assert.notEqual(await page.evaluate(() => Syllabus.userId()), user_id);
-  await settings.getByText('帳號', { exact: true }).click();
+  if (size.width < 900) await settings.getByText('帳號', { exact: true }).click();
   await settings.locator('#switch-id').fill(user_id);
   await action(page, 'switch-account').click();
   await settings.waitFor({ state: 'detached' });
   await action(page, 'open-settings').click();
-  assert.equal(await settings.locator('.account-card').evaluate(el => el.open), false);
+  assert.equal(await settings.locator('.account-card').evaluate(el => el.open), size.width >= 900);
   assert.equal(await page.evaluate(() => Syllabus.userId()), user_id);
   await action(page, 'close-modal').click();
   await page.goto(r.base + '/review');
@@ -161,7 +169,7 @@ for (const size of sizes) test('one generate click, string IDs and server-owned 
   assert.equal(postCount(), 2);
   await page.locator('.today-dashboard h1').waitFor();
   await action(page, 'open-settings').click();
-  assert.equal(await settings.locator('.account-card').evaluate(el => el.open), false);
+  assert.equal(await settings.locator('.account-card').evaluate(el => el.open), size.width >= 900);
   assert.equal(await page.evaluate(() => Syllabus.userId()), user_id);
   assert.equal(await settings.locator('.settings-links button').count(), 3);
   await shot('15-settings');

@@ -33,13 +33,19 @@ for (const size of sizes) {
     await action(page, 'profile-next').click();
     await page.locator('.timetable-page').waitFor();
     if (size.width > 900) {
-      await page.locator('.sidebar-rail').hover();
+      const rail = page.locator('.sidebar-rail');
+      const width = () => page.locator('.sidebar-drawer').evaluate(el => el.getBoundingClientRect().width);
+      assert.equal(await width(), 248);
+      await rail.click();
+      assert.equal(await rail.getAttribute('aria-expanded'), 'false');
+      assert.equal(await width(), 72);
+      await rail.click();
+      assert.equal(await width(), 248);
       assert.ok(await page.locator('[data-stage="3"]').isDisabled());
       await page.locator('[data-stage="1"]').click();
       await page.locator('#profile-form').waitFor();
       await r.shot('ux-wp1/after/sidebar-back');
       await page.reload();
-      await page.locator('.sidebar-rail').hover();
       await page.locator('[data-stage="2"]').click();
       await page.locator('.timetable-page').waitFor();
     } else {
@@ -51,6 +57,12 @@ for (const size of sizes) {
     }
     const form = page.locator('#custom-activity-form:visible');
     await form.locator('input[name=title]').fill('打工');
+    if (size.width === 390) {
+      await form.getByRole('radio', { name: '二', exact: true }).check();
+      assert.match(await form.locator('[name=startCell]').inputValue(), /^tue-/);
+      await form.getByRole('radio', { name: '一', exact: true }).check();
+      assert.equal(await form.locator('input[name=title]').inputValue(), '打工');
+    }
     await form.locator('#custom-activity-endMinutes').click();
     await form.locator('[data-select-value="630"]').click();
     const accountWrite = '**/api/v1/user-state';

@@ -122,7 +122,6 @@ const Syllabus = (() => {
   }
 
   function reviewPath(field) {
-    if (field === "grading") return "grading.0.weight.value";
     return field.replace(/\[(\d+)\]/g, ".$1").replace(/\.date_range$/, ".date_range.start");
   }
 
@@ -133,7 +132,7 @@ const Syllabus = (() => {
       const estimate = meta.status === "estimated";
       const text = estimate ? (type === "date" ? "依開學日推估，可修改" : "依課綱比例推估，可修改")
         : meta.status === "user_supplied" ? "已確認" : "課綱明載";
-      badge = `<small class="status ${estimate ? "warning" : "confirmed"}" data-field-status>${text}</small>`;
+      badge = `<small class="status ${estimate ? "warning estimated" : "confirmed"}" data-field-status>${text}</small>`;
     }
     return `<label class="field"><span>${label}</span>${type === "textarea"
       ? `<textarea ${attributes}>${escapeHtml(value ?? "")}</textarea>`
@@ -173,14 +172,22 @@ const Syllabus = (() => {
       return `<button class="btn secondary small-btn" type="button" data-action="jump-review" data-missing="${escapeHtml(m.field)}" data-field="${escapeHtml(path)}">${escapeHtml(missingLabel(m.message))}</button>`;
     }).join("")}</section>` : '<span class="status confirmed">已可排程</span>'}
       ${dates}
-      ${draft.course.textbook.chapters_meta?.status === "estimated" ? '<p>教材章節與學習單元 <small class="status warning">依授課主題推估，可修改</small></p>' : ""}
+      ${draft.course.textbook.chapters_meta?.status === "estimated" ? '<p>教材章節與學習單元 <small class="status warning estimated">依授課主題推估，可修改</small></p>' : ""}
       <details><summary>評量</summary>${assessments || "<p>課綱未列評量。</p>"}</details>
-      <details><summary>評分方式</summary>${grading || "<p>課綱未列評分比例。</p>"}</details>
+      <details data-grading-group><summary>評分方式</summary><p class="grading-total" data-grading-total role="status">${gradingSummary(draft)}</p>${grading}</details>
       <details><summary>逐週進度</summary>${weeks || "<p>課綱未列逐週進度。</p>"}</details>
       <p class="small muted">課綱來源：${sourceLinks(draft.source.sources)}</p>`;
   }
 
+  function gradingSummary(draft) {
+    const total = Number(draft.grading.reduce((sum, row) => sum + (row.weight.value || 0), 0).toFixed(2));
+    const delta = Number((100 - total).toFixed(2));
+    return `目前合計 ${total}%${Math.abs(delta) <= .01 ? "" : `，${delta > 0 ? "還差" : "超出"} ${Math.abs(delta)} 個百分點`}。`;
+  }
+
   function updateMissing(draft, form) {
+    const summary = form.querySelector("[data-grading-total]");
+    if (summary) summary.textContent = gradingSummary(draft);
     const panel = form.querySelector("[data-review-missing]");
     if (!panel) return;
     const hasValue = input => input?.value.trim() && input.validity.valid;

@@ -357,6 +357,7 @@ function paintPending() {
   const label = button.querySelector("strong") || button;
   op.labels.set(label, [...label.childNodes]);
   label.textContent = op.label;
+  button.classList.add("is-pending");
   // Generation, catalog loading and syllabus submission already own a live progress line.
   const ownStatus = ["finish-setup", "regenerate-course", "api-adjust", "draft-reschedule", "draft-accept", "retry-slot-courses", "retry-syllabus-review", "save-syllabus-review"];
   if (!ownStatus.includes(op.action) && !button.hasAttribute("data-course-id")) {
@@ -391,6 +392,7 @@ async function perform(button, operation, label) {
   } finally {
     op.locked?.forEach(el => { el.inert = false; });
     op.line?.remove();
+    op.disabled.forEach(control => control.classList.remove("is-pending"));
     op.groups.forEach(group => group.removeAttribute("aria-busy"));
     op.disabled.forEach(control => { control.disabled = false; });
     op.labels.forEach((children, item) => item.replaceChildren(...children));

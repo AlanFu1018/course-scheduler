@@ -1,11 +1,11 @@
 {
-  "name": "NCU AI 智慧讀書規劃器",
-  "short_name": "NCU Study",
+  "name": "Sqedule 讀書規劃器",
+  "short_name": "Sqedule",
   "description": "將課綱與空閒時間轉換成可執行的讀書計畫",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#ffffff",
+  "background_color": "#F3F4EE",
+  "theme_color": "#123A2C",
   "lang": "zh-Hant"
 }

@@ -62,14 +62,21 @@ function taskProgress(blocks) {
   return blocks.length ? `已完成 ${blocks.filter(b => b.status === "done").length}／${blocks.length} 段` : "尚未安排時段";
 }
 
-function apiTaskCard(task) {
+function apiTaskCard(task, progressRow = false) {
   const blocks = taskBlocks(task.task_id).filter(b => b.status !== "cancelled");
   const next = blocks.find(b => b.status !== "done") || blocks[0];
   const overdue = task.status === "missed" && task.deadline < dateInputValue();
+  const status = overdue ? "已逾期" : escapeHtml(statusText(task.status));
+  if (progressRow) return `<article class="task compact progress-task ${task.status === "done" ? "done" : ""}"><button class="task-main" data-action="api-detail" data-id="${escapeHtml(task.task_id)}">
+    <span class="task-time">${next ? shortDateLabel(parseDateInput(next.date)) + "<br>" + escapeHtml(next.start_time) : "尚未排入"}</span>
+    <span class="task-description"><strong>${escapeHtml(studentPlanText(task.title))}</strong><small>${escapeHtml(courseName(task.course_key))}</small></span>
+    <small class="task-estimate">≈ ${escapeHtml(task.estimate.minutes)} 分鐘</small><small class="task-segments">${taskProgress(blocks)}
+    ${blocks.length ? `<span class="mini-progress" aria-hidden="true"><span style="width:${100 * blocks.filter(b => b.status === "done").length / blocks.length}%"></span></span>` : ""}</small>
+    <span class="task-state">${status}</span></button></article>`;
   return `<article class="task compact ${task.status === "done" ? "done" : ""}"><button class="task-main" data-action="api-detail" data-id="${escapeHtml(task.task_id)}">
     <span class="task-time">${next ? shortDateLabel(parseDateInput(next.date)) + "<br>" + escapeHtml(next.start_time) : "待排時間"}</span>
     <span><strong>${escapeHtml(studentPlanText(task.title))}</strong><small>${escapeHtml(courseName(task.course_key))}・${escapeHtml(task.estimate.minutes)} 分鐘</small>
-    <small>${taskProgress(blocks)}</small></span><span class="task-labels"><span class="task-state">${overdue ? "已逾期" : escapeHtml(statusText(task.status))}</span></span></button></article>`;
+    <small>${taskProgress(blocks)}</small></span><span class="task-labels"><span class="task-state">${status}</span></span></button></article>`;
 }
 
 function reportable(task, block) {
@@ -87,8 +94,12 @@ function apiTaskDialog(id, blockId, submitted = {}, whole = false) {
   const duration = b => minutesFromClock(b.end_time) - minutesFromClock(b.start_time);
   const reportedMinutes = blocks.filter(b => b.status === "done").reduce((sum, b) => sum + duration(b), 0);
   const minutes = block ? duration(block) : Math.max(1, task.estimate.minutes - reportedMinutes);
-  const fields = ["difficulty", "understanding"].map((name, i) => `<label class="field">${i ? "理解程度" : "實際難度"}（1 低，5 高）
-    <select name="${name}">${[1, 2, 3, 4, 5].map(n => `<option ${n === (submitted[name] ?? 3) ? "selected" : ""}>${n}</option>`).join("")}</select></label>`).join("");
+  const ratings = [
+    ["difficulty", "實際難度", ["很輕鬆", "容易", "普通", "有挑戰", "很困難"]],
+    ["understanding", "理解程度", ["還不懂", "有點懂", "大致懂", "很清楚", "能教別人"]],
+  ];
+  const fields = ratings.map(([name, label, choices]) => `<label class="field">${label}（1 低，5 高）
+    <select name="${name}">${choices.map((text, i) => `<option value="${i + 1}" ${i + 1 === Number(submitted[name] ?? 3) ? "selected" : ""}>${i + 1}・${text}</option>`).join("")}</select></label>`).join("");
   const overdue = detail && reportable(task) && task.status === "missed" && task.deadline < dateInputValue();
   const course = state.planningInput?.courses.find(c => c.course_key === task.course_key);
   const end = course?.end_date;
@@ -97,13 +108,18 @@ function apiTaskDialog(id, blockId, submitted = {}, whole = false) {
   const titles = catalog.filter(c => task.chapters?.includes(c.id) && c.title && c.title !== c.id).map(c => c.title);
   const first = blocks.find(b => reportable(task, b));
   const affected = all.filter(b => b.status !== "done");
-  openDynamicModal(`<dialog class="modal-backdrop"><section class="modal course-picker stack">
+  const scopeText = titles.length ? `本次範圍：${escapeHtml(titles.join("、"))}` : "";
+  const completed = blocks.filter(b => b.status === "done").length;
+  openDynamicModal(`<dialog class="modal-backdrop"><section class="modal course-picker report-dialog stack">
     <div class="row-between"><div><div class="eyebrow">${detail ? "任務詳情" : whole ? "回報整項任務" : "回報這個時段"}</div>
-    <h2 class="section-title">${escapeHtml(studentPlanText(task.title))}</h2></div><button class="btn ghost" data-action="close-modal">關閉</button></div>
-    <strong>${escapeHtml(courseName(task.course_key))}</strong>
-    ${titles.length ? `<p>本次範圍：${escapeHtml(titles.join("、"))}</p>` : ""}
-    <div class="detail-pairs"><span>任務總長<strong>${task.estimate.minutes} 分鐘</strong></span><span>時段進度<strong>${taskProgress(blocks)}</strong></span>
-    ${block ? `<span>回報時段<strong>${escapeHtml(blockLabel(block))}</strong></span>` : ""}</div>
+    <h2 class="section-title">${escapeHtml(studentPlanText(task.title))}</h2>
+    <span class="report-course">■ ${escapeHtml(courseName(task.course_key))}</span></div>
+    <button class="dialog-close" data-action="close-modal" aria-label="關閉">${uiIcon("M6 6l12 12M18 6L6 18")}</button></div>
+    ${block ? `<section class="report-scope"><div class="row-between"><span>${scopeText || "回報時段"}</span><strong>${escapeHtml(blockLabel(block))}</strong></div>
+      <div class="row-between"><span>任務總長 ${task.estimate.minutes} 分鐘</span><span>${taskProgress(blocks)}</span></div>
+      <progress aria-label="已完成時段" value="${completed}" max="${Math.max(1,blocks.length)}"></progress></section>` :
+      `<div class="detail-pairs"><span>任務總長<strong>${task.estimate.minutes} 分鐘</strong></span><span>時段進度<strong>${taskProgress(blocks)}</strong></span></div>
+      ${scopeText ? `<p>${scopeText}</p>` : ""}`}
     ${detail ? `<p class="small muted">${escapeHtml(studentPlanText(task.pending_reason || task.reason))}・${escapeHtml(task.deadline)} 截止</p>
       ${blocks.map(b => `<button class="btn ${b === first ? "primary" : "secondary"}" data-action="api-detail" data-id="${escapeHtml(id)}" data-block="${escapeHtml(b.block_id)}">
         ${reportable(task, b) ? "回報" : statusText(b.status)}　${escapeHtml(blockLabel(b))}</button>`).join("")}
@@ -113,8 +129,10 @@ function apiTaskDialog(id, blockId, submitted = {}, whole = false) {
     ${state.needsRefresh ? '<button class="btn primary" data-action="api-latest">載入最新計畫</button>' : ""}
     ${block && block.status === "done" ? '<span class="status confirmed" role="status">這段已回報</span>' : ""}
     ${block && block.status === "cancelled" ? '<span class="status warning">這個時段已取消</span>' : ""}
-    ${!detail && reportable(task, block) ? `<form id="api-completion" class="stack"><label class="field">這次實際讀了幾分鐘？<input required type="number" name="actual_minutes" min="1" max="1440" step="1" value="${escapeHtml(submitted.actual_minutes ?? minutes)}"></label>
-      ${fields}<button type="submit" class="btn primary" data-id="${escapeHtml(id)}" data-block="${escapeHtml(blockId || "")}" data-action="api-report">確認已完成${block ? "這一段" : "整項任務"}</button></form>` : ""}
+    ${!detail && reportable(task, block) ? `<form id="api-completion" class="stack"><div class="field report-duration"><label for="actual-minutes">${whole ? "剩下的部分實際讀了幾分鐘？" : "這次實際讀了幾分鐘？"}</label>
+      <div class="minute-stepper"><button type="button" class="btn secondary" data-action="change-minutes" data-delta="-5" aria-label="減少五分鐘">−5</button><input id="actual-minutes" required type="number" name="actual_minutes" min="1" max="1440" step="1" value="${escapeHtml(submitted.actual_minutes ?? minutes)}"><button type="button" class="btn secondary" data-action="change-minutes" data-delta="5" aria-label="增加五分鐘">+5</button></div>
+      <small class="muted">${whole ? "已預填剩餘的預估時間" : "已預填這段的長度"}，可改為 1–1440 分鐘。</small></div>
+      ${fields}<div class="report-actions"><button type="button" class="btn secondary" data-action="close-modal">取消</button><button type="submit" class="btn primary" data-id="${escapeHtml(id)}" data-block="${escapeHtml(blockId || "")}" data-action="api-report">確認已完成${block ? "這一段" : "整項任務"}</button></div></form>` : ""}
     ${overdue ? `<div class="card warning stack"><strong>任務已逾期</strong><button class="btn secondary" data-action="api-skip" data-id="${escapeHtml(id)}">跳過任務</button>
       <label class="field">延後期限<input id="extend-date" type="date" value="${escapeHtml(submitted.deadline || "")}" required min="${dateInputValue()}" max="${escapeHtml(end || "")}"></label>
       <button class="btn secondary" data-action="api-extend" data-id="${escapeHtml(id)}">延後期限</button></div>` : ""}
@@ -133,17 +151,20 @@ function draftPanel() {
   if (!draft) return "";
   if (state.savedException) return `<section class="card warning stack"><h2>非常時期時段已儲存</h2>
     <button class="btn primary" data-action="draft-reschedule">再試重排</button></section>`;
-  const interval = d => `<p>${escapeHtml([d.from, d.to].filter(Boolean).join(" ～ "))}　需要 ${escapeHtml(d.required_minutes)} 分鐘，可用 ${escapeHtml(d.available_minutes)} 分鐘，缺 ${escapeHtml(d.missing_minutes)} 分鐘。</p>
-    <small>${escapeHtml((d.courses || []).map(c => courseName(c.course_key)).join("、"))} ${escapeHtml(studentPlanText(d.reason))}</small>`;
+  const interval = d => `<div class="draft-interval"><strong>${escapeHtml([d.from, d.to].filter(Boolean).join(" ～ "))}</strong>
+    <p>需要 ${escapeHtml(d.required_minutes)} 分鐘，可用 ${escapeHtml(d.available_minutes)} 分鐘，缺 ${escapeHtml(d.missing_minutes)} 分鐘。</p>
+    <small>${escapeHtml((d.courses || []).map(c => courseName(c.course_key)).join("、"))} ${escapeHtml(studentPlanText(d.reason))}</small></div>`;
   const gap = Math.max(draft.overall?.missing_minutes || 0, ...(draft.overall?.intervals || []).map(d => d.missing_minutes), ...draft.short_term.map(d => d.missing_minutes));
-  return `<section class="card warning stack"><h2 class="section-title">還差 ${gap} 分鐘，選擇怎麼安排</h2>
+  const shortages = draft.short_term || [];
+  return `<section class="draft-layout"><div class="stack"><section class="card warning stack"><span class="eyebrow">計畫草稿</span><h2 class="section-title">還差 ${gap} 分鐘，選擇怎麼安排</h2>
     ${draft.overall ? "<h3>整體時間不足</h3>" + interval(draft.overall) + (draft.overall.intervals || []).map(interval).join("") : ""}
-    ${(draft.short_term || []).map((d, i) => `<div><h3>短期時間不足</h3>${interval(d)}${d.suggestions?.add_time?.availability_rule
-      ? `<button class="btn secondary" data-action="exception-rule" data-index="${i}">設定非常時期時段</button>` : ""}</div>`).join("")}
-    ${planWarnings(draft.data_warnings, true)}
+    ${shortages.map(d => `<div class="draft-interval"><h3>短期時間不足</h3>${interval(d)}</div>`).join("")}</section>
+    ${planWarnings(draft.data_warnings, true)}</div><div class="card stack draft-decisions"><h3>怎麼處理？</h3>
+    ${shortages.map((d, i) => d.suggestions?.add_time?.availability_rule ? `<button class="btn secondary" data-action="exception-rule" data-index="${i}">設定非常時期時段${shortages.length > 1 ? "・" + escapeHtml(d.from) : ""}</button>` : "").join("")}
     <button class="btn secondary" data-action="back-availability">修改平常時段與偏好</button>
+    <button class="btn secondary" data-action="draft-accept">接受待排任務</button>
     <button class="btn primary" data-action="draft-reschedule">依目前設定重排草稿</button>
-    <button class="btn secondary" data-action="draft-accept">接受待排任務</button></section>`;
+    </div></section>`;
 }
 
 function weekComparison(usual, replacement) {
@@ -212,25 +233,52 @@ function apiToday() {
   const next = blocks.find(b => tasks.has(b.task_id) && reportable(tasks.get(b.task_id), b));
   const task = next && tasks.get(next.task_id);
   const done = blocks.filter(b => b.status === "done").length;
-  const hero = next ? `<section class="next-task-card"><span class="eyebrow">下一個讀書時段</span><div>
-    <div class="task-time">${escapeHtml(blockTime(next))}</div><div class="task-course">${escapeHtml(courseName(task.course_key))}</div>
-    <h2>${escapeHtml(studentPlanText(task.title))}</h2></div>
+  const segments = next ? taskBlocks(next.task_id).filter(b => b.status !== "cancelled") : [];
+  const hero = next ? `<section class="next-task-card"><div class="next-task-copy"><span class="eyebrow">下一個讀書時段</span>
+    <div class="task-time">${escapeHtml(next.start_time)}<span>–</span>${escapeHtml(next.end_time)}</div>
+    <h2>${escapeHtml(studentPlanText(task.title))}</h2><div class="next-task-meta"><span class="task-course">■ ${escapeHtml(courseName(task.course_key))}</span>
+    <span>第 ${segments.indexOf(next) + 1} / ${segments.length} 段・${minutesFromClock(next.end_time) - minutesFromClock(next.start_time)} 分鐘</span></div></div>
     <button class="btn primary" data-action="next-block" data-id="${escapeHtml(task.task_id)}" data-block="${escapeHtml(next.block_id)}">查看這段安排</button></section>`
-    : `<div class="empty-results">${state.historical ? "正在查看歷史計畫" : state.needsRefresh ? "請載入最新計畫，確認回報結果。" : blocks.length ? "今天沒有待回報的讀書時段了。" : "今天沒有安排讀書時段。"}</div>`;
+    : `<section class="dashboard-empty card ${done && done === blocks.length ? "success" : ""}">
+      <h2>${state.historical ? "正在查看歷史計畫" : state.needsRefresh ? "請載入最新計畫，確認回報結果。" : done && done === blocks.length ? "✓ 今天的讀書都回報完了" : blocks.length ? "今天沒有待回報的讀書時段了" : "今天沒有安排讀書時段"}</h2>
+      ${state.needsRefresh ? '<button class="btn primary" data-action="api-latest">載入最新計畫</button>' : '<button class="btn secondary" data-nav="calendar">查看每週計畫</button>'}</section>`;
   const items = blocks.map(b => {
     const task = tasks.get(b.task_id);
-    return { start: b.start_time, html: `<button class="agenda-row study" data-action="api-detail" data-id="${escapeHtml(b.task_id)}" data-block="${escapeHtml(b.block_id)}">
-      <span class="agenda-time">${escapeHtml(blockTime(b))}</span><span class="agenda-kind">讀書</span><span class="agenda-copy">
-      <strong>${escapeHtml(studentPlanText(task?.title || "讀書時段"))}</strong><small>${escapeHtml(courseName(task?.course_key))}</small></span>
-      <span class="agenda-status">${b.status === "done" ? '<span class="status confirmed" role="status">這段已回報</span>' : escapeHtml(statusText(b.status || "planned"))}</span></button>` };
+    return { start: b.start_time, html: `<button class="agenda-row study ${b === next ? "current" : ""}" data-action="api-detail" data-id="${escapeHtml(b.task_id)}" data-block="${escapeHtml(b.block_id)}">
+      <span class="agenda-time">${escapeHtml(b.start_time)}<span class="agenda-end">–${escapeHtml(b.end_time)}</span></span><span class="agenda-copy">
+      <strong>${escapeHtml(studentPlanText(task?.title || "讀書時段"))}</strong><small>● 讀書・${escapeHtml(courseName(task?.course_key))}</small></span>
+      <span class="agenda-status">${b.status === "done" ? '<span class="status confirmed" role="status">這段已回報</span>' : b === next ? "下一段" : escapeHtml(statusText(b.status || "planned"))}</span></button>` };
   });
   for (const item of dailyAgenda(currentDayKey()).filter(i => i.type === "course" || i.type === "custom")) {
     items.push({ start: item.time.split("–")[0], html: agendaRow(item) });
   }
-  return shell(`<section class="content stack-lg today-dashboard"><div class="today-heading"><div><h1 class="page-title"><span class="today-heading-desktop">今日安排</span><span class="today-heading-mobile">${escapeHtml(fullDateLabel())}</span></h1>
-    <p>今天已完成 ${done}／${blocks.length} 個讀書時段</p></div></div>
-    <div class="today-layout"><div class="stack-lg">${hero}${state.needsRefresh ? '<button class="btn primary" data-action="api-latest">載入最新計畫</button>' : ""}</div>
-    ${items.length ? `<section class="stack today-side"><h2 class="section-title">今日行程</h2><div class="daily-agenda">${items.sort((a,b) => a.start.localeCompare(b.start)).map(i => i.html).join("")}</div></section>` : ""}</div></section>`, fullDateLabel());
+  const counts = new Map();
+  for (const block of plan.schedule_blocks) {
+    if (block.status !== "cancelled") counts.set(block.date, (counts.get(block.date) || 0) + 1);
+  }
+  const week = currentWeekDays().map(day => {
+    const key = dateInputValue(day.date);
+    return `<div ${key === date ? 'aria-current="date"' : ""}><span>${day.label}</span><strong>${counts.get(key) || 0}</strong></div>`;
+  }).join("");
+  const assessments = selectedSections().flatMap(section => datedAssessments(section)
+    .filter(item => item.date >= date).map(item => ({ section, item })))
+    .sort((a, b) => a.item.date.localeCompare(b.item.date)).slice(0, 3);
+  const upcoming = assessments.map(({ section, item }) => {
+    const due = parseDateInput(item.date);
+    if (!due) return "";
+    return `<div class="upcoming-item"><time datetime="${escapeHtml(item.date)}"><small>${due.getMonth() + 1} 月</small><strong>${due.getDate()}</strong></time>
+      <div><strong>${escapeHtml(item.title || "評量")}</strong><small>${escapeHtml(section.name)}${item.weight == null ? "" : "・" + escapeHtml(item.weight) + "%"}</small></div></div>`;
+  }).join("");
+  return shell(`<section class="content today-dashboard today-layout"><div class="today-main stack-lg">
+    <header class="today-heading"><div><span class="eyebrow"><span class="today-heading-desktop">${escapeHtml(fullDateLabel())}</span><span class="today-heading-mobile">今日</span></span>
+      <h1 class="page-title"><span class="today-heading-desktop">今日安排</span><span class="today-heading-mobile">${escapeHtml(fullDateLabel())}</span></h1></div>
+      <div class="today-count"><span aria-hidden="true" class="mini-progress"><span style="width:${blocks.length ? 100 * done / blocks.length : 0}%"></span></span>
+        <strong>${done} / ${blocks.length} 段<span class="today-heading-desktop">完成</span></strong><small>今天已完成</small></div></header>${hero}
+    <section class="stack"><header class="row-between"><h2 class="section-title">今日行程</h2><small>${items.length} 項・依時間排序</small></header>
+      ${items.length ? `<div class="daily-agenda">${items.sort((a,b) => a.start.localeCompare(b.start)).map(i => i.html).join("")}</div>` : '<p class="card muted">今天沒有上課或固定行程。</p>'}</section></div>
+    <aside class="today-side stack"><section class="card stack"><header class="row-between"><h2 class="section-title">本週</h2><button class="btn ghost" data-nav="calendar">看週表</button></header>
+      <div class="today-week">${week}</div><small>數字代表當天的讀書段數</small></section>
+      <section class="card stack"><h2 class="section-title">即將到來的評量</h2>${upcoming || "<small>目前沒有已定日期的評量。</small>"}</section></aside></section>`, "今日安排");
 }
 
 function apiProgress() {
@@ -238,27 +286,37 @@ function apiProgress() {
   const done = tasks.filter(t => t.status === "done").length;
   const blocks = schedule_blocks.filter(b => b.status !== "cancelled");
   const minutes = tasks.flatMap(t => t.completions || []).reduce((sum, c) => sum + c.actual_minutes, 0);
-  return shell(`<section class="content stack-lg"><div class="row-between"><h1 class="page-title">學習進度</h1><button type="button" class="btn secondary progress-medals-link" data-nav="medals">獎牌</button></div>
+  const metrics = MedalProgress.summarize(MedalProgress.update());
+  const scope = state.plan.schedule.scope;
+  return shell(`<section class="content progress-page"><div class="stack-lg">
+    <header class="row-between"><div><div class="eyebrow">${escapeHtml(scope.from)} – ${escapeHtml(scope.to)}</div>
+    <h1 class="page-title">學習進度</h1></div><button type="button" class="btn secondary progress-medals-link" data-nav="medals">獎牌</button></header>
     <section class="review-metrics"><div class="metric-card"><span>已完成任務</span><strong>${done}／${tasks.length} 項</strong>
     <div class="mini-progress"><span style="width:${tasks.length ? done / tasks.length * 100 : 0}%"></span></div></div>
     <div class="metric-card"><span>已完成時段</span><strong>${blocks.filter(b => b.status === "done").length}／${blocks.length} 段</strong></div>
     <div class="metric-card"><span>已回報的實際時間</span><strong>${minutes} 分鐘</strong></div></section>
-    <section class="card stack"><h2 class="section-title">全部任務</h2>
-    ${tasks.map(apiTaskCard).join("") || '<div class="empty-results">目前沒有讀書任務。</div>'}</section></section>`, "進度");
+    <section class="progress-tasks card stack"><h2 class="section-title">全部任務</h2>
+    ${tasks.length ? '<div class="progress-task-head" aria-hidden="true"><span>時間</span><span>任務</span><span>預估</span><span>時段</span><span>狀態</span></div>' + tasks.map(task => apiTaskCard(task, true)).join("") : '<div class="dashboard-empty"><h2>還沒有任務</h2><p>產生計畫後，就能在這裡查看任務和回報進度。</p><button class="btn primary" data-action="plan-scope">確認規劃範圍</button></div>'}</section></div>
+    <aside class="progress-medals card stack"><header class="row-between"><h2 class="section-title">獎牌</h2><button class="btn ghost" data-nav="medals">查看全部 6 枚</button></header>
+      <div class="progress-medal"><span class="medal-icon medal-tier-0" aria-hidden="true"></span><div><strong>日日報到</strong><small>目前連續 ${metrics.streak} 天</small></div></div>
+      <div class="progress-medal"><span class="medal-icon medal-icon-0" aria-hidden="true"></span><div><strong>今日事今日畢</strong><small>累積完成 ${metrics.full} 天</small></div></div>
+      <div class="progress-medal"><span class="medal-icon medal-icon-2" aria-hidden="true"></span><div><strong>三科兼顧</strong><small>同日完成三科共 ${metrics.subjects} 天</small></div></div>
+    </aside></section>`, "進度");
 }
 
 function planToolbar() {
-  if (state.historical || state.needsRefresh) return `<div class="card row-between"><strong>${state.historical ? "歷史版本" : "需要更新計畫"}</strong>
-    <button class="btn primary" data-action="api-latest">載入最新計畫</button></div>`;
+  if (state.historical || state.needsRefresh) return { controls: "", notice: `<div class="card row-between"><strong>${state.historical ? "歷史版本" : "需要更新計畫"}</strong>
+    <button class="btn primary" data-action="api-latest">載入最新計畫</button></div>` };
   const reasons = rescheduleReasons();
   const adjust = '<button class="btn secondary" data-action="api-adjust">重排剩餘任務</button>';
-  return `<details class="card" data-plan-tools ${state.planToolsOpen ? "open" : ""}><summary>計畫管理</summary><div class="stack">
-    <div class="row"><button class="btn secondary" data-action="api-history">計畫歷史</button>
-    <button class="btn secondary" data-action="api-missed">檢查漏做</button></div>
+  const controls = `<details class="card" data-plan-tools ${state.planToolsOpen ? "open" : ""}><summary>計畫管理</summary><div class="stack">
+    <button class="btn secondary" data-action="api-missed">檢查漏做</button>
     ${reasons.length ? "" : adjust}
     ${state.missedMessage ? `<p class="small" role="status">${escapeHtml(state.missedMessage)}</p>` : ""}
-    </div></details>${reasons.length ? `<section class="card soft stack"><strong>建議更新計畫</strong>
-      <ul>${reasons.map(r => `<li>${escapeHtml(studentPlanText(r))}</li>`).join("")}</ul>${adjust}</section>` : ""}`;
+    </div></details>`;
+  const notice = reasons.length ? `<section class="card soft stack"><strong>建議更新計畫</strong>
+    <ul>${reasons.map(r => `<li>${escapeHtml(studentPlanText(r))}</li>`).join("")}</ul>${adjust}</section>` : "";
+  return { controls, notice };
 }
 
 const historyTime = new Intl.DateTimeFormat("zh-TW", { timeZone: "Asia/Taipei", year: "numeric", month: "numeric",
@@ -460,12 +518,16 @@ function medalsPage() {
       <p>銅／銀／金門檻　${goals.join("／")} ${unit}</p><p>${rule}</p>${index === 0 ? `<ul class="medal-days">${days || "<li>目前還沒有每日紀錄。</li>"}</ul>` : ""}
     </details>`;
   }).join("");
-  return shell(`<section class="content stack-lg">
-    <div><h1 class="page-title">獎牌</h1><p class="muted">你的每一分努力都值得被看見</p></div>
-    <div class="medal-grid">${cards}<details class="card medal-card">
+  const earned = badges.filter(([, amount, goals]) => amount >= goals[0]).length + Number(level >= 0);
+  const underway = badges.filter(([, amount, goals]) => amount > 0 && amount < goals[0]).length + Number(metrics.longest > 0 && level < 0);
+  const visits = MedalProgress.update().visits || {};
+  return shell(`<section class="content stack-lg medals-page">
+    <button class="back-link medal-back" data-nav="progress">‹ 進度</button><header><h1 class="page-title">獎牌</h1><p class="muted">已獲得 ${earned} 枚・進行中 ${underway} 枚</p></header>
+    <div class="medals-layout"><div class="medal-grid">${cards}</div><details open class="card medal-card streak-card">
       <summary><span aria-hidden="true" class="medal-icon medal-tier-${Math.max(level, 0)}${level < 0 ? " locked" : ""}"></span>
         <strong>日日報到</strong><span>${level < 0 ? "未解鎖" : levels[level][1]}・目前連續 ${metrics.streak.toLocaleString("zh-TW")} 天</span></summary>
       <p>每天打開就算一天。最長紀錄 ${metrics.longest.toLocaleString("zh-TW")} 天${next ? `，下一階 ${next[0].toLocaleString("zh-TW")} 天` : ""}。</p>
       <p>連續報到門檻　${levels.map(([threshold]) => threshold.toLocaleString("zh-TW")).join("／")} 天</p>
+      <div class="today-week" aria-label="本週報到紀錄">${currentWeekDays().map(day => `<div><span>${day.label}</span><strong aria-label="${visits[dateInputValue(day.date)] ? "已報到" : "尚未報到"}">${visits[dateInputValue(day.date)] ? "✓" : "–"}</strong></div>`).join("")}</div>
     </details></div></section>`, "獎牌");
 }
