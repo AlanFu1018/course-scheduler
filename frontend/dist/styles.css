@@ -1425,7 +1425,9 @@ html[data-view-mode="desktop"] .dashboard-profile {
   border-radius: 14px;
   background: rgba(255,255,255,.07);
 }
-html[data-view-mode="desktop"] .dashboard-profile > span {
+html[data-view-mode="desktop"] button.dashboard-profile { color: inherit; text-align: start; cursor: pointer; }
+html[data-view-mode="desktop"] button.dashboard-profile:hover { background: rgba(255,255,255,.13); }
+html[data-view-mode="desktop"] .dashboard-profile > span[aria-hidden] {
   width: 40px;
   height: 40px;
   display: grid;
@@ -1435,7 +1437,7 @@ html[data-view-mode="desktop"] .dashboard-profile > span {
   color: #174f88;
   font-weight: 800;
 }
-html[data-view-mode="desktop"] .dashboard-profile > div { min-width: 0; display: grid; gap: 3px; }
+html[data-view-mode="desktop"] .dashboard-profile-info { min-width: 0; display: grid; gap: 3px; }
 html[data-view-mode="desktop"] .dashboard-profile strong,
 html[data-view-mode="desktop"] .dashboard-profile small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 html[data-view-mode="desktop"] .dashboard-profile strong { font-size: 14px; }
@@ -1598,18 +1600,24 @@ html[data-view-mode="desktop"] .sidebar-drawer {
   overflow: hidden;
   pointer-events: none;
 }
-html[data-view-mode="desktop"] .sidebar-rail {
-  position: relative;
-  z-index: 3;
+html[data-view-mode="desktop"] .sidebar-drawer::before {
+  content: "›" / "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 1;
   display: grid;
   place-items: center;
   width: var(--sidebar-rail-width);
-  height: 100%;
-  pointer-events: auto;
   background: linear-gradient(transparent var(--sidebar-header-height), #133b67 var(--sidebar-header-height));
   color: #c7dbef;
   font-size: 20px;
-  cursor: default;
+}
+html[data-view-mode="desktop"] .sidebar-rail {
+  position: relative;
+  z-index: 3;
+  width: var(--sidebar-rail-width);
+  height: 100%;
+  pointer-events: auto;
 }
 html[data-view-mode="desktop"] .sidebar-rail:focus-visible {
   outline: 2px solid #c7dbef;
@@ -1657,7 +1665,7 @@ html[data-view-mode="desktop"] :is(.setup-frame, .dashboard-frame) .topbar {
   padding-inline-start: calc(var(--sidebar-panel-width) + 20px);
 }
 
-html[data-view-mode="desktop"] .dashboard-frame:has(.today-dashboard) .topbar {
+html[data-view-mode="desktop"] .app-frame:has(.today-dashboard, .timetable-page, .profile-page) .topbar {
   padding-inline-start: calc(var(--sidebar-panel-width) - 32px);
 }
 

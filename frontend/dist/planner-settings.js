@@ -389,8 +389,8 @@ async function persistStudySettings(step, page) {
   state.busyDates = null;
 }
 
-function accountFields() {
-  return `<details class="card account-card"><summary>帳號</summary><form id="account-form" class="stack">
+function accountFields(expanded = false) {
+  return `<details class="card account-card" ${expanded ? "open" : ""}><summary>帳號</summary><form id="account-form" class="stack">
     <button type="button" class="btn secondary" data-action="copy-account">複製我的帳號代碼</button><p class="small muted" data-copy-status role="status"></p>
     <label class="field">切換到另一個帳號<input id="switch-id" type="password" autocomplete="off" placeholder="貼上帳號代碼"></label>
     <button type="submit" class="btn secondary" data-action="switch-account">切換帳號</button>

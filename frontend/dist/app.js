@@ -232,17 +232,21 @@ function setupSidebar() {
     [3, 4, "學習狀況", "共用與各科條件"],
     [4, 5, "確認規劃範圍", "日期與課程"],
   ];
-  return `<aside class="setup-sidebar"><div class="sidebar-label">設定流程</div><nav class="setup-steps" aria-label="設定流程">${steps.map(([stage, target, label, description]) => {
+  return `<aside class="setup-sidebar">${state.profile.nickname.trim() ? sidebarProfile() : ""}<div class="sidebar-label">設定流程</div><nav class="setup-steps" aria-label="設定流程">${steps.map(([stage, target, label, description]) => {
     const locked = stage > state.highestSetupStage;
     const active = stage === current;
     return `<button type="button" class="setup-step ${active ? "active" : ""} ${stage < current || (!locked && !active) ? "complete" : ""}" data-action="goto-setup-step" data-setup-target="${target}" data-stage="${stage}" ${locked ? "disabled" : ""} ${active ? `aria-current="step"` : ""}><span class="setup-step-number">${stage}</span><span><strong>${label}</strong><small>${description}</small></span></button>`;
   }).join("")}</nav><div class="sidebar-note">已完成的步驟可以返回修改，尚未完成的步驟會保持鎖定。</div></aside>`;
 }
 
-function dashboardSidebar() {
-  if (!state.setupComplete) return "";
+function sidebarProfile() {
   const nickname = state.profile.nickname || "中央學生";
   const schoolAndGrade = `${state.profile.school === "ncu" ? "國立中央大學" : "其他學校"}${state.profile.grade ? `・${state.profile.grade}` : ""}`;
+  return `<button type="button" class="dashboard-profile" data-action="open-account" aria-haspopup="dialog"><span aria-hidden="true">${escapeHtml(nickname).slice(0, 1)}</span><span class="dashboard-profile-info"><strong>${escapeHtml(nickname)}</strong><small>${escapeHtml(schoolAndGrade)}</small></span></button>`;
+}
+
+function dashboardSidebar() {
+  if (!state.setupComplete) return "";
   const items = [
     ["today", "今日"],
     ["calendar", "計畫"],
@@ -252,7 +256,7 @@ function dashboardSidebar() {
   ];
   return `
     <aside class="dashboard-sidebar">
-      <div class="dashboard-profile"><span>${escapeHtml(nickname).slice(0, 1)}</span><div><strong>${escapeHtml(nickname)}</strong><small>${escapeHtml(schoolAndGrade)}</small></div></div>
+      ${sidebarProfile()}
       <div class="sidebar-label">主要功能</div>
       <nav class="dashboard-nav" aria-label="桌面版主要導覽">
         ${items.map(([route, label]) => `<button type="button" class="dashboard-nav-item ${state.route === route ? "active" : ""}" data-nav="${route}" ${state.route === route ? `aria-current="page"` : ""}>${label}</button>`).join("")}
@@ -272,7 +276,7 @@ function shell(content, title = "", action = "") {
   const setup = setupSidebar();
   const dashboard = dashboardSidebar();
   const frameClass = setup ? "setup-frame" : dashboard ? "dashboard-frame" : "";
-  return `<div class="app-frame ${frameClass}">${frameClass ? `<div class="sidebar-drawer"><div class="sidebar-rail" tabindex="0" aria-label="展開側邊欄"><span aria-hidden="true">›</span></div>${sidebarBrand()}${setup || dashboard}</div>` : ""}<div class="shell"><div class="shell-mist" aria-hidden="true"></div>${topbar(title, action)}${content}${nav()}</div></div>${state.toast ? `<div class="toast" role="status">${escapeHtml(state.toast)}</div>` : ""}`;
+  return `<div class="app-frame ${frameClass}">${frameClass ? `<div class="sidebar-drawer"><div class="sidebar-rail" tabindex="0" aria-label="展開側邊欄"></div>${sidebarBrand()}${setup || dashboard}</div>` : ""}<div class="shell"><div class="shell-mist" aria-hidden="true"></div>${topbar(title, action)}${content}${nav()}</div></div>${state.toast ? `<div class="toast" role="status">${escapeHtml(state.toast)}</div>` : ""}`;
 }
 
 function setupProgress(step) {
@@ -327,7 +331,7 @@ function onboarding() {
       <p class="profile-error" role="alert" hidden></p>
       <button class="btn primary block" type="submit" data-action="profile-next" disabled>下一步，填寫課表</button>
     </form>
-  </section>`, "基本資料");
+  </section>`, fullDateLabel());
 }
 
 function scheduleGrid(rows, label, gridClass = "") {
@@ -354,7 +358,7 @@ function timetablePage() {
     </dialog>
     <div class="timetable-workspace">${scheduleGrid(rows, "每週課表")}
     <aside class="timetable-actions"><div class="desktop-activity-panel"><section id="timetable-activities" aria-label="其他行程">${customActivityForm()}</section></div><div class="desktop-action-summary"><strong>課表設定</strong><span>確認課程與固定行程後，再設定各科讀書條件。</span></div><button class="btn primary block" data-action="timetable-next">確認課表，繼續</button><button class="btn secondary block" data-action="back-profile">返回基本資料</button></aside></div>
-  </section>`, "填寫課表");
+  </section>`, fullDateLabel());
 }
 
 function scheduleItem(value) {
@@ -1049,6 +1053,13 @@ function coursesPage() {
   return shell(`<section class="content stack-lg courses-page"><div class="row-between"><div><div class="eyebrow">課程中心</div><h1 class="page-title">本學期課程</h1><p class="muted">集中查看評量、學習條件與任務。</p></div><button class="btn primary" data-action="add-another">調整課表</button></div><div class="course-overview-grid">${cards}</div></section>`, "課程");
 }
 
+function accountModal() {
+  return `<dialog class="modal-backdrop" aria-modal="true"><section class="modal stack-lg settings-modal">
+    <div class="row-between"><h2 class="section-title">帳號管理</h2><button class="btn ghost small-btn" data-action="close-modal">關閉</button></div>
+    ${accountFields(true)}
+  </section></dialog>`;
+}
+
 function settingsModal() {
   return `<dialog class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settings-title"><section class="modal stack-lg settings-modal"><div class="row-between"><div><div class="eyebrow">設定</div><h2 id="settings-title" class="page-title">調整你的規劃資料</h2></div><button class="btn ghost small-btn" data-action="close-modal">關閉</button></div>
     <div class="settings-links"><button type="button" data-action="settings-profile"><span><strong>基本資料</strong><small>學校、年級與學期日期</small></span><span>修改</span></button>${state.setupComplete || state.highestSetupStage >= 2 ? `<button type="button" data-action="settings-timetable"><span><strong>課表與生活行程</strong><small>課程、打工、運動等固定時間</small></span><span>修改</span></button>` : ""}${state.setupComplete || state.highestSetupStage >= 3 ? `<button type="button" data-action="settings-learning"><span><strong>學習偏好</strong><small>共用讀書設定與各科熟悉度、難度、目標</small></span><span>修改</span></button>` : ""}</div>
@@ -1730,6 +1741,7 @@ function handleActionButton(actionButton) {
       status.textContent = "已複製帳號代碼。";
     },
     "open-settings": () => openDynamicModal(settingsModal()),
+    "open-account": () => openDynamicModal(accountModal()),
     "open-reset-planner": () => openDynamicModal(resetPlannerModal()),
     "confirm-reset-planner": () => {
       localStorage.removeItem(preferenceKey());
@@ -2137,7 +2149,7 @@ document.addEventListener("keydown", (event) => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=117", { updateViaCache: "none" })
+    navigator.serviceWorker.register("./sw.js?v=125", { updateViaCache: "none" })
       .then(registration => registration.update())
       .catch(() => {});
   });
