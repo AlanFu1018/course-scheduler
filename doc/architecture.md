@@ -58,7 +58,7 @@ flowchart TB
     H[(".planning-checkpoints.sqlite")]
     N["NCU · cis.ncu.edu.tw"]
     G["Groq"]
-    M["Gemini"]
+    M["Gemini / Groq"]
 
     R -->|"GET /api/v1/analyses · PUT /api/v1/user-courses"| W
     W -->|"search_courses · analysis_for · save_course"| P
@@ -82,8 +82,8 @@ flowchart TB
     Src -->|"load 讀取 users、courses、user_course_states"| Y
     Src -->|"validateUser · validateCourses"| Data
     S -->|"generateInitialPlan · planFromDraft"| Pl
-    Pl -->|"GeminiLlmService.generate"| Llm
-    Llm -->|"GeminiLlmService.request"| M
+    Pl -->|"LlmService.generate"| Llm
+    Llm -->|"generateContent / chat completions"| M
     Pl -->|"estimateBasis · estimatedMinutes"| Est
     Pl -->|"availableDays"| Av
     Pl -->|"assessShortfall"| Sh
@@ -184,7 +184,7 @@ sequenceDiagram
 
 ### B. 產生初次計畫
 
-Gemini 產生逐週重點與任務，Node 計算可用時間、檢查缺口並安排時段。時間不足時，草稿保留任務供使用者決定。
+模型產生逐週重點與任務，Node 計算可用時間、檢查缺口並安排時段。時間不足時，草稿保留任務供使用者決定。
 
 ```mermaid
 sequenceDiagram
@@ -195,7 +195,7 @@ sequenceDiagram
     participant C as checkpoints.ts
     participant P as planner.ts
     participant L as llm.ts
-    participant G as Gemini
+    participant G as Gemini / Groq
     participant T as 排程函式
     participant H as plan-history.ts
 
@@ -211,8 +211,8 @@ sequenceDiagram
         P->>C: run.step（讀 planning_steps）
         opt 該步驟尚未保存
             C->>P: compute 回呼執行 generateValidated
-            P->>L: GeminiLlmService.generate（提示與 JSON schema）
-            L->>G: GeminiLlmService.request 呼叫 generateContent
+            P->>L: LlmService.generate（提示與 JSON schema）
+            L->>G: 依 PLANNER_LLM 呼叫 generateContent 或 chat completions
             P->>P: generateValidated（驗證失敗可要求修正一次）
             C->>C: step（保存通過驗證的結果）
         end

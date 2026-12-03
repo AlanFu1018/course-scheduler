@@ -11,14 +11,16 @@
 | 維護方 | 寫入邊界與調整入口 | 依據 |
 |---|---|---|
 | Ryan · `syllabus_extracting/` | Python／Groq 擷取、課綱覆核頁、帳號與個人課程 SQLite、推估與排程資格。PWA 透過 Ryan 的 API 建帳號、存課、改偏好。 | `syllabus_extracting/web.py:62–89,109–122`、`syllabus_extracting/personal_course.py:159–184,320–358`、`syllabus_extracting/course_preparation.py:404–447` |
-| 排程器 · `src/` | Node／TypeScript，Gemini 做初排與單科任務生成。唯讀課綱庫，自己管理計畫版本、草稿、學習速度與章節掌握度，回報在同一筆交易更新。 | `src/server.ts:126–156,190–218,346–359`、`src/plan-history.ts:17–33`、`src/feedback-routes.ts:71–100,160` |
+| 排程器 · `src/` | Node／TypeScript，AI 做初排與單科任務生成。唯讀課綱庫，自己管理計畫版本、草稿、學習速度與章節掌握度，回報在同一筆交易更新。 | `src/server.ts:126–156,190–218,346–359`、`src/plan-history.ts:17–33`、`src/feedback-routes.ts:71–100,160` |
 | PWA · `frontend/dist/` | 瀏覽器畫面、輸入、互動、中文回饋、服務呼叫及資產快取；瀏覽器驗收在 `frontend/test/`。JS 與 CSS 直接供檔，沒有編譯步驟。 | `frontend/dist/index.html:10–21`、`src/server.ts:101–112`、`package.json:8–15` |
 
 以下單列的前端檔名（如 `app.js:1403`、`styles.css:160`）都相對於 `frontend/dist/`；其他路徑皆相對於 repo 根目錄。行號對應這次交付的工作樹。
 
 ## 2. 如何執行與更新快取
 
-在 repo 根目錄準備 Node.js 24 以上、Python 3.10 以上，執行 `npm install`。若沒有 `.env`，從 `.env.example` 複製。首次擷取課綱用 `GROQ_API_KEY`，初排與單科重產用 `GEMINI_API_KEY`。其餘設定名稱為 `GEMINI_MODEL`、`SYLLABUS_DB_PATH`、舊庫用的 `PLANNING_DB_PATH`、`PORT`、`NCU_PLANNER_PORT`、`SYLLABUS_SERVICE_URL`。金鑰只填本機環境檔。依據見 `.env.example:1–18`、`package.json:5–15`、`scripts/dev.mjs:42–69`、`src/server.ts:81–84,203–207`。
+在 repo 根目錄準備 Node.js 24 以上、Python 3.10 以上，執行 `npm install`。若沒有 `.env`，從 `.env.example` 複製。課綱擷取用 `GROQ_API_KEY`。初排與單科重產共用 `config/llm.yaml`（可用 `LLM_CONFIG_PATH` 指定其他檔案）。預設 `auto` 按清單先試 Gemini 再試 Groq，略過停用或缺少金鑰的供應商。金鑰 `GEMINI_API_KEY`、`GROQ_API_KEY` 只填本機環境檔。
+
+`PLANNER_LLM`、`GEMINI_MODEL`、`GROQ_MODEL` 優先於 YAML。找不到設定檔時套用內建預設。變更後重啟 Node，從啟動訊息確認順序與模型。其餘環境設定為 `SYLLABUS_DB_PATH`、舊庫用的 `PLANNING_DB_PATH`、`PORT`、`NCU_PLANNER_PORT`、`SYLLABUS_SERVICE_URL`。
 
 執行 **`npm run dev`**，開啟 **`http://127.0.0.1:3000/planner/`**。Node 與 Python 由同一腳本啟停，Ctrl+C 一起結束。有設 Groq key 時，腳本會把 `.local/python-packages/<Python cache_tag>` 放進子程序的 `PYTHONPATH`；若仍無法匯入 `groq` 才呼叫該 Python 的 pip 安裝至此。`npm start` 單獨啟動 Node。依據見 `package.json:8–12`、`scripts/dev.mjs:9–24,51–79`。
 
@@ -106,14 +108,14 @@
 | `GET /api/plans` | `{user_id}` → `[{plan_id,created_at,from,to}]`，由新到舊，沒有則 `[]`。 | `src/plan-history.ts:67–70`、`planner-views.js:259–269` |
 | `GET /api/plans/{plan_id}` | `{user_id}` → 該帳號的指定計畫，找不到回 404。PWA 標記歷史版並開週表。 | `src/server.ts:300–317`、`app.js:1614–1619`、`planner-workflow.js:59–60` |
 | `POST /api/plans/latest/adjust` | `{user_id,trigger,trigger_ref}` → 計畫或草稿。普通重排沿用現有任務；無回報提示時送 `user_adjust,null`。 | `planner-workflow.js:53–56`、`src/server.ts:219–236` |
-| `POST /api/plans/latest/regenerate-course` | `{user_id,course_key}` → 計畫或草稿。只替這門課剩餘期間呼叫 Gemini，帶入已完成項目。 | `app.js:1601–1605`、`src/server.ts:190–211,228–236` |
+| `POST /api/plans/latest/regenerate-course` | `{user_id,course_key}` → 計畫或草稿。只替這門課剩餘期間呼叫 AI，帶入已完成項目。 | `app.js:1601–1605`、`src/server.ts:190–211,228–236` |
 | `POST /api/plans/drafts/{draft_id}/decision` | `{user_id,action}` → 計畫或草稿。`reschedule` 讀目前設定再排，`accept_pending` 接受部分任務待排；草稿失效 404／409 時重讀 latest。 | `app.js:1620–1621`、`planner-workflow.js:39–50`、`src/server.ts:165–185,213–236` |
 | `POST /api/tasks/{task_id}/completions` | `{user_id,actual_minutes,difficulty,understanding,block_id?}` → `{task,review_task,user_course,reschedule}`。PWA 送實際分鐘 1–1440、兩項評分各 1–5；逐段必帶所點的 block_id，整項確認才省略。 | `planner-views.js:86–112`、`planner-workflow.js:59–69`、`src/feedback.ts:55–85,96–125`、`src/feedback-routes.ts:71–100` |
 | `POST /api/plans/latest/missed` | `{user_id}` → `{missed_blocks,missed_tasks,reschedule}`，陣列是此次標記的 ID。UI 依重排建議更新提示。 | `planner-workflow.js:75–88`、`src/feedback-routes.ts:103–114` |
 | `POST /api/tasks/{task_id}/skip` | `{user_id}` → 更新的任務本體，狀態 `skipped`；釋出尚未開始的 planned 段。PWA 由逾期任務詳情進入。 | `planner-views.js:92–94,113–115`、`planner-workflow.js:70–81`、`src/server.ts:269–288` |
 | `POST /api/tasks/{task_id}/extend` | `{user_id,deadline}` → 更新的任務本體，狀態 `pending`。限已過期限的 missed 任務，新期限介於當地今天與課程結束日，之後可重排。 | `planner-views.js:113–115`、`planner-workflow.js:70–88`、`src/server.ts:259–268,285–288` |
 
-**錯誤如何呈現。** JSON 錯誤取 `{error}`。現行 Python GET／PUT 的欄位驗證與 Node 的 `RequestError` 回 **400**。**422** 是代理測試刻意注入的上游回應，代理會透傳；沒有「欄位錯誤一律等 422」這項契約。403 查 Host／Origin 或 Python PUT 的 JSON 類型。404 可代表指定版本、任務或草稿不存在。429／503、網路逾時或 5xx 應保留輸入並原位提示重試；代理無法連 Python 回 502，缺 Gemini key 的初排回 503。見 `syllabus_extracting/web.py:90–106,123–128`、`src/errors.ts:16–22`、`src/server.ts:81–96,171–183,245–252`、`src/syllabus-proxy.ts:18–30`、`test/syllabus-proxy.test.ts:22,41`、`planner-workflow.js:249–261,344–354`。
+**錯誤如何呈現。** JSON 錯誤取 `{error}`。現行 Python GET／PUT 的欄位驗證與 Node 的 `RequestError` 回 **400**。**422** 是代理測試刻意注入的上游回應，代理會透傳；沒有「欄位錯誤一律等 422」這項契約。403 查 Host／Origin 或 Python PUT 的 JSON 類型。404 可代表指定版本、任務或草稿不存在。429／503、網路逾時或 5xx 應保留輸入並原位提示重試；代理無法連 Python 回 502，缺少所選模型金鑰時，初排回 503。見 `syllabus_extracting/web.py:90–106,123–128`、`src/errors.ts:16–22`、`src/server.ts:81–96,171–183,245–252`、`src/syllabus-proxy.ts:18–30`、`test/syllabus-proxy.test.ts:22,41`、`planner-workflow.js:249–261,344–354`。
 
 **409 要依操作辨識。** 已回報段重送的精確訊息是「這段已回報過」，重讀 latest 並提示已完成；整項重送、帳號版本衝突、已有規劃進行中、草稿原版已被取代，各有自己的處理。回報若在途中斷線，先重讀確認，讀失敗就保持 `needsRefresh`，避免重複認列分鐘。服務中斷顯示原位錯誤或啟動畫面的「重新載入」。正式畫面沒有 mock／demo 備援。見 `src/feedback.ts:96–103`、`src/server.ts:130–132,219–222`、`syllabus_extracting/user_state.py:255–259`、`planner-workflow.js:39–49,77–108,203–225`、`app.js:1406–1412`。
 
@@ -200,6 +202,6 @@
 - **舊畫面先查版本與來源。** 檢查是否開在 Node 的 `/planner/`，是否漏升某一個 URL，是否仍由舊 SW 控制。新 JS 檔也要加入 Node 的 `plannerAssets` 才能從 3000 正常載入。其他來源或只開靜態 HTML 無法提供整套同源 API。見 `src/server.ts:39–46,92–116`、`planner-api.js:3–7`、`sw.js:1–7,21–27`。
 - **Windows 路徑與記憶體。** 從 repo 根目錄執行指令，空白路徑加引號；dev 會找 `python`、`py -3`、`python3`，但整合測試支援程式直接啟動 `python`，E2E 也固定了 Edge 執行檔位置。低記憶體環境避免同時開多個 Codex／Edge 或並跑三套測試；先確認環境符合再跑第 6 節。見 `scripts/dev.mjs:42–48,62–67`、`test/support/release.mjs:19–29`、`frontend/test/browser.mjs:10–25`、`doc/report-2026-12-02.md:5–7`。
 - **課程資料只有一個維護入口。** UI 將修改交給 Ryan 的 API，讓服務保存人工覆核值、重新計算 `readiness`；排程器依此略過不可排課，缺舊欄位時提供重審提示。UI 要從 planning-input 重讀可排清單。已成功 PUT、重讀失敗時，只重試讀取；已有 `committed` 分支可沿用。見 `syllabus_extracting/personal_course.py:320–358`、`syllabus_extracting/course_preparation.py:404–447`、`src/syllabus-source.ts:40–59`、`app.js:1261–1265,1294–1298,1319–1332`。
-- **同一任務可以跨多段。** 依照 server 的 task_id／block_id 串接畫面。回報後以 latest 同步；要重排剩餘任務就走 adjust，重新初排會踏入 Gemini 的產生流程。資料快照、日期覆寫及隱藏時段都需能往返儲存。見 `planner-workflow.js:53–69,100–108`、`src/server.ts:139–149,223–236`、`frontend/test/step3.spec.js:65–68,107–116`。
+- **同一任務可以跨多段。** 依照 server 的 task_id／block_id 串接畫面。回報後以 latest 同步；要重排剩餘任務就走 adjust，重新初排會呼叫 AI 產生任務。資料快照、日期覆寫及隱藏時段都需能往返儲存。見 `planner-workflow.js:53–69,100–108`、`src/server.ts:139–149,223–236`、`frontend/test/step3.spec.js:65–68,107–116`。
 
 延伸閱讀：啟動與操作見[前端說明](../frontend/README.md)，模型介面見[分析引擎說明](../frontend/ANALYSIS_ENGINE.md)，完整排程資料形狀見[介面規格](interface.md)。[架構圖](architecture.md) 的更新註記在 `doc/architecture.md:5–10`，讀舊圖時以該段與現行路由為準；更早的「服務中斷切 mock」與「瀏覽器測試尚未完成」分別由 `planner-workflow.js:203–225` 與 `frontend/test/workflow.spec.js:7–17` 等現行實作取代。

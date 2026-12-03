@@ -15,7 +15,7 @@
                                                        |
                                        合併計畫庫的學習結果、校驗、記憶體內補值、資料警告
                                                        |
-                      Gemini 逐週重點 -> 每兩週拆任務 -> 程式算估時與容量
+                      AI 逐週重點 -> 每兩週拆任務 -> 程式算估時與容量
                                                        |
                      時間不足 -> 儲存草稿 -> 使用者決定 --+
                                                        v
@@ -60,9 +60,9 @@
 
 ### 從週重點到任務
 
-`generateInitialPlan` 選擇啟用且日期與範圍交集的課，排除最晚任務期限已早於起日的評量。以週一為界切週，首尾截在所選範圍內。Gemini 先依整段課程、週進度及個人狀態產生每週重點，程式為重點編 ID；再以兩個有課的日曆週為一批產生任務。每批提供重點、先前任務摘要及各評量最晚期限。可用分鐘、行事曆訂閱網址與個人行事曆事件不在這兩個 prompt 的輸入內。（`src/planner.ts` 的 `generateInitialPlan`）
+`generateInitialPlan` 選擇啟用且日期與範圍交集的課，排除最晚任務期限已早於起日的評量。以週一為界切週，首尾截在所選範圍內。模型先依整段課程、週進度及個人狀態產生每週重點，程式為重點編 ID；再以兩個有課的日曆週為一批產生任務。每批提供重點、先前任務摘要及各評量最晚期限。可用分鐘、行事曆訂閱網址與個人行事曆事件不在這兩個 prompt 的輸入內。（`src/planner.ts` 的 `generateInitialPlan`）
 
-每個輸入週要有對應分析；每個重點至少有一項同課任務。驗證課程、章節、評量引用、日期、非空標題與理由、0–1 優先度及四個正數估時參數。考試任務最晚考前一天，其他評量最晚當天，且都受課程期間限制。對一份已回來的分析或任務 JSON，若內容驗證失敗，把錯誤和前次輸出一起交回 Gemini，**只修正一次**。這與 HTTP 暫時失敗的重試分開計數。（`src/planner.ts` 的 `validateTask/generateValidated/generateInitialPlan`）
+每個輸入週要有對應分析；每個重點至少有一項同課任務。驗證課程、章節、評量引用、日期、非空標題與理由、0–1 優先度及四個正數估時參數。考試任務最晚考前一天，其他評量最晚當天，且都受課程期間限制。對一份已回來的分析或任務 JSON，若內容驗證失敗，把錯誤和前次輸出一起交回模型，**只修正一次**。這與 HTTP 暫時失敗的重試分開計數。（`src/planner.ts` 的 `validateTask/generateValidated/generateInitialPlan`）
 
 模型給 `base_minutes/difficulty_mult/familiarity_mult/speed_factor`；程式將四者相乘，四捨五入至最接近的 5 分鐘，最低 5 分鐘，另存當時的 `basis`。初排確實採用模型給的四參數；自動新增複習任務及動態調整時，程式才依目前的個人狀態選取速度係數。為了表達實際工作量，時間不足時保留原估時，讓使用者選擇是否改設定或接受待排。（`src/planner.ts` 的 `estimateMinutes/generateInitialPlan`、`src/estimate.ts`、`HANDOVER.md` §5.2）
 
@@ -77,7 +77,7 @@
 
 ### 程式排時段
 
-交接紀錄指出早期模型排程會遺漏晚間空檔、截止日及休息限制。現在 Gemini 負責內容與優先度，由程式以相同輸入與既定規則選時段，並在輸出前自行檢查。交接文件列的歷史改善數字屬當時觀察，並非程式保證。（`HANDOVER.md` §5.1、`src/planner.ts` 的 `finalizePlan/validatePlacement`）
+交接紀錄指出早期模型排程會遺漏晚間空檔、截止日及休息限制。現在模型負責內容與優先度，由程式以相同輸入與既定規則選時段，並在輸出前自行檢查。交接文件列的歷史改善數字屬當時觀察，並非程式保證。（`HANDOVER.md` §5.1、`src/planner.ts` 的 `finalizePlan/validatePlacement`）
 
 1. 先剔出無可排日期的任務。超載時在該區間完整受限的任務中，優先讓最低優先度者待排；同分先移出期限較晚者，再比估時較長者。保留文字原因。（`src/scheduler.ts` 的 `scheduleTasks`）
 2. 剩餘項目用最早期限優先（EDF），期限相同排高優先度。目標週是可放寬的起點：先在該週及以後依每週需求均分每日負載，不夠再逐步放寬至每日硬上限；仍不足才往較近的先前日期預習。（`src/scheduler.ts` 的 `scheduleTasks/place`）
@@ -92,7 +92,7 @@
 
 **漏做。** 檢查時，已到結束分鐘且仍 `planned` 的時段標 `missed`；一項 `scheduled` 任務若有漏段且已無 `planned` 段，也標 `missed`。手動漏做端點採台北時間，重排時依使用者時區再次檢查。漏做且過期限者保留原因，讓本人跳過或延後至今天與課程結束日之間，再重排。（`src/feedback.ts` 的 `markMissed`、`src/server.ts` 的 `editTask`、`src/adjust.ts`）
 
-**重排沿用任務。** `generateAdjustedPlan` 從使用者當地今天起至原計畫結束日，今天的新段從目前分鐘開始，有零頭秒則進到下一分鐘。保留 `task_id` 與完成紀錄，沿用已完成、跳過及被取代的任務；已完成段與仍適用的當日以後鎖定段固定，先扣除其占用和休息。課程停修、移除、缺學習設定或未通過資料檢查時，未完成任務標為 `superseded`，釋出其未來鎖定段與一般時段。摘要依課列出原因和項數。可用課程的待排、未完成及可補做的錯過任務依原期限重排；新複習也參與。這條路徑不重新呼叫 Gemini，以保留已發生的學習紀錄；初次產生路徑會建立新的一組任務。（`src/adjust.ts`、`src/scheduler.ts` 的 `reserveStudyTime`、`test/adjust.test.ts`、`HANDOVER.md` §5.4）
+**重排沿用任務。** `generateAdjustedPlan` 從使用者當地今天起至原計畫結束日，今天的新段從目前分鐘開始，有零頭秒則進到下一分鐘。保留 `task_id` 與完成紀錄，沿用已完成、跳過及被取代的任務；已完成段與仍適用的當日以後鎖定段固定，先扣除其占用和休息。課程停修、移除、缺學習設定或未通過資料檢查時，未完成任務標為 `superseded`，釋出其未來鎖定段與一般時段。摘要依課列出原因和項數。可用課程的待排、未完成及可補做的錯過任務依原期限重排；新複習也參與。這條路徑不重新呼叫模型，以保留已發生的學習紀錄；初次產生路徑會建立新的一組任務。（`src/adjust.ts`、`src/scheduler.ts` 的 `reserveStudyTime`、`test/adjust.test.ts`、`HANDOVER.md` §5.4）
 
 - `basis` 記錄科目難度與任務章節中最低掌握等級（章節無紀錄用整科熟悉度）。難度 1–5 的倍率表為 0.8、0.9、1、1.1、1.2；掌握度表為 1.3、1.2、1、0.9、0.8。以「原倍率 × 新等級表值／舊等級表值」保留模型原估的相對差異，再套目前速度。舊任務少 `basis` 時，`inferBasis` 分別從表反推；辨識不到的那一項保留原倍率。（`src/estimate.ts`、`src/adjust.ts`、`test/adjust.test.ts:180–212`）
 - 部分完成時以原時段未完成分鐘占總分鐘的比率換算剩餘估時，再扣鎖定段。已有 `unplaced_minutes` 時，把未排工作也納入比率，避免多次重排把它消掉。重新跑缺口檢查；成功後新計畫的 `supersedes` 指向舊計畫，舊版標 `superseded`。獨立的初次產生另起版本鏈。`latest` 依同帳號最後插入的計畫取值。（`src/adjust.ts`、`src/plan-history.ts`、`test/adjust.test.ts:158–179,213–229`）
@@ -101,7 +101,7 @@
 
 | `.planning-checkpoints.sqlite` 表 | 用途與生命週期 |
 |---|---|
-| `planning_steps(run, step, data)` | 初排以版本常數 5、模型、範圍、完整輸入的 JSON 計算 SHA-256。儲存 `identity/outline/tasks-N`；相同鍵重試可沿用完成步驟。HTTP 即時進度文字另存在程序記憶體。 |
+| `planning_steps(run, step, data)` | 初排以版本常數 5、供應商與模型組合、範圍、完整輸入的 JSON 計算 SHA-256。儲存 `identity/outline/tasks-N`；相同鍵重試可沿用完成步驟。HTTP 即時進度文字另存在程序記憶體。 |
 | `plan_drafts(draft_id, user_id, run, created_at, data)` | 初排缺口存任務、重點等；調整缺口存原版 ID 與觸發原因，決定時重讀目前資料。成案後清同 run 的草稿與續跑步驟。 |
 | `saved_plans(plan_id, user_id, created_at, data)` | 每版一份完整 JSON；回饋與跳過／延期可就地更新目前快照。對舊 `latest_plans` 表有匯入相容處理。 |
 | `learning_states(user_id, course_key, updated_at, data)` | 每位使用者每科一列。完成回報更新時間戳，JSON 只保存 `speed`（整科與各任務類型）及 `chapter_mastery`。 |
@@ -112,8 +112,8 @@
 | 情況 | 對外行為 |
 |---|---|
 | 輸入、資料校驗錯誤／未預期程式錯誤 | `RequestError` → 400；未分類錯誤（含排程自我檢查失敗）→ 500。HTTP 回 `{"error":"訊息"}`。 |
-| Gemini 回應不完整、一般上游錯誤、修正後仍違反任務驗證 | `GeminiResponseError` → 502。未設 API key 的初排另外回 503。 |
-| 上游 429／503／500、請求逾時 | 每次請求逾時 90 秒，最多額外重試 3 次；等待取 Retry-After、回應中的 retryDelay、指數退避加隨機延遲的最大值。429 日配額不足直接停止；429／503 無法恢復時保留該狀態及 `Retry-After`，500／逾時用盡次數回 502。已保存的成功步驟可續用。 |
+| 模型回應不完整、一般上游錯誤、修正後仍違反任務驗證 | `LlmResponseError` → 502。未設 API key 的初排另外回 503。 |
+| 上游 429／503／500、請求逾時 | 每次請求逾時 90 秒，最多額外重試 3 次。退避參考 `Retry-After`、配額重設時間及 `retryDelay`。日配額用盡直接結束該供應商的嘗試。429、503 或逾時可觸發自動備援，最終仍失敗時回 429／503 及 `Retry-After`。HTTP 500 重試用盡回 502。已保存的成功步驟可續用。 |
 
 依據為 `src/errors.ts`、`src/llm.ts` 的 `generate/request/decode`、`src/planner.ts` 的 `generateValidated`、`src/server.ts`。HTTP 的 403、404、409 及回應分支另見[介面參考](interface.md)。
 
@@ -135,5 +135,5 @@
 | 舊計畫第一次調整估時跳動 | `inferBasis` 只能辨認表內倍率，速度會換成資料中的實際值。新計畫有 `basis` 可追蹤等級，但初排速度仍由模型提供，不能保證首次重排的分鐘數相同。`src/estimate.ts`、`src/planner.ts`、`src/adjust.ts`。 |
 | 非常時期規則 | 排程器能建議額外限期規則，Ryan 介面只接受一條永久規則。現可改既有每週時段或接受待排。`src/shortfall.ts`、`syllabus_extracting/user_state.py:39–53`。 |
 | 端到端驗證 | 交接記錄 2026-11-29 用種子 2.0 DB 與真 Gemini 跑通初排、完成寫回與重排；NCU 真實課綱加 Groq 的整條流程仍待驗證。離線資料與測試入口為 `scripts/seed_syllabus_db.py`、`test/seed-script.test.ts`、`test/syllabus-source.test.ts`、`test/feedback.test.ts`。 |
-| Gemini 遵守規則 | 現行對策為內容驗證、一次修正與標籤校正。交接保留更換 `GEMINI_MODEL` 的選項。`src/llm.ts`、`src/planner.ts`、`.env.example`。 |
+| 模型遵守規則 | 現行對策為內容驗證、一次修正與標籤校正。交接保留更換 `GEMINI_MODEL` 或 `GROQ_MODEL` 的選項。`src/llm.ts`、`src/planner.ts`、`.env.example`。 |
 | 行事曆事件與 ICS | 2.0 DB 無 `calendar_events` 表或 ICS 匯入實作；`calendar_sources` 是設定，來源目前回 `calendar_events: []`。舊版讀取器能使用已存在的事件列。`syllabus_extracting/storage.py`、`src/syllabus-source.ts`、`src/data.ts` 的 `sqlitePlanningSource`。 |

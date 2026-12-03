@@ -4,13 +4,13 @@
 
 ## 本機啟動
 
-需要 Node.js 24 以上及 Python 3.10 以上。從專案根目錄開啟 `.env`（缺少時從 `.env.example` 複製），填入 `GEMINI_API_KEY` 與 `GROQ_API_KEY` 後執行 `npm run dev`。開啟 `http://127.0.0.1:3000/planner/`，同源的 `/` 是排程檢視頁，`/review` 是 Ryan 的覆核頁。`npm start` 可單獨啟動 Node。`GEMINI_MODEL` 預設為 `gemini-3.1-flash-lite`。以下替代來源以 PowerShell 為例。
+需要 Node.js 24 以上及 Python 3.10 以上。從專案根目錄開啟 `.env`（缺少時從 `.env.example` 複製），依所選服務填入 `GEMINI_API_KEY` 或 `GROQ_API_KEY` 後執行 `npm run dev`。開啟 `http://127.0.0.1:3000/planner/`，同源的 `/` 是排程檢視頁，`/review` 是 Ryan 的覆核頁。`npm start` 可單獨啟動 Node。`PLANNER_LLM=auto` 優先使用 Gemini，暫時不可用時改用 Groq。單一金鑰會直接選用該家，也可指定 `gemini` 或 `groq`。`GEMINI_MODEL` 預設為 `gemini-3.1-flash-lite`，`GROQ_MODEL` 預設為 `openai/gpt-oss-120b`。以下替代來源以 PowerShell 為例。
 
 | 使用情境 | 啟動方式 | 可驗證的行為 |
 |---|---|---|
 | 內建 fixtures | 測試程序設定 `NODE_ENV=test`，環境及 `.env` 均未設 `SYLLABUS_DB_PATH`、`PLANNING_DB_PATH`，執行 `npm.cmd start`。 | 讀 `test/data/3_user_state.json`、`2_course.*.json`，帳號 `u_0001`。初排、草稿決定、重排、漏做、跳過與延期可存計畫庫。完成回報也存計畫庫。 |
 | 種子測試 DB | 首次執行 `python scripts/seed_syllabus_db.py`，接著 `$env:SYLLABUS_DB_PATH = '.local/syllabus-test.sqlite3'`，再執行 `npm.cmd start`。 | 2.0 格式、預設 `u_0001`，可測完成回報與重排。已有該帳號時腳本會停止，指定 `--reset` 會還原該帳號的測試資料；`--db`、`--user` 可改位置或帳號。包含故意缺日期的 `self_incomplete` 與 `self_networks/hw-1`。 |
-| Ryan 的實際 DB（預設） | 用 `npm run dev` 啟動，在 PWA 或 `/review` 建立使用者並儲存課程。 | Python 首次使用時建立 `SYLLABUS_DB_PATH` 的 SQLite。排程器以同一帳號唯讀查詢。首次擷取課綱使用 Groq，初排與單科重產使用 Gemini。 |
+| Ryan 的實際 DB（預設） | 用 `npm run dev` 啟動，在 PWA 或 `/review` 建立使用者並儲存課程。 | Python 首次使用時建立 `SYLLABUS_DB_PATH` 的 SQLite。排程器以同一帳號唯讀查詢。首次擷取課綱使用 Groq，初排與單科重產使用排程模型。 |
 | 舊版 DB | 僅設定 `PLANNING_DB_PATH` 再啟動。 | 使用舊表 `users/courses/user_courses/calendar_events`。若兩個路徑都設定，優先採 `SYLLABUS_DB_PATH`。 |
 
 依據為 `scripts/seed_syllabus_db.py`、`test/seed-script.test.ts`、`src/server.ts` 的來源選擇、`src/data.ts`、`syllabus_extracting/README.md` 與 `syllabus_extracting/storage.py`。所有模式另外在啟動目錄使用 `.planning-checkpoints.sqlite` 保存計畫歷史與每科的速度、章節掌握度。重設種子 DB 只還原課綱端的測試資料。進頁後用 `GET /api/source-info` 辨認資料來源。
@@ -29,14 +29,14 @@ GET 的參數放 query；POST／PUT 送 `Content-Type: application/json`（可�
 | 403 | `{"error":"只接受本機同源請求。"}`。檢查頁面來源、Host、埠。 |
 | 404 | `{"error":"找不到此使用者的草稿"}`。指定物件或路徑不存在，或該帳號無權取得該物件。`latest` 查無版本另有 200 `null` 約定。 |
 | 409 | `{"error":"此帳號已有規劃進行中。"}`。已完成段重送回「這段已回報過」，PWA 會重新載入最新計畫並提示已完成。整項已完成再報也回 409。同帳號的產生或重排互斥；調整草稿引用的原版已被取代也回 409，應重載 latest。課綱或 fixtures 模式下修改每科偏好也回 409，請至課綱覆核頁修改。 |
-| 429、503 | Gemini 限流／暫時不可用，這類回應帶 `Retry-After`；相同輸入、模型與範圍可沿用已存批次。初排缺金鑰也回 503，訊息要求設 key 並重啟，該分支無 `Retry-After`。課綱資料檔尚未建立時，讀取課綱資料也回 503；Python 建檔後可立即重試。 |
-| 502、500 | Gemini 輸出或上游錯誤通常回 502；未預期的程式、儲存、排程自我檢查錯誤回 500。皆讀 `error` 字串。 |
+| 429、503 | 模型限流／暫時不可用，這類回應帶 `Retry-After`；相同輸入、模型與範圍可沿用已存批次。初排缺金鑰也回 503，訊息要求設 key 並重啟，該分支無 `Retry-After`。課綱資料檔尚未建立時，讀取課綱資料也回 503；Python 建檔後可立即重試。 |
+| 502、500 | 模型輸出或上游錯誤通常回 502；未預期的程式、儲存、排程自我檢查錯誤回 500。皆讀 `error` 字串。 |
 
 狀態對照見 `src/errors.ts`、`src/server.ts`、`src/feedback-routes.ts`、`src/llm.ts`。下表只列各路由特有或常見狀態；共同的來源檢查、JSON 解析及未預期錯誤也適用。所有範例均為合法 JSON，視需要節錄欄位、陣列元素或縮短隨機 ID；各例採用其標示的測試情境。
 
 ## 排程器 HTTP 路由
 
-### 讀取（GET；無 body、無寫入、均不呼叫 Gemini）
+### 讀取（GET；無 body、無寫入、均不呼叫排程模型）
 
 | 路徑 | Query | 成功回應範例 | 狀態與用途 |
 |---|---|---|---|
@@ -62,14 +62,14 @@ GET 的參數放 query；POST／PUT 送 `Content-Type: application/json`（可�
 
 ### 寫入（POST／PUT；無 query）
 
-路徑中的 ID 來自最新回應。下表的「完整計畫」、「缺口草稿」、「完成回報」均可對照下一節的 JSON；skip、extend 直接回任務本身。初排與單科重產會呼叫 Gemini。一般重排與草稿決定直接使用已產生的任務。（`src/server.ts:96–239`、`src/feedback-routes.ts:114–202`、`test/adjust.test.ts:58–89`）
+路徑中的 ID 來自最新回應。下表的「完整計畫」、「缺口草稿」、「完成回報」均可對照下一節的 JSON；skip、extend 直接回任務本身。初排與單科重產會呼叫排程模型。一般重排與草稿決定直接使用已產生的任務。（`src/server.ts:96–239`、`src/feedback-routes.ts:114–202`、`test/adjust.test.ts:58–89`）
 
-| 方法與路徑 | JSON body 範例 | 成功回應、寫入效果 | 特有錯誤／Gemini |
+| 方法與路徑 | JSON body 範例 | 成功回應、寫入效果 | 特有錯誤／模型 |
 |---|---|---|---|
-| `POST /api/plans` | `{"user_id":"u_0001","scope":{"from":"2026-09-07","to":"2026-09-13","course_keys":["self_networks"]}}` | 200 完整計畫或缺口草稿。暫存已完成的模型批次，成功成案存版本及階段。 | 400 帳號／範圍／資料錯；409 同帳號忙碌；503 缺 key；429／503／502 上游。會呼叫 Gemini 產生缺少的分析與任務批次，有效步驟可續用。 |
+| `POST /api/plans` | `{"user_id":"u_0001","scope":{"from":"2026-09-07","to":"2026-09-13","course_keys":["self_networks"]}}` | 200 完整計畫或缺口草稿。暫存已完成的模型批次，成功成案存版本及階段。 | 400 帳號／範圍／資料錯；409 同帳號忙碌；503 缺 key；429／503／502 上游。會呼叫排程模型 產生缺少的分析與任務批次，有效步驟可續用。 |
 | `POST /api/plans/drafts/{draft_id}/decision` | `{"user_id":"u_0001","action":"reschedule"}` 或 `{"user_id":"u_0001","action":"accept_pending"}` | 200。重讀設定；前者重新檢查，仍不足則回同 ID 草稿，後者直接排、容許待排。成案存完整計畫、沿用草稿 ID 與建立時間、清草稿。調整型草稿會讀原計畫的最新回饋。 | 400 無效動作或資料；404 查無該帳號草稿（含已成案）；409 同帳號忙碌或調整草稿原版已被取代。 |
 | `POST /api/plans/latest/adjust` | `{"user_id":"u_0001","trigger":"completion_feedback","trigger_ref":"t_hw"}` | 200 完整計畫或缺口草稿。從最新快照沿用任務及已完成／鎖定時段，重算剩餘工作。成案才標舊版、存新版，草稿期間保留原版。 | 400 無效參數／學習資料；404 無計畫；409 同帳號忙碌。`trigger` 可省（預設 `user_adjust`），`trigger_ref` 為字串或 `null`（預設）。 |
-| `POST /api/plans/latest/regenerate-course` | `{"user_id":"student","course_key":"math"}` | 200 完整計畫或缺口草稿。只為指定課程呼叫 Gemini，保留已完成紀錄與其他課任務。 | 400 無效課程或期間，404 無計畫，409 忙碌或版本衝突。詳見下節「課程變更與單科重產」。 |
+| `POST /api/plans/latest/regenerate-course` | `{"user_id":"student","course_key":"math"}` | 200 完整計畫或缺口草稿。只為指定課程呼叫排程模型，保留已完成紀錄與其他課任務。 | 400 無效課程或期間，404 無計畫，409 忙碌或版本衝突。詳見下節「課程變更與單科重產」。 |
 | `POST /api/plans/latest/missed` | `{"user_id":"u_0001"}` | 200，例如 `{"missed_blocks":[],"missed_tasks":[],"reschedule":{"needed":false,"trigger":"missed_tasks","trigger_ref":null,"reasons":[]}}`。有新增錯過時段才更新最新計畫；清單回此次新標記的 ID。 | 400 ID 格式；404 無計畫。不需可寫學習 DB。 |
 | `POST /api/tasks/{task_id}/completions` | `{"user_id":"student","block_id":"split_2026-11-22_09:00","actual_minutes":30,"difficulty":3,"understanding":3}` | 200 完成回報。在計畫庫的一筆交易內更新 `saved_plans` 的 task、block（必要時新增 `review_task`）及 `learning_states` 的速度與掌握度，沿用原計畫版本。 | 409 已完成段重送（`{"error":"這段已回報過"}`）或整項已完成再報。400 格式、其他狀態或時段歸屬錯誤。404 最新版無該任務或查無學習狀態。 |
 | `POST /api/tasks/{task_id}/skip` | `{"user_id":"student"}` | 200，例如 `{"task_id":"skip","status":"skipped"}`。改最新版本，取消該任務從當地現在起尚未開始的 `planned` 段，清任務待排原因及對應的註記。 | 400 已完成的任務或缺 ID；404 最新版無此任務。後端允許跳過未完成任務，範圍比 viewer 的逾期操作更廣。 |
@@ -96,7 +96,7 @@ GET 的參數放 query；POST／PUT 送 `Content-Type: application/json`（可�
 | `deactivated`、`source_updated` | 停修或無法排程時，調整會釋出未完成時段。只有課程更新時間改變時，一般調整即可更新快照。 |
 | `content_changed`、`reactivated` | 評量內容、數量、目標成績或啟用狀態改變，需要對該 `course_key` 執行單科重產。 |
 
-`POST /api/plans/latest/regenerate-course` 接受 `{"user_id":"student","course_key":"math"}`。Gemini 只分析該科從使用者當地今天到原 `scope.to` 的剩餘工作。新任務與其他課任務共同排程。回應為 200 完整計畫或 `needs_decision` 草稿，使用相同的草稿決定端點。成案後 `schedule.supersedes` 指向原版，`trigger` 為 `course_update`，`trigger_ref` 為課程鍵。參數、選課範圍或剩餘期間無效回 400，沒有計畫回 404，同帳號正規劃、原版被取代或重產內容已過期回 409。模型錯誤與初排相同。
+`POST /api/plans/latest/regenerate-course` 接受 `{"user_id":"student","course_key":"math"}`。模型只分析該科從使用者當地今天到原 `scope.to` 的剩餘工作。新任務與其他課任務共同排程。回應為 200 完整計畫或 `needs_decision` 草稿，使用相同的草稿決定端點。成案後 `schedule.supersedes` 指向原版，`trigger` 為 `course_update`，`trigger_ref` 為課程鍵。參數、選課範圍或剩餘期間無效回 400，沒有計畫回 404，同帳號正規劃、原版被取代或重產內容已過期回 409。模型錯誤與初排相同。
 
 `adjust` 回應中的 `reasons` 列出這次比對發現的變更。完成調整後，仍需重產的課程會保留提醒，再讀 `latest` 可取得目前待處理清單。舊計畫沒有指紋時，下次成案建立比對基準。
 
@@ -216,7 +216,7 @@ GET 的參數放 query；POST／PUT 送 `Content-Type: application/json`（可�
 
 ## Python 課綱 API（Ryan，release/v1）
 
-瀏覽器使用 Node 的同源入口，`GET /review` 提供覆核頁。以下路徑都加 `/api/v1`；GET 用 query，PUT 用 JSON。這些操作處理課綱與設定，沒有 Gemini；分析快取未命中時 `analysis_for` 可能啟動擷取並需要 Groq。`user_id` 允許英數、底線、連字號；`semester` 是四位數（如 `1151`），`serial_no` 是課程序號字串。請保存回傳的 `course_key`。（`syllabus_extracting/web.py:23–95`、`syllabus_extracting/personal_course.py:16–61`、`syllabus_extracting/user_state.py:8–31`）
+瀏覽器使用 Node 的同源入口，`GET /review` 提供覆核頁。以下路徑都加 `/api/v1`；GET 用 query，PUT 用 JSON。這些操作處理課綱與設定，不呼叫排程模型；分析快取未命中時 `analysis_for` 可能啟動擷取並需要 Groq。`user_id` 允許英數、底線、連字號；`semester` 是四位數（如 `1151`），`serial_no` 是課程序號字串。請保存回傳的 `course_key`。（`syllabus_extracting/web.py:23–95`、`syllabus_extracting/personal_course.py:16–61`、`syllabus_extracting/user_state.py:8–31`）
 
 | 方法與路徑（加上述前綴） | 參數 → 成功回應與用途 |
 |---|---|

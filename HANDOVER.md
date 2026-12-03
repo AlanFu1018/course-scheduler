@@ -1,8 +1,8 @@
 # 學習規劃模組 交接文件
 
-最後更新：2026-12-03
+最後更新：2026-12-04
 
-Ryan 的課綱模組依教材與逐週主題推估章節。排程器限制 Gemini 使用任務所屬課程的章節 ID，PWA 以章節標題顯示本次範圍。既有資料可從儲存庫根目錄執行 `python syllabus_extracting/personal_course.py --recheck` 補齊。
+Ryan 的課綱模組依教材與逐週主題推估章節。排程器限制模型 使用任務所屬課程的章節 ID，PWA 以章節標題顯示本次範圍。既有資料可從儲存庫根目錄執行 `python syllabus_extracting/personal_course.py --recheck` 補齊。
 
 `release/v1` 工作樹已接入 PWA、學習規劃模組與 Ryan 的課綱模組。三者以課綱模組的 2.0 SQLite 為正式課綱來源，透過同一個本機瀏覽器入口使用。
 
@@ -28,14 +28,14 @@ Ryan 的課綱模組依教材與逐週主題推估章節。排程器限制 Gemin
 課綱 2.0 SQLite（個人課綱、學習狀況、可用時間）
         │
         ▼
- ① Gemini 逐週分析學習重點（outline）
- ② Gemini 每兩週一批產生任務與估時
+ ① AI 逐週分析學習重點（outline）
+ ② AI 每兩週一批產生任務與估時
         │
         ▼
  ③ 程式檢查時間夠不夠 ──不夠──► 停下來請使用者決定（加開時段／降低目標／接受待排）
         │夠
         ▼
- ④ 程式排時段（依截止日、優先度；不呼叫 Gemini）
+ ④ 程式排時段（依截止日、優先度；不呼叫 AI）
         │
         ▼
      計畫（schedule + tasks + schedule_blocks）
@@ -44,16 +44,16 @@ Ryan 的課綱模組依教材與逐週主題推估章節。排程器限制 Gemin
  ⑤ 使用者回報完成 ──► 速度與章節掌握度寫回課綱 DB 的 user_course_states
         │
         ▼
- ⑥ 依目前狀況重新排程（generateAdjustedPlan；不呼叫 Gemini）
+ ⑥ 依目前狀況重新排程（generateAdjustedPlan；不呼叫 AI）
 ```
 
-Gemini 只負責「理解內容」（①②），程式核算分鐘數、檢查缺口並排時段。完成回報、漏做或修改設定後，都可用⑥重排。
+模型只負責「理解內容」（①②），程式核算分鐘數、檢查缺口並排時段。完成回報、漏做或修改設定後，都可用⑥重排。
 
 ---
 
 ## 2. 如何執行
 
-需要 Node.js 24 以上及 Python 3.10 以上。從專案根目錄開啟 `.env`（缺少時從 `.env.example` 複製），填入 `GROQ_API_KEY` 與 `GEMINI_API_KEY`。執行 `npm run dev`，開啟 [PWA](http://127.0.0.1:3000/planner/)。同源的 `/` 提供 viewer，`/review` 提供課綱覆核頁。Ctrl+C 會停止兩個服務。只開 Node 可用 `npm start`。Node 直接提供 PWA 畫面；課綱、排程或 Gemini 暫時無法使用時，畫面會顯示原因與重試入口。固定行程、原始可讀時段與設定步驟跟隨帳號。
+需要 Node.js 24 以上及 Python 3.10 以上。從專案根目錄開啟 `.env`（缺少時從 `.env.example` 複製），依下節選用的供應商填入金鑰。執行 `npm run dev`，開啟 [PWA](http://127.0.0.1:3000/planner/)。同源的 `/` 提供 viewer，`/review` 提供課綱覆核頁。Ctrl+C 會停止兩個服務。只開 Node 可用 `npm start`。Node 直接提供 PWA 畫面；課綱、排程或 AI 暫時無法使用時，畫面會顯示原因與重試入口。固定行程、原始可讀時段與設定步驟跟隨帳號。
 
 | 模式 | 來源與操作 |
 |---|---|
@@ -63,13 +63,29 @@ Gemini 只負責「理解內容」（①②），程式核算分鐘數、檢查�
 
 讀取順序：`SYLLABUS_DB_PATH` → `PLANNING_DB_PATH`（舊版 SQLite）→ 預設的 Ryan 課綱 DB。續跑進度、草稿與歷次計畫另存於 `.planning-checkpoints.sqlite`。[本機完整流程](README.md#本機完整流程)
 
-| 離線測試（根目錄執行） | 2026-12-02 實跑結果 |
+| 離線測試（根目錄執行） | 2026-12-04 實跑結果 |
 |---|---|
-| `npm test`（PowerShell 可用 `npm.cmd test`） | 88 項通過，0 項跳過 |
-| `python -m unittest discover -s syllabus_extracting -p 'test_*.py' -v` | 75 項通過，0 項跳過 |
-| `npm run test:e2e` | 11 項通過，單一 headless Edge、兩種視窗尺寸 |
+| `npm test`（PowerShell 可用 `npm.cmd test`） | 104 項通過，0 項跳過，逐檔執行 |
+| `npm run test:e2e` | 17 項通過，單一 headless Edge、兩種視窗尺寸 |
+| `python -m unittest discover -s syllabus_extracting -p 'test_*.py'` | 80 項通過，0 項跳過 |
 
 ---
+
+### 排程模型與續跑
+
+`config/llm.yaml` 是團隊共用的排程設定。Node 在啟動時讀取一次，也可用 `LLM_CONFIG_PATH` 指定其他檔案。設定優先順序是環境變數、YAML、內建預設。找不到檔案時沿用內建預設。現有檔案必須含 `planner` 對應表，省略的欄位沿用預設。檔案或欄位無效時，啟動會失敗並指出位置。離線版解析器支援範例中的縮排、單行對應表、行內或縮排清單、布林值與模型識別字串。
+
+`planner.provider` 預設為 `auto`，依 `fallback_order`（預設 Gemini、Groq）逐一嘗試，略過 `enabled: false` 或沒有金鑰的供應商。每個請求都從第一個可用模型開始。429、503 或 90 秒逾時退避重試三次仍失敗，或已達日配額時，將同一份提示與 schema 交給下一家。HTTP 500 重試三次後回 502。格式錯誤與其他上游錯誤直接回報。沒有可用金鑰時，服務仍可啟動，產生計畫時回 503。
+
+`PLANNER_LLM` 可暫時覆寫選擇模式，明確指定的供應商必須已啟用。`GEMINI_MODEL`、`GROQ_MODEL` 可分別覆寫 YAML 的 `model`。內建模型為 `gemini-3.1-flash-lite`、`openai/gpt-oss-120b`，Groq 模型須支援 strict JSON schema。金鑰只放本機 `.env` 的 `GEMINI_API_KEY` 和 `GROQ_API_KEY`。Groq 金鑰與 Python 課綱模組共用，模型設定只影響排程器。重啟後可從啟動訊息確認實際供應商順序與模型。
+
+模型收到的課綱包含課名、起訖日、章節、評分、評量及該期間的每週進度。個人狀態只列目標成績、難度、熟悉度、速度及章節掌握度。驗證與排時段仍使用完整輸入。每次送出請求時，執行紀錄的 `debug` 層級會列出提示字元數及含 JSON schema 的估算 tokens（總字元數除以 3，無條件進位）。
+
+`planner.providers.<名稱>.max_request_tokens` 接受正整數，Groq 預設 7000，Gemini 預設 200000。週綱要與每兩週的任務批次會分別估算。超過預算時，依輸入順序逐門裝入當組，加下一門會超額就開新組。綱要依週合併後統一編配 `週起日/序號`，任務批次沿用這些 ID。預算足夠時仍只產生一次綱要，每個有重點的兩週批次只呼叫一次模型。
+
+Groq 回傳的 `x-ratelimit-remaining-tokens` 低於下一個請求的估算值時，排程器會等到 `x-ratelimit-reset-tokens` 指定的時間。遇到 token 限制的 HTTP 413，即使是 auto 模式，也會將該組拆小再試一次。單門課已超過預算、或拆小後仍收到 413 時，介面會顯示估算用量及可採取的處理方式。
+
+初排與單科重產的 checkpoint 依規劃輸入、供應商、模型與單次預算辨識。新版步驟另存各組的課程鍵、已驗證結果與拆分決定。相同設定續跑時，會沿用已完成組別的任務 ID。歷史頁仍呈現合併後的週重點與每兩週任務。`schedule.model` 以 `供應商/模型` 記錄本次生成用到的模型，多組以 ` + ` 串接。單科重產記錄此次重產來源，一般重排沿用前版。
 
 ## 3. 分支狀況
 
@@ -101,8 +117,9 @@ Gemini 只負責「理解內容」（①②），程式核算分鐘數、檢查�
 | `src/syllabus-source.ts` | 讀取正式 SQLite，推算配分與日期，列出略過的課程與評量 |
 | `src/planning-input-view.ts` | 整理規劃頁的輸入資料 |
 | `src/availability.ts` | 算出每天可讀書的時段：意願時段 − 上課 − 行事曆 ± 單日覆寫 |
-| `src/planner.ts` | `generateInitialPlan`：①② 呼叫 Gemini，接著串起 ③④ |
-| `src/llm.ts` | Gemini 呼叫、429／503 退避重試 |
+| `src/planner.ts` | `generateInitialPlan`：①② 呼叫模型，接著串起 ③④ |
+| `src/llm.ts` | Gemini／Groq 的結構化輸出、退避重試與自動切換 |
+| `config/llm.yaml`、`src/llm-config.ts` | 團隊排程模型設定、啟動驗證與環境變數覆寫 |
 | `src/scheduler.ts` | ④ 程式排程器，以及截止日、考前保留期等日期規則 |
 | `src/shortfall.ts` | ③ 計算時間缺口，分成整體不足或短期不足，並算出建議 |
 | `src/estimate.ts` | 共用的估時公式、倍率表、速度選擇 |
@@ -111,7 +128,7 @@ Gemini 只負責「理解內容」（①②），程式核算分鐘數、檢查�
 | `src/adjust.ts` | ⑥ `generateAdjustedPlan` |
 | `src/checkpoints.ts` | 續跑進度與草稿 |
 | `src/plan-history.ts` | 歷次計畫 |
-| `src/errors.ts` | 錯誤種類與 HTTP 狀態碼：輸入錯誤 400、Gemini 問題 502、程式錯誤 500 |
+| `src/errors.ts` | 錯誤種類與 HTTP 狀態碼：輸入錯誤 400、模型回應錯誤 502、暫時不可用 429／503、程式錯誤 500 |
 | `viewer/` | 檢視頁（週行事曆、排程理由、時間不足面板） |
 | `syllabus_extracting/` | Ryan 維護的課綱擷取、覆核頁與 SQLite 儲存 |
 | `scripts/seed_syllabus_db.py` | 由 fixtures 建立測試用 2.0 DB |
@@ -133,7 +150,7 @@ Gemini 只負責「理解內容」（①②），程式核算分鐘數、檢查�
 最早的版本由 Gemini 排時段，結果大約 1/4 的任務排不進去，而且時間其實是夠的。flash-lite 只會「一天排一項、從第一個時段開始」，不會利用晚上後半段的空檔，還常排到截止日之後、忽略休息間隔。改由程式排之後，待排從 23 項降到 3 項，也少了 8 次 Gemini 呼叫。
 
 排程規則：
-- 截止日早的先排，截止日相同再看優先度（優先度由 Gemini 給）。
+- 截止日早的先排，截止日相同再看優先度（優先度由模型給）。
 - 從任務所屬的那週開始排，排不下才提早預習。
 - 每天的量先平均分散，不夠才排到每日上限。
 - 同一天可以排多段同一項任務，段與段之間保留休息時間。
@@ -153,7 +170,7 @@ Gemini 只負責「理解內容」（①②），程式核算分鐘數、檢查�
 - 排程理由（每兩週的摘要）由程式依實際結果撰寫。Gemini 寫的摘要常跟實際結果不符。
 
 ### 5.4 調整計畫不重新產生
-`POST /api/plans` 會從課綱重新產生整份計畫，並且呼叫 Gemini。回報完成後的重排**不能走這條路**，否則完成狀況、自動複習、錯過的任務都會消失。重排一律用 `generateAdjustedPlan`（`POST /api/plans/latest/adjust`）：
+`POST /api/plans` 會從課綱重新產生整份計畫，並且呼叫模型。回報完成後的重排**不能走這條路**，否則完成狀況、自動複習、錯過的任務都會消失。重排一律用 `generateAdjustedPlan`（`POST /api/plans/latest/adjust`）：
 - 沿用還沒完成的任務，包括自動複習和錯過的任務。
 - 用新的速度和掌握度重算分鐘數。做到一半的任務只重算剩下的部分。
 - 保留已完成的時段，以及仍可安排任務的未來鎖定時段（停修見 5.8）。
@@ -188,8 +205,8 @@ Gemini 只負責「理解內容」（①②），程式核算分鐘數、檢查�
 | 舊計畫第一次重排 | 缺 `estimate.basis` 時依倍率反推原等級；改用實際速度後，分鐘數可能跳動。舊計畫沒有課程指紋，第一次調整後才開始偵測課程變更。 |
 | 行事曆忙碌時段 | v1 不做 ICS 匯入（C4）。每週固定行程從可讀時段扣掉，單次行程用 `date_overrides`。 |
 | PWA 瀏覽器自動測試 | 工作包 1 已涵蓋慢回應、重複送出、返回步驟、帳號行程保存、鍵盤焦點、長視窗及服務中斷重試。後續工作包另驗收今日、回報與課程修正入口。 |
-| 端到端驗證 | 真實 Gemini、Groq 尚未在新架構下跑過，需填入 `.env` 金鑰後驗證。透過 Node 入口查中央大學課程已驗證可用。 |
-| Gemini 遵守規則 | 任務驗證失敗時請模型修正一次，仍可能失敗；可用 `GEMINI_MODEL` 更換模型。[初次規劃](doc/design.md#從週重點到任務) |
+| 端到端驗證 | 舊版完整課綱曾觸發 Groq 的 TPM 413。新版分組與限流已用離線模擬回應驗證，實際模型結果仍待驗證。透過 Node 入口查中央大學課程已驗證可用。 |
+| 模型遵守規則 | 任務驗證失敗時請模型修正一次，仍可能失敗；可用 `GEMINI_MODEL` 或 `GROQ_MODEL` 更換模型。[初次規劃](doc/design.md#從週重點到任務) |
 | E5 速度公式 | 待 Bmy-hi 複核。 |
 
 ---
@@ -198,7 +215,7 @@ Gemini 只負責「理解內容」（①②），程式核算分鐘數、檢查�
 
 - `syllabus_extracting/` 由 Ryan 維護，修改前先與他確認。
 - `doc/` 放團隊文件，資料規格以 `doc_template/*.jsonc` 為準；修改程式時，不要順便改規格。
-- 合併前跑完第 2 節的 Node、Python 兩套測試，確認全部通過且跨語言案例有執行。新功能請附測試。動態調整的測試要確保**沒有呼叫 Gemini**：測試裡用一個「被呼叫就報錯」的假模型。
+- 合併前跑完第 2 節的 Node、Python 兩套測試，確認全部通過且跨語言案例有執行。新功能請附測試。動態調整的測試要確保**沒有呼叫模型**：測試裡用一個「被呼叫就報錯」的假模型。
 - 前端只用 `textContent` 顯示內容，不用 `innerHTML`。
 - 修改 `viewer/` 後，記得更新 `viewer/sw.js` 的快取版本號，否則瀏覽器會繼續用舊檔案。
-- 續跑存檔的版本號在 `src/server.ts`（初排呼叫 `checkpointRun` 時，輸入陣列的第一項，目前為 `5`）。如果改了步驟結構，要把版本號加一。
+- 續跑存檔的版本號在 `src/server.ts`，初排與單科重產目前為 `6`。變更步驟結構時應一併更新。升版後未完成的舊生成請求會重新開始。

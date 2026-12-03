@@ -4,7 +4,7 @@ The PWA loads the scheduler through `window.NCUAnalysisEngine`. The API adapter 
 `dist/planner-api.js` uses same-origin paths under `/api/` for the scheduler
 and `/api/v1/` for the syllabus service. Open `/planner/` on the Node server. Its `analyzePlan` method
 accepts the scheduler request directly and calls the optional progress callback
-with the latest stage message.
+with the latest stage message. The server selects Gemini or Groq for initial planning and single-course regeneration using `PLANNER_LLM`. In `auto` mode it can retry the current request on Groq. The client uses the same routes and never needs either API key.
 
 ```js
 const result = await window.NCUAnalysisEngine.analyzePlan({
