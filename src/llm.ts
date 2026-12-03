@@ -65,6 +65,7 @@ abstract class HttpLlmService implements LlmService {
   async generate(prompt: string, schema: object, debug?: Notify): Promise<unknown> {
     const tokens = estimateTokens(prompt, schema);
     if (tokens > this.maxRequestTokens) throw new LlmRequestTooLarge(this.provider, tokens, this.maxRequestTokens);
+    let invalidOutputs = 0;
     for (let attempt = 0; ; attempt++) {
       let response: Response | undefined;
       let body = '';
@@ -73,7 +74,19 @@ abstract class HttpLlmService implements LlmService {
         response = await this.request(prompt, schema);
         if (response.ok) return await this.decode(response);
         if (![429, 500, 503].includes(response.status)) {
-          throw new LlmResponseError(`${this.provider} HTTP ${response.status}，請求失敗。`);
+          const detail = (await response.text().catch(() => '')).slice(0, 2000);
+          // Strict structured output: the model sometimes produces JSON that misses the schema.
+          // Groq reports that as HTTP 400 json_validate_failed; a fresh generation usually succeeds.
+          if (response.status === 400 && invalidOutputs < 2
+            && /json_validate_failed|does not match the expected schema|failed to generate json/i.test(detail)) {
+            invalidOutputs++;
+            this.notify(`${this.provider} 回傳格式不符，重新產生（${invalidOutputs}/2）`);
+            attempt--;
+            continue;
+          }
+          const reason = /"message"\s*:\s*"([^"]{1,200})/.exec(detail)?.[1];
+          if (detail) debug?.(`${this.provider} HTTP ${response.status}：${detail.slice(0, 500)}`);
+          throw new LlmResponseError(`${this.provider} HTTP ${response.status}，請求失敗${reason ? '：' + reason : ''}。`);
         }
         body = await response.text();
       } catch (error) {
