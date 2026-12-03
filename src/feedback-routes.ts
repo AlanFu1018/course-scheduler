@@ -74,6 +74,13 @@ export function feedbackRoutes(plans: DatabaseSync, history: ReturnType<typeof p
     const at = now();
     const completion = parseCompletion(task, body, at, plan.schedule_blocks);
     const applied = applyCompletion(task, plan.schedule_blocks, completion, at);
+    if (completion.cumulative_completion_percent !== undefined) {
+      plan.tasks = plan.tasks.map(t => t.task_id === taskId ? applied.task : t);
+      plan.schedule_blocks = applied.blocks;
+      savePlan(plan);
+      return { status: 200, data: { task: applied.task, review_task: null,
+        reschedule: withScope(afterCompletion(task, completion, []), plan) } };
+    }
     if (!preferences || preferences.user_id !== userId || preferences.course_key !== task.course_key) {
       return { status: 404, data: { error: '找不到這門課的學習狀況' } };
     }
@@ -149,12 +156,13 @@ export function feedbackRoutes(plans: DatabaseSync, history: ReturnType<typeof p
         const userId = id(body.user_id, 'user_id');
         const plan = latestPlan(userId);
         const task = plan?.tasks.find(t => t.task_id === taskId);
-        if (task) checkCompletionStatus(task, plan!.schedule_blocks, body.block_id);
+        if (task && !('cumulative_completion_percent' in body)) checkCompletionStatus(task, plan!.schedule_blocks, body.block_id);
         const scores = typeof body.understanding === 'number' ? [body.understanding] : Object.values(body.understanding ?? {});
         const needsDates = task?.chapters.length && (body.need_review === true
           || scores.some(score => typeof score === 'number' && score <= REVIEW_LEVEL));
         const [preferences, input] = await Promise.all([
-          task && source.courseState(userId, task.course_key), needsDates ? source.load(userId) : undefined,
+          task && !('cumulative_completion_percent' in body) ? source.courseState(userId, task.course_key) : undefined,
+          needsDates && !('cumulative_completion_percent' in body) ? source.load(userId) : undefined,
         ]);
         // File reads can yield. Re-read the plan and the learning samples under the same write lock.
         result = transaction(plans, () => complete(userId, taskId, body, preferences, input));

@@ -3,7 +3,7 @@ import { availableDays, localParts } from './availability.ts';
 import { check, timeMinutes } from './data.ts';
 import type { PlanningInput } from './data.ts';
 import { DIFFICULTY_MULT, MASTERY_MULT, estimateBasis, estimatedMinutes, inferBasis, roundMinutes, speedFor } from './estimate.ts';
-import { markMissed, type Trigger } from './feedback.ts';
+import { completionPercent, markMissed, type Trigger } from './feedback.ts';
 import { planFromDraft, unavailableTask } from './planner.ts';
 import type { DraftAction, FinalPlan, PlanDraft, Task } from './planner.ts';
 import { adjustedDeadline, courseVersions } from './course-versions.ts';
@@ -106,7 +106,8 @@ export function generateAdjustedPlan(input: PlanningInput, previous: FinalPlan, 
     const undone = blocks.reduce((n, b) => n + (b.status === 'done' ? 0 : blockMinutes(b)), 0);
     // A previous adjustment may have kept only the done/locked blocks of a
     // pending task. Its unplaced work has no block to count in that snapshot.
-    const fraction = original.unplaced_minutes !== undefined
+    const percent = completionPercent(original);
+    const fraction = percent !== undefined ? 1 - percent / 100 : original.unplaced_minutes !== undefined
       ? Math.min(1, (original.unplaced_minutes + undone) / old.minutes)
       : total ? undone / total : 1;
     const remaining = (minutes: number) => fraction ? roundMinutes(minutes * fraction) : 0;
@@ -147,7 +148,7 @@ export function generateAdjustedPlan(input: PlanningInput, previous: FinalPlan, 
   const draft = { plan_id, user_id, created_at, scope, model: regenerated?.model ?? previous.schedule.model, tasks, targetGrades,
     course_versions: versions,
     focuses, batches: [[{ from: scope.from, to: scope.to }]] };
-  return planFromDraft(input, draft, decision, undefined, {
+  const result = planFromDraft(input, draft, decision, undefined, {
     previous_plan_id: previous.schedule.plan_id, trigger, trigger_ref, fixed, demand, versions: current,
     getDays: (input, scope) => reserveStudyTime(availableDays(input, scope), fixed, today, earliest),
     forecast(available) {
@@ -174,4 +175,11 @@ export function generateAdjustedPlan(input: PlanningInput, previous: FinalPlan, 
       return lines.join('\n');
     },
   });
+  // Released sessions are calendar history, never capacity reservations.
+  if ('schedule_blocks' in result) {
+    const archived = marked.blocks.filter(b => b.status === 'cancelled' && b.released_by_completion);
+    result.schedule_blocks.push(...archived);
+    result.schedule_blocks.sort((a, b) => a.date.localeCompare(b.date) || a.start_time.localeCompare(b.start_time));
+  }
+  return result;
 }

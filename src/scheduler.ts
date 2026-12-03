@@ -8,7 +8,7 @@ type SchedulerTask = DateTask & {
   task_id: string; course_key: string; priority: number; target_week: string; estimate: { minutes: number };
 };
 export type Block = { task_id: string; date: string; start_time: string; end_time: string };
-export type SavedBlock = Block & { block_id: string; user_id: string; locked: boolean; status: string };
+export type SavedBlock = Block & { block_id: string; user_id: string; locked: boolean; status: string; released_by_completion?: boolean };
 
 export function blockMinutes(block: Block) {
   return timeMinutes(block.end_time) - timeMinutes(block.start_time);

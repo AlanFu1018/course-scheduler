@@ -59,8 +59,28 @@
       // missed 時段過了未回報 | superseded 被新版 schedule 取消
       "status": "done",
 
-      // 完成回饋；可整個任務回報一次（block_id = null），也可逐段回報
+      // 完成回饋與獨立進度回報。進度不綁時段、不要求耗時，也不更新 speed。
+      // cumulative_completion_percent 為整項任務累計百分比（0–100 整數），可持平或下修。
+      // 按儲存順序取最新百分比；100% 完成，下修後重新待排；重排只安排剩餘比例。
+      // 舊版完成回饋仍可整項回報（block_id = null）或逐段回報。
       "completions": [
+        {
+          "cumulative_completion_percent": 45,
+          "completed_at": "2026-11-02T19:30:00+08:00",
+          "request_id": "progress-t0042-1", // 同一次提交與重試共用識別，避免重複寫入
+          // 選填；保留最近一次有數值的回報供表單預填，留空存 null。不更新 speed 或 mastery。
+          "actual_minutes": 28,
+          "difficulty": 3,
+          "understanding": { "_all": 3 }
+        },
+        {
+          "cumulative_completion_percent": 100,
+          "completed_at": "2026-11-02T20:35:00+08:00",
+          "request_id": "progress-t0042-2",
+          "actual_minutes": null,
+          "difficulty": 3,
+          "understanding": { "_all": 3 }
+        },
         {
           "block_id": null,
           "completed_at": "2026-11-02T20:35:00+08:00",
@@ -131,6 +151,7 @@
   // (B) schedule_blocks
   //     status：planned | done | missed | cancelled
   //     locked = true：使用者手動拖過，重排時不移動
+  //     released_by_completion = true：因任務完成而取消，保留行事曆灰階紀錄，不占容量。
   // --------------------------------------------------------------------------
   "schedule_blocks": [
     // t_0042 共 90 分 → 50 + 40，中間休息 10 分

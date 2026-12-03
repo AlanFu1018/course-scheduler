@@ -1250,6 +1250,12 @@ button.agenda-row { width: 100%; cursor: pointer; }
 .week-table button.week-block { cursor: pointer; }
 .week-table button.week-block:hover { background: #e8e0fa; }
 .week-table button.week-block:focus-visible { outline: 2px solid var(--primary); outline-offset: -3px; }
+.week-table .week-block.task-completed { filter: grayscale(1); opacity: .55; }
+.week-table .week-block.task-completed:hover,
+.week-table .week-block.task-completed:focus-visible { opacity: .8; }
+.week-task-status { font-weight: 700; }
+.progress-task-dialog > p, #api-progress p { margin: 0; }
+#api-progress [data-progress-notice]:empty { display: none; }
 .week-pagination-actions { min-width: 0; flex-wrap: wrap; }
 .week-page-numbers { min-width: 0; overflow-x: auto; }
 .week-page-number { flex-shrink: 0; }

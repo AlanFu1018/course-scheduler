@@ -3,6 +3,29 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { release, A, B, C, scope, user_id, slot } from './support/release.mjs';
 
+test('progress API stores independent snapshots, retries once and reopens completed work', async t => {
+  const r = await release(t);
+  await r.onboard();
+  const plan = await r.post('plans', { scope });
+  const task = plan.tasks[0];
+  const path = 'tasks/' + task.task_id + '/completions';
+  const learning = r.db.prepare('SELECT * FROM learning_states').all();
+  for (const [i, percent] of [60, 60, 100, 40].entries()) {
+    const body = { cumulative_completion_percent: percent, request_id: `progress-${i}`,
+      actual_minutes: i === 2 ? null : 28, difficulty: 4, understanding: 2 };
+    await r.post(path, body);
+    const result = await r.post(path, body);
+    assert.equal(result.task.completions.length, i + 1);
+    assert.equal(result.task.status, percent === 100 ? 'done' : i === 3 ? 'pending' : task.status);
+    assert.deepEqual([result.task.completions.at(-1).actual_minutes, result.task.completions.at(-1).difficulty,
+      result.task.completions.at(-1).understanding], [body.actual_minutes, 4, { _all: 2 }]);
+  }
+  assert.deepEqual(r.db.prepare('SELECT * FROM learning_states').all(), learning);
+  const latest = await r.get('plans/latest');
+  assert.equal(latest.tasks[0].completions.at(-1).cumulative_completion_percent, 40);
+  assert.equal(latest.schedule_blocks.some(b => b.task_id === task.task_id && b.status === 'done'), false);
+});
+
 test('history includes the range and whole-task reporting completes the outstanding blocks', async t => {
   const r = await release(t);
   await r.onboard();

@@ -91,7 +91,16 @@ async function taskMutation(action, button) {
   const id = button.dataset.id;
   let path = "tasks/" + encodeURIComponent(id) + "/";
   const body = { user_id: Syllabus.userId() };
-  if (action === "api-report") {
+  if (action === "api-progress-report") {
+    const form = button.form;
+    if (!form.reportValidity()) return;
+    body.cumulative_completion_percent = Number(form.elements.cumulative_completion_percent.value);
+    for (const name of ['actual_minutes', 'difficulty', 'understanding']) {
+      body[name] = form.elements[name].value === '' ? null : Number(form.elements[name].value);
+    }
+    body.request_id = form.dataset.requestId;
+    return submitIndependentProgress(id, body, form.dataset.block);
+  } else if (action === "api-report") {
     const form = button.form;
     if (!form.reportValidity()) return;
     for (const [key, value] of new FormData(form)) body[key] = Number(value);
@@ -125,6 +134,26 @@ async function taskMutation(action, button) {
   }
   await refreshReportedTask(id, button.dataset.block);
   if (alreadyReported) showToast("這段已經回報完成，已為你更新計畫。");
+}
+
+async function submitIndependentProgress(id, body, blockId) {
+  try {
+    const result = await PlannerAPI.post('tasks/' + encodeURIComponent(id) + '/completions', body);
+    state.feedback = result.reschedule;
+    await loadLatest();
+    showToast(`進度已更新為 ${body.cumulative_completion_percent}%`);
+  } catch (error) {
+    try { await loadLatest(); } catch { /* The request ID makes a retry safe even when reloading fails. */ }
+    state.needsRefresh = false;
+    const task = state.plan?.tasks.find(t => t.task_id === id);
+    const saved = task?.completions?.find(c => c.request_id === body.request_id);
+    if (saved && error.status !== 409) {
+      showToast(`進度已更新為 ${saved.cumulative_completion_percent}%`);
+      return;
+    }
+    apiTaskDialog(id, blockId, { ...body, ...(saved && { request_id: crypto.randomUUID() }) });
+    throw error;
+  }
 }
 
 async function refreshReportedTask(id, block, submitted) {
@@ -271,7 +300,7 @@ const networkLabels = {
   "save-fix-semester": "儲存中…", "copy-account": "複製中…",
   "finish-setup": "產生中…", "api-latest": "載入中…", "api-history": "正在載入計畫歷史…",
   "api-version": "正在載入版本…", "api-adjust": "正在重排任務…", "regenerate-course": "正在產生這門課的計畫…",
-  "api-report": "正在回報…", "api-skip": "正在跳過任務…", "api-extend": "正在延後期限…",
+  "api-progress-report": "正在儲存進度…", "api-report": "正在回報…", "api-skip": "正在跳過任務…", "api-extend": "正在延後期限…",
   "api-missed": "正在檢查漏做任務…", "draft-reschedule": "正在重排草稿…",
   "draft-accept": "正在儲存計畫…", "exception-rule": "正在載入時段…", "save-exception": "儲存中…",
 };

@@ -18,7 +18,45 @@ import { createPlanningServer } from '../src/server.ts';
 import { withLocalServer } from './local-server.ts';
 
 const userId = 'u_0001';
+
+test('independent progress accepts repeated reports and downward corrections without learning time', () => {
+  const at = new Date('2026-11-24T01:00:00Z');
+  let current = task({ task_id: 'progress' });
+  let blocks: Block[] = [{ task_id: current.task_id, user_id: userId, block_id: 'future',
+    date: '2026-11-25', start_time: '10:00', end_time: '11:00', status: 'planned' }];
+  for (const [i, percent] of [0, 45, 45, 20, 100, 60].entries()) {
+    const body = { cumulative_completion_percent: percent, request_id: `request-${i}` };
+    const report = parseCompletion(current, body, at, blocks);
+    assert.equal(report.actual_minutes, null);
+    const before = structuredClone(state());
+    assert.deepEqual(updateUserCourse(before, current, report, at).state, before);
+    ({ task: current, blocks } = applyCompletion(current, blocks, report, at));
+    assert.equal(current.status, percent === 100 ? 'done' : i === 5 ? 'pending' : 'scheduled');
+    const retry = applyCompletion(current, blocks, report, at);
+    assert.equal(retry.task.completions.length, i + 1);
+    if (i < 4) assert.equal(blocks[0].status, 'planned');
+    else assert.equal(blocks[0].status, 'cancelled');
+  }
+  for (const value of [-1, 101, 1.5, '60', null]) {
+    assert.throws(() => parseCompletion(current, { cumulative_completion_percent: value, request_id: 'bad' }, at), /0–100/);
+  }
+});
 const ds = 'self_data-structures';
+
+test('progress metadata is optional, validated and part of the retry identity', () => {
+  const at = new Date('2026-11-24T01:00:00Z');
+  const current = task({ task_id: 'metadata' });
+  const body = { cumulative_completion_percent: 50, request_id: 'metadata', actual_minutes: 28, difficulty: 4, understanding: 2 };
+  const report = parseCompletion(current, body, at);
+  assert.deepEqual([report.actual_minutes, report.difficulty, report.understanding], [28, 4, { _all: 2 }]);
+  const applied = applyCompletion(current, [], report, at);
+  assert.equal(applyCompletion(applied.task, [], parseCompletion(current, body, at), at).task.completions.length, 1);
+  assert.throws(() => applyCompletion(applied.task, [], parseCompletion(current, { ...body, actual_minutes: 29 }, at), at), /請求識別/);
+  for (const metadata of [{ actual_minutes: 0 }, { actual_minutes: 1.5 }, { difficulty: 6 },
+    { understanding: [] }, { understanding: {} }, { understanding: { Ch99: 3 } }, { understanding: 0 }]) {
+    assert.throws(() => parseCompletion(current, { ...body, ...metadata }, at));
+  }
+});
 const dataDir = new URL('data/', import.meta.url);
 const fixtures = filePlanningSource({
   courses: (await readdir(dataDir)).filter(name => /^2_course\..+\.json$/.test(name)).sort().map(name => new URL(name, dataDir)),

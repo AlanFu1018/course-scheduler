@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { action, browserCase, nav, sizes } from './browser.mjs';
 import { A, scope } from '../../test/support/release.mjs';
 
-for (const size of sizes) test('stale reports and the overdue dialog at ' + size.width, async t => {
+for (const size of sizes) test('progress stays independent of stale block reports and respects skipped tasks at ' + size.width, async t => {
   const r = await browserCase(t, size);
   await r.onboard();
   const plan = await r.post('plans', { scope });
@@ -16,27 +16,27 @@ for (const size of sizes) test('stale reports and the overdue dialog at ' + size
   const path = 'tasks/' + task.task_id + '/completions';
   await r.post(path, { block_id: one.block_id, actual_minutes: 30, understanding: 2, difficulty: 3 });
   const learning = r.db.prepare('SELECT * FROM learning_states').all();
-  const duplicate = page.waitForResponse(res => res.url().endsWith(path));
-  await action(page,'api-report').click();
-  assert.equal((await duplicate).status(), 409);
-  await page.getByText('這段已經回報完成，已為你更新計畫。').waitFor();
-  await page.locator('[data-block="' + one.block_id + '"] .status.confirmed[role=status]').waitFor();
+  await page.locator('[name=cumulative_completion_percent]').fill('50');
+  const independent = page.waitForResponse(res => res.url().endsWith(path));
+  await action(page,'api-progress-report').click();
+  assert.equal((await independent).status(), 200);
+  await page.getByText('進度已更新為 50%', { exact: true }).waitFor();
   assert.deepEqual(r.db.prepare('SELECT * FROM learning_states').all(), learning);
   await page.locator('[data-block="' + one.block_id + '"]').scrollIntoViewIfNeeded();
   await r.shot('ux-wp1/after/duplicate');
   await page.reload();
   await select(one);
-  assert.equal(await action(page,'api-report').count(),0);
+  assert.equal(await action(page,'api-progress-report').count(),1);
   await action(page,'close-modal').click();
   await select(two);
   await r.post('tasks/' + task.task_id + '/skip');
   const other = page.waitForResponse(res => res.url().endsWith(path));
-  await action(page,'api-report').click();
+  await action(page,'api-progress-report').click();
   const res = await other;
   assert.equal(res.status(), 400);
-  const skippedMessage = '這個任務目前是 skipped，不能再回報完成';
+  const skippedMessage = '這項任務目前無法回報進度';
   assert.equal((await res.json()).error, skippedMessage);
-  await page.getByRole('dialog').getByRole('alert').filter({ hasText: '這項任務已跳過' }).waitFor();
+  await page.getByRole('dialog').getByRole('alert').filter({ hasText: skippedMessage }).waitFor();
   assert.deepEqual(r.db.prepare('SELECT * FROM learning_states').all(), learning);
   await r.shot('ux-wp1/after/report-error');
   await action(page, 'close-modal').click();

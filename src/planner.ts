@@ -119,6 +119,7 @@ export function validatePlacement(blocks: (Block & Partial<SavedBlock>)[], tasks
   const blocksByDate = new Map<string, { start: number; end: number; label: string; fixed: boolean }[]>();
   const errors: string[] = [];
   for (const block of blocks) {
+    if (block.status === 'cancelled') continue;
     const task = taskById.get(block.task_id);
     const day = dayByDate.get(block.date);
     if (!task) throw new Error('時段引用了未知任務');

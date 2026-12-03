@@ -898,7 +898,8 @@ function weekBlocksByHour(day, date) {
       : item.title;
     return [{ type: item.type, time: item.type === "custom" ? customActivityTime(item) || time : time, title }];
   });
-  const tasks = state.plan.schedule_blocks.filter(b => b.date === date && b.status !== "cancelled").map(block => {
+  const tasks = state.plan.schedule_blocks.filter(b => b.date === date && (b.status !== 'cancelled'
+    || (b.released_by_completion && state.plan.tasks.some(t => t.task_id === b.task_id && t.status === 'done')))).map(block => {
     const task = state.plan.tasks.find(t => t.task_id === block.task_id);
     return { type: "study", time: block.start_time + "–" + block.end_time, title: studentPlanText(task?.title || "讀書時段"), task, block };
   });
@@ -920,11 +921,11 @@ function weekBlocksByHour(day, date) {
 function weekBlock(item) {
   const time = `${clockFromMinutes(item.start)}–${clockFromMinutes(item.end)}`;
   const name = item.block ? courseName(item.task?.course_key) : item.task?.course || item.title;
-  const done = item.block?.status === "done";
+  const done = item.task?.status === 'done';
   const label = escapeHtml([time, name, item.task && item.title, done && "已完成"].filter(Boolean).join("・"));
-  const style = `class="week-block ${item.type}" style="--block-offset:${item.offset};--block-length:${item.length}" title="${label}"`;
+  const style = `class="week-block ${item.type}${done ? ' task-completed' : ''}" style="--block-offset:${item.offset};--block-length:${item.length}" title="${label}"`;
   if (item.block) {
-    return `<button type="button" ${style} data-action="api-detail" data-id="${escapeHtml(item.block.task_id)}" data-block="${escapeHtml(item.block.block_id)}" aria-label="${label}"><strong>${escapeHtml(name)}</strong><span>${escapeHtml(item.title)}</span>${done ? '<span class="status confirmed" role="status">這段已回報</span>' : ""}</button>`;
+    return `<button type="button" ${style} data-action="api-detail" data-id="${escapeHtml(item.block.task_id)}" data-block="${escapeHtml(item.block.block_id)}" aria-label="${label}"><strong>${escapeHtml(done ? item.title : name)}</strong>${done ? '<span class="week-task-status">任務已完成</span>' : `<span>${escapeHtml(item.title)}</span>`}</button>`;
   }
   return `<div ${style}><strong>${escapeHtml(name)}</strong><span class="visually-hidden">${time}</span></div>`;
 }
@@ -1692,7 +1693,12 @@ function handleActionButton(actionButton) {
     },
     "api-latest": () => loadLatest(true),
     "next-block": () => apiTaskDialog(id, actionButton.dataset.block),
-    "whole-report": () => apiTaskDialog(id, null, {}, true),
+    "progress-report": () => apiTaskDialog(id),
+    "progress-full": () => {
+      const input = document.querySelector('#api-progress [name=cumulative_completion_percent]');
+      input.value = '100'; syncProgressInput(input);
+    },
+    "api-progress-report": () => taskMutation(action, actionButton),
     "api-detail": () => apiTaskDialog(id, actionButton.dataset.block),
     "api-report": () => taskMutation(action, actionButton),
     "api-skip": () => taskMutation(action, actionButton),
@@ -1951,6 +1957,7 @@ document.addEventListener("change", async (event) => {
 });
 
 document.addEventListener("input", (event) => {
+  if (event.target.closest('#api-progress')) { syncProgressInput(event.target); return; }
   if (event.target.dataset.clock) { updateSlotEditor(event.target.closest("[data-weekly]")); return; }
   if (event.target.hasAttribute("data-busy-date")) { updateBusyDates(); return; }
   if ((event.target.dataset.reviewPath || event.target.dataset.chapterPath) && syllabusReview?.draft) {
@@ -2135,7 +2142,7 @@ document.addEventListener("keydown", (event) => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=136", { updateViaCache: "none" })
+    navigator.serviceWorker.register("./sw.js?v=139", { updateViaCache: "none" })
       .then(registration => registration.update())
       .catch(() => {});
   });
