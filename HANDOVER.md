@@ -1,6 +1,8 @@
 # 學習規劃模組 交接文件
 
-最後更新：2026-12-02
+最後更新：2026-12-03
+
+Ryan 的課綱模組依教材與逐週主題推估章節。排程器限制 Gemini 使用任務所屬課程的章節 ID，PWA 以章節標題顯示本次範圍。既有資料可從儲存庫根目錄執行 `python syllabus_extracting/personal_course.py --recheck` 補齊。
 
 `release/v1` 工作樹已接入 PWA、學習規劃模組與 Ryan 的課綱模組。三者以課綱模組的 2.0 SQLite 為正式課綱來源，透過同一個本機瀏覽器入口使用。
 
