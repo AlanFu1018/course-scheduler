@@ -233,7 +233,7 @@ function apiProgress() {
   const done = tasks.filter(t => t.status === "done").length;
   const blocks = schedule_blocks.filter(b => b.status !== "cancelled");
   const minutes = tasks.flatMap(t => t.completions || []).reduce((sum, c) => sum + c.actual_minutes, 0);
-  return shell(`<section class="content stack-lg"><h1 class="page-title">學習進度</h1>
+  return shell(`<section class="content stack-lg"><div class="row-between"><h1 class="page-title">學習進度</h1><button type="button" class="btn secondary progress-medals-link" data-nav="medals">獎牌</button></div>
     <section class="review-metrics"><div class="metric-card"><span>已完成任務</span><strong>${done}／${tasks.length} 項</strong>
     <div class="mini-progress"><span style="width:${tasks.length ? done / tasks.length * 100 : 0}%"></span></div></div>
     <div class="metric-card"><span>已完成時段</span><strong>${blocks.filter(b => b.status === "done").length}／${blocks.length} 段</strong></div>
@@ -267,4 +267,200 @@ async function historyDialog() {
       <strong>${escapeHtml(r.from)} ～ ${escapeHtml(r.to)}</strong><small>${historyTime.format(new Date(r.created_at))} 建立（台灣時間）</small></span>
       ${i === 0 ? '<span class="status confirmed">目前版本</span>' : '<span aria-hidden="true">›</span>'}</button>`).join("")}
     </div></section></dialog>`);
+}
+
+const MedalProgress = (() => {
+  const dateFormat = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit",
+  });
+  const date = (value = new Date()) => {
+    const stamp = value ? new Date(value) : new Date(NaN);
+    return Number.isFinite(stamp.getTime()) ? dateFormat.format(stamp) : "";
+  };
+  const shift = (day, days) => {
+    const stamp = new Date(day + "T00:00:00Z");
+    stamp.setUTCDate(stamp.getUTCDate() + days);
+    return stamp.toISOString().slice(0, 10);
+  };
+  const key = () => "ncu-planner-medals-v1:" + Syllabus.userId();
+  let fallback = {};
+  function read() {
+    try {
+      return JSON.parse(localStorage.getItem(key())) || fallback[key()] || {};
+    } catch {
+      return fallback[key()] || {};
+    }
+  }
+
+  function update(trackVisit = false) {
+    const today = date();
+    const record = read();
+    const previous = JSON.stringify(record);
+    if (trackVisit && document.visibilityState === "visible") {
+      (record.visits ||= {})[today] = true;
+    }
+    if (state.plan && !state.historical && !state.needsRefresh) {
+      const { tasks, schedule_blocks: blocks } = state.plan;
+      const byId = new Map(tasks.map(task => [task.task_id, task]));
+      const days = record.days ||= {};
+      const examWins = record.exams ||= {};
+      const scope = state.plan.schedule.scope;
+      const lessonDays = new Map();
+      if (today >= scope.from && today <= scope.to) days[today] ||= {};
+      for (const block of blocks) {
+        if (block.date > today || !byId.has(block.task_id)) continue;
+        const task = byId.get(block.task_id);
+        const day = days[block.date] ||= {};
+        const completed = (task.completions || []).some(report =>
+          (report.block_id === block.block_id || report.block_id === null) && date(report.completed_at) === block.date);
+        const done = block.status === "done" && completed;
+        if (block.status !== "cancelled" || Object.hasOwn(day, block.block_id)) {
+          day[block.block_id] = done || day[block.block_id]?.done ? { done: true } : { done: false };
+        }
+        if (!done) continue;
+        const entry = day[block.block_id];
+        entry.course = task.course_key;
+        const weekday = DAY_SEQUENCE[new Date(block.date + "T00:00:00Z").getUTCDay()];
+        if (!lessonDays.has(weekday)) lessonDays.set(weekday, dailyAgenda(weekday).filter(item => item.type === "course"));
+        const lessons = lessonDays.get(weekday);
+        entry.gap ||= lessons.some(item => item.time.split("–")[1] <= block.start_time)
+          && lessons.some(item => item.time.split("–")[0] >= block.end_time);
+      }
+      const exams = examMetadata.get(key());
+      for (const [courseKey, groups] of completedAssessments(tasks)) {
+        for (const exam of examData(exams, courseKey)) {
+          if (exam.type !== "exam" || !["confirmed", "user_supplied"].includes(exam.date?.status)
+              || !/^\d{4}-\d{2}-\d{2}$/.test(exam.date.value)) continue;
+          const latest = groups.get(exam.id);
+          if (latest && latest <= shift(exam.date.value, -3)) {
+            examWins[JSON.stringify([courseKey, exam.id])] = true;
+          }
+        }
+      }
+    }
+    if (JSON.stringify(record) !== previous) {
+      fallback[key()] = record;
+      try { localStorage.setItem(key(), JSON.stringify(record)); } catch { /* Storage is optional. */ }
+    }
+    return record;
+  }
+
+  const examMetadata = new Map();
+  function examData(cache, courseKey) {
+    return cache?.get(courseKey) || state.planningInput?.courses.find(course => course.course_key === courseKey)?.assessments || [];
+  }
+
+  function completedAssessments(tasks) {
+    const groups = new Map();
+    for (const task of tasks) {
+      if (!task.assessment_id || ["cancelled", "superseded"].includes(task.status)) continue;
+      if (!groups.has(task.course_key)) groups.set(task.course_key, new Map());
+      const assessments = groups.get(task.course_key);
+      if (!assessments.has(task.assessment_id)) assessments.set(task.assessment_id, []);
+      assessments.get(task.assessment_id).push(task);
+    }
+    for (const [courseKey, assessments] of groups) {
+      for (const [id, revision] of assessments) {
+        const dates = revision.flatMap(task => (task.completions || []).map(value => date(value.completed_at)));
+        if (!dates.length || dates.includes("") || revision.some(task => task.status !== "done" || !task.completions?.length)) {
+          assessments.delete(id);
+        } else {
+          assessments.set(id, dates.sort().at(-1));
+        }
+      }
+      if (!assessments.size) groups.delete(courseKey);
+    }
+    return groups;
+  }
+
+  function loadExamMetadata() {
+    if (!state.plan || state.historical || state.needsRefresh) return;
+    const currentKey = key();
+    if (!examMetadata.has(currentKey)) examMetadata.set(currentKey, new Map());
+    const cache = examMetadata.get(currentKey);
+    for (const courseKey of completedAssessments(state.plan.tasks).keys()) {
+      if (cache.has(courseKey)) continue;
+      cache.set(courseKey, null);
+      const userId = Syllabus.userId();
+      Syllabus.resolveSection(courseKey).then(async section => {
+        const query = new URLSearchParams({ semester: section.semester, serial_no: section.serialNo, user_id: userId });
+        const response = await fetch("/api/v1/user-courses?" + query, { cache: "no-store" });
+        if (!response.ok) throw new Error("無法讀取考試資料");
+        const course = await response.json();
+        cache.set(courseKey, course.assessments || []);
+        if (key() !== currentKey) return;
+        sync();
+        if (state.route === "medals" && state.setupComplete && !document.querySelector('.modal-backdrop[open]')) render();
+      }).catch(() => { cache.delete(courseKey); });
+    }
+  }
+
+  function summarize(record) {
+    const today = date();
+    const visits = Object.keys(record.visits || {}).sort();
+    let longest = 0, streak = 0, last = "";
+    for (const day of visits) {
+      streak = last && shift(last, 1) === day ? streak + 1 : 1;
+      longest = Math.max(streak, longest);
+      last = day;
+    }
+    if (last !== today && last !== shift(today, -1)) streak = 0;
+    const weeks = new Map();
+    const daily = Object.entries(record.days || {}).sort(([a], [b]) => b.localeCompare(a)).map(([day, report]) => {
+      const blocks = Object.values(report);
+      const finished = blocks.filter(block => block.done);
+      if (finished.length) {
+        const weekday = new Date(day + "T00:00:00Z").getUTCDay();
+        const monday = shift(day, -(weekday + 6) % 7);
+        weeks.set(monday, (weeks.get(monday) || 0) + 1);
+      }
+      return { day, count: blocks.length, full: !!blocks.length && blocks.every(block => block.done),
+        gap: finished.some(block => block.gap), subjects: new Set(finished.map(block => block.course).filter(Boolean)).size };
+    });
+    return { streak, longest, daily, full: daily.filter(day => day.full).length,
+      gaps: daily.filter(day => day.gap).length, subjects: daily.filter(day => day.subjects >= 3).length,
+      weeks: [...weeks.values()].filter(count => count >= 3).length, exams: Object.keys(record.exams || {}).length };
+  }
+  function sync(trackVisit = false) {
+    try { return update(trackVisit); }
+    catch { return {}; }
+  }
+  return { update: sync, summarize, loadExamMetadata };
+})();
+
+function medalsPage() {
+  MedalProgress.loadExamMetadata();
+  const metrics = MedalProgress.summarize(MedalProgress.update());
+  const badges = [
+    ["今日事今日畢", metrics.full, [10, 30, 90], "天", "當天至少有一項讀書任務，而且全部完成。天數可分開累積。"],
+    ["課間有成", metrics.gaps, [10, 25, 60], "天", "當天在兩堂課之間完成至少一個讀書時段。"],
+    ["三科兼顧", metrics.subjects, [5, 15, 40], "天", "同一天完成至少 3 門不同科目的讀書任務。"],
+    ["四週有序", metrics.weeks, [4, 8, 16], "週", "每週至少有 3 天完成讀書時段。週數可分開累積。"],
+    ["考前從容", metrics.exams, [3, 6, 12], "場", "每場考試須有確認日期，且至少提早 3 天完成全部相關複習任務。"],
+  ];
+  const days = metrics.daily.map(({ day, count, full }) =>
+    `<li><time datetime="${day}">${day}</time><span>${full ? "已完成" : count ? "未完成" : "無讀書任務"}</span></li>`).join("");
+  const levels = [[7,"銅牌"], [30,"銀牌"], [120,"金牌"], [360,"深紫"], [1000,"冰藍"]];
+  const level = levels.findLastIndex(([count]) => metrics.longest >= count);
+  const next = levels[level + 1];
+  const tierNames = ["銅牌", "銀牌", "金牌"];
+  const cards = badges.map(([name, amount, goals, unit, rule], index) => {
+    const tier = goals.findLastIndex(goal => amount >= goal);
+    const nextGoal = goals[tier + 1];
+    const progress = nextGoal ? `${amount}／${nextGoal} ${unit}` : `累積 ${amount} ${unit}`;
+    return `
+    <details class="card medal-card">
+      <summary><span aria-hidden="true" class="medal-icon medal-icon-${index} ${tier < 0 ? "locked" : `medal-earned-${tier}`}"></span>
+        <strong>${name}</strong><span>${tier < 0 ? progress : `${tierNames[tier]}・${progress}`}</span></summary>
+      <p>銅／銀／金門檻　${goals.join("／")} ${unit}</p><p>${rule}</p>${index === 0 ? `<ul class="medal-days">${days || "<li>目前還沒有每日紀錄。</li>"}</ul>` : ""}
+    </details>`;
+  }).join("");
+  return shell(`<section class="content stack-lg">
+    <div><h1 class="page-title">獎牌</h1><p class="muted">你的每一分努力都值得被看見</p></div>
+    <div class="medal-grid">${cards}<details class="card medal-card">
+      <summary><span aria-hidden="true" class="medal-icon medal-tier-${Math.max(level, 0)}${level < 0 ? " locked" : ""}"></span>
+        <strong>日日報到</strong><span>${level < 0 ? "未解鎖" : levels[level][1]}・目前連續 ${metrics.streak.toLocaleString("zh-TW")} 天</span></summary>
+      <p>每天打開就算一天。最長紀錄 ${metrics.longest.toLocaleString("zh-TW")} 天${next ? `，下一階 ${next[0].toLocaleString("zh-TW")} 天` : ""}。</p>
+      <p>連續報到門檻　${levels.map(([threshold]) => threshold.toLocaleString("zh-TW")).join("／")} 天</p>
+    </details></div></section>`, "獎牌");
 }

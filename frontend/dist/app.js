@@ -248,6 +248,7 @@ function dashboardSidebar() {
     ["calendar", "計畫"],
     ["courses", "課程"],
     ["progress", "進度"],
+    ["medals", "獎牌"],
   ];
   return `
     <aside class="dashboard-sidebar">
@@ -1401,6 +1402,7 @@ function bindInteractiveControls(root = document) {
 }
 
 function render() {
+  MedalProgress.update();
   closeDynamicModal();
   let html;
   if (state.startupError) {
@@ -1413,7 +1415,7 @@ function render() {
     const screens = { 0: onboarding, 1: timetablePage, 4: availabilitySetup, 5: planReady };
     html = (screens[state.setupStep] || onboarding)();
   } else {
-    html = ({ today: apiToday, calendar: calendarPage, courses: coursesPage, progress: apiProgress }[state.route] || apiToday)();
+    html = ({ today: apiToday, calendar: calendarPage, courses: coursesPage, progress: apiProgress, medals: medalsPage }[state.route] || apiToday)();
   }
   // Keep the animation in place when the shared header is rendered again.
   const mascotParts = [".mascot-runner", ".mascot-sprite", ".mascot-flyer", ".mascot-bird"];
@@ -2041,7 +2043,7 @@ document.addEventListener("keydown", (event) => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=84", { updateViaCache: "none" })
+    navigator.serviceWorker.register("./sw.js?v=89", { updateViaCache: "none" })
       .then(registration => registration.update())
       .catch(() => {});
   });
@@ -2049,4 +2051,10 @@ if ("serviceWorker" in navigator) {
 
 app.setAttribute("role", "status");
 app.textContent = "正在載入帳號與計畫…";
+MedalProgress.update(true);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  MedalProgress.update(true);
+  if (state.route === "medals" && state.setupComplete) render();
+});
 startPlanner();
