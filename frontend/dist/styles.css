@@ -820,10 +820,10 @@ html[data-view-mode="desktop"] .mobile-grid-hint { display: none; }
 .activity-edit-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .activity-edit-actions .btn { flex: 1 1 auto; min-height: 44px; padding-inline: 8px; }
 .custom-activity .custom-activity-error { color: var(--danger); }
-.slot-course-panel { display: grid; min-width: 0; align-content: start; gap: 12px; }
+.slot-course-panel { display: grid; min-width: 0; align-content: start; gap: 16px; }
 .slot-courses-status { margin: 0; }
 .slot-picker [hidden] { display: none; }
-.slot-picker .course-results { max-height: 34dvh; }
+.slot-picker .course-results { max-height: 42dvh; }
 .syllabus-review { max-width: 720px; }
 .syllabus-course-heading { display: grid; gap: 5px; }
 .syllabus-course-heading .course-name-en { color: var(--muted); font-size: 14px; }
@@ -837,25 +837,28 @@ html[data-view-mode="desktop"] .mobile-grid-hint { display: none; }
 .syllabus-fields + .syllabus-fields { border-top: 1px solid var(--border); }
 .syllabus-fields textarea { min-height: 72px; }
 .search-field { position: sticky; top: 0; background: #fff; z-index: 1; }
+.slot-picker #course-search { min-height: 54px; padding-block: 12px; }
 .course-results {
   display: grid;
+  grid-auto-rows: max-content;
+  align-content: start;
   overflow-y: auto;
   max-height: 36dvh;
   border-block: 1px solid var(--border);
 }
 .course-option {
-  min-height: 94px;
+  min-height: 112px;
   border: 0;
   border-bottom: 1px solid #edf0f4;
   background: #fff;
-  padding: 13px 4px;
+  padding: 17px 8px;
   display: block;
   text-align: left;
   cursor: pointer;
 }
 .course-option:active { background: var(--primary-soft); }
 .course-option.selected { background: #f5f9ff; }
-.course-option-main { display: grid; gap: 6px; }
+.course-option-main { display: grid; gap: 8px; line-height: 1.45; overflow-wrap: anywhere; }
 .course-option-title { align-items: center; flex-wrap: wrap; gap: 7px; }
 .course-option strong { font-size: 15px; }
 .course-option span { color: var(--muted); font-size: 12px; }

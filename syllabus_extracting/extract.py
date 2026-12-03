@@ -146,32 +146,60 @@ def source_data(semester: str, serial_no: str) -> tuple[dict, dict, str, str]:
         urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
         urllib.request.HTTPSHandler(context=context),
     )
-    syllabus_html = fetch(syllabus_url, opener)
-    syllabus_rows = parse_page(syllabus_html).rows
-    fields = {row[0]["text"]: row[1]["text"] for row in syllabus_rows if len(row) == 2}
-    if "Instructor" in fields and "授課教師" not in fields:
-        # The site starts in English for some clients. /lang toggles the
-        # session locale; retain its cookie and fetch the original Chinese page.
-        fetch(f"{BASE}/Course/main/lang", opener)
-        syllabus_html = fetch(syllabus_url, opener)
-        syllabus_rows = parse_page(syllabus_html).rows
-        fields = {row[0]["text"]: row[1]["text"] for row in syllabus_rows if len(row) == 2}
+    def syllabus_fields(url: str) -> dict[str, str]:
+        def read() -> dict[str, str]:
+            return {row[0]["text"]: row[1]["text"] for row in parse_page(fetch(url, opener)).rows if len(row) == 2}
+
+        fields = read()
+        if "Instructor" in fields and "授課教師" not in fields:
+            fetch(f"{BASE}/Course/main/lang", opener)
+            fields = read()
+        return fields
+
+    def serial_matches(value: str | None, expected: str) -> bool:
+        return bool(value and value.isdecimal() and int(value) == int(expected))
+
+    def matching_rows(page: TableParser) -> list[list[dict[str, str]]]:
+        return [row for row in page.rows if row and row[0]["text"].split()
+                and serial_matches(row[0]["text"].split()[0], serial_no)]
+
+    fields = syllabus_fields(syllabus_url)
     page_serial = field_value(fields, "流水號", "Serial No.")
     page_semester = field_value(fields, "學期", "Semester")
-    same_serial = bool(page_serial and page_serial.isdecimal() and int(page_serial) == int(serial_no))
-    if not same_serial or page_semester != semester:
-        raise ValueError(f"課綱頁識別不符：預期學期 {semester}、序號 {serial_no}；"
-                         f"頁面回傳學期 {page_semester or '未取得'}、序號 {page_serial or '未取得'}")
+    shared = not serial_matches(page_serial, serial_no) or page_semester != semester
 
     year, term = semester[:3], semester[3]
     search_url = f"{BASE}/Course/main/query/byKeywords?" + urllib.parse.urlencode({
-        "year": year, "fall_spring": term, "selectDept": "", "keyword": serial_no,
+        "year": year, "fall_spring": term, "selectDept": "", "keyword": str(int(serial_no)) if shared else serial_no,
         "week": "", "day": "", "crs_lang_no": "0", "query": "查詢",
     })
     search_page = parse_page(fetch(search_url, opener))
-    matching = [row for row in search_page.rows if row and row[0]["text"].split()
-                and row[0]["text"].split()[0].isdecimal()
-                and int(row[0]["text"].split()[0]) == int(serial_no)]
+    matching = matching_rows(search_page)
+    if shared and matching:
+        for link in search_page.links:
+            target = re.search(r"""open_outline\(['"]([^'"]+)['"]\)""", link["onclick"])
+            url = urllib.parse.urlparse(target[1] if target else link["href"])
+            if url.scheme or url.netloc or url.path != "/Course/main/query/byKeywords":
+                continue
+            params = urllib.parse.parse_qs(url.query)
+            outline = params.get("outline", [""])[0]
+            if (params.get("semester") != [semester] or not outline.isdecimal()
+                    or not serial_matches(params.get("serialNo", [""])[0], serial_no)):
+                continue
+            syllabus_url = BASE + url.path + "?" + urllib.parse.urlencode({
+                "serialNo": serial_no, "outline": outline, "semester": semester,
+            })
+            fields = syllabus_fields(syllabus_url)
+            page_serial = field_value(fields, "流水號", "Serial No.")
+            page_semester = field_value(fields, "學期", "Semester")
+            if serial_matches(page_serial, outline) and page_semester == semester:
+                break
+        else:
+            matching = []
+    if shared and not matching:
+        raise ValueError(f"課綱頁識別不符：預期學期 {semester}、序號 {serial_no}；"
+                         f"頁面回傳學期 {page_semester or '未取得'}、序號 {page_serial or '未取得'}")
+
     search_fields: dict[str, str] = {}
     if matching:
         row = matching[0]
@@ -181,6 +209,8 @@ def source_data(semester: str, serial_no: str) -> tuple[dict, dict, str, str]:
             search_fields["instructor"] = row[2]["text"]
             search_fields["credits"] = row[3]["text"]
             search_fields["session"] = row[4]["text"]
+            if shared:
+                search_fields["section_code"] = row[0]["text"].split(maxsplit=1)[1]
     return fields, search_fields, syllabus_url, search_url
 
 
@@ -735,7 +765,7 @@ def build_result(semester: str, serial_no: str, model: str, fields: dict,
             raise ValueError(f"Groq 回傳欄位 {name} 缺失或類型錯誤")
     extracted = copy.deepcopy(extracted)
     now = datetime.now(timezone(timedelta(hours=8))).isoformat(timespec="seconds")
-    code = field_value(fields, "課號", "Course Code") or ""
+    code = search_fields.get("section_code") or field_value(fields, "課號", "Course Code") or ""
     result = {
         "schema_version": SCHEMA_VERSION, "analysis_id": "sa_" + hashlib.sha256((url + json.dumps(fields, ensure_ascii=False, sort_keys=True)).encode()).hexdigest()[:12],
         "course_key": f"{semester[:3]}-{semester[3]}_{code}",
@@ -750,7 +780,7 @@ def build_result(semester: str, serial_no: str, model: str, fields: dict,
         "course": {"code": code, "name": field_value(fields, "課程名稱(中文)", "Course Name(Chinese)"),
                    "name_en": field_value(fields, "課程名稱(英文)", "Course Name(English)"),
                    "instructor": field_value(fields, "授課教師", "Instructor"),
-                   "credits": int(credit) if (credit := field_value(fields, "學分", "Credit") or "").isdigit() else None,
+                   "credits": int(credit) if (credit := (search_fields.get("credits") if "section_code" in search_fields else field_value(fields, "學分", "Credit")) or "").isdigit() else None,
                    "sessions": [], "textbook": extracted["textbook"]},
         "grading": extracted["grading"], "assessments": extracted["assessments"],
         "weekly_schedule": extracted["weekly_schedule"],

@@ -117,6 +117,19 @@ class WeeklyScheduleTests(unittest.TestCase):
         self.assertEqual(fields["流水號"], "1")
         self.assertEqual(schedule["session"], "Mon234/TR-A001")
 
+    def test_cross_listed_course_uses_official_shared_outline_link(self):
+        search = """<table><tr><td>01135<br>PE4301-B</td><td>健身運動</td><td>邱文聲</td>
+          <td>1</td><td>Wed34</td><td><a onclick="javascript:open_outline('/Course/main/query/byKeywords?serialNo=01135&amp;outline=1056&amp;semester=1151');">課綱</a></td></tr></table>"""
+        syllabus = '<table><tr><td>流水號</td><td>1056</td></tr><tr><td>學期</td><td>1151</td></tr></table>'
+        with patch.object(extract, "fetch", side_effect=["查無課綱", search, syllabus]):
+            fields, schedule, url, search_url = extract.source_data("1151", "01135")
+        self.assertEqual(fields["流水號"], "1056")
+        self.assertEqual(schedule["section_code"], "PE4301-B")
+        self.assertEqual(schedule["credits"], "1")
+        self.assertEqual(schedule["session"], "Wed34")
+        self.assertIn("serialNo=01135&outline=1056&semester=1151", url)
+        self.assertIn("keyword=1135", search_url)
+
     def test_sixteen_estimated_weeks_without_dates_or_chapters(self):
         rows = build(FIELDS, model_result())["weekly_schedule"]
         self.assertEqual([row["week"] for row in rows], list(range(1, 17)))
