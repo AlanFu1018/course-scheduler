@@ -32,6 +32,27 @@ test('explicit cumulative progress controls remaining work across repeated adjus
   assert.equal(second.tasks[0].remaining_minutes, 45);
 });
 
+test('adjusting a partially reported block credits its latest value once, including after it moves', () => {
+  const first = block('split', today, '01:00', '01:30');
+  const sibling = block('split', tomorrow, '02:00', '02:30');
+  const original = task('split', { completions: [100, 50].map(percent => ({
+    block_id: first.block_id, block_completion_percent: percent, estimated_minutes: 30,
+    request_id: 'report-' + percent, completed_at: now.toISOString(), on_time: true, need_review: false,
+  })) });
+  for (const locked of [false, true]) {
+    const partial = { ...first, completion_percent: 50, locked };
+    const initial = plan([original], [partial, sibling]);
+    const adjusted = generateAdjustedPlan(input(), initial, options);
+    assert.ok('schedule_blocks' in adjusted);
+    assert.equal(adjusted.tasks[0].remaining_minutes, 45);
+    assert.equal(adjusted.schedule_blocks.filter(b => b.block_id !== first.block_id)
+      .reduce((sum, b) => sum + blockMinutes(b), 0), locked ? 30 : 45);
+    if (locked) assert.deepEqual(adjusted.schedule_blocks.find(b => b.block_id === first.block_id), partial);
+    const again = generateAdjustedPlan(input(), adjusted, options);
+    assert.equal(again.tasks[0].remaining_minutes, 45);
+  }
+});
+
 function input(): PlanningInput {
   const keys = ['math', 'english'];
   return {

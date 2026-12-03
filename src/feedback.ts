@@ -3,22 +3,39 @@
 // 規則依 doc_template/3_user_state.jsonc（speed、chapter_mastery）與 doc_template/5_tasks.jsonc（completions、auto_review）
 import { isDate, timeMinutes } from './data.ts';
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { DIFFICULTY_MULT, MASTERY_MULT, estimateBasis, estimatedMinutes, speedFor } from './estimate.ts';
 import type { Estimate } from './estimate.ts';
-import type { UserCourse } from './data.ts';
+import type { PlanningInput, UserCourse } from './data.ts';
 import { ConflictError, RequestError } from './errors.ts';
-import { shiftDate } from './availability.ts';
+import { availableDays, shiftDate, type Day, type Scope } from './availability.ts';
+import { blockMinutes, dateRestriction, minimumBlock, reserveStudyTime } from './scheduler.ts';
+import { assessmentDeadline } from './planner-prompt.ts';
 
-export type ProgressCompletion = {
-  cumulative_completion_percent: number;
+type ProgressReport = {
   completed_at: string;
   request_id: string;
   actual_minutes?: number | null;
   difficulty?: number | null;
   understanding?: Record<string, number> | null;
 };
-export type Completion = ProgressCompletion | {
+export type ProgressCompletion = ProgressReport & {
+  cumulative_completion_percent: number;
+  block_completion_percent?: never;
+  block_id?: never;
+};
+export type BlockProgressCompletion = ProgressReport & {
   cumulative_completion_percent?: never;
+  block_id: string;
+  block_completion_percent: number;
+  estimated_minutes: number;
+  speed_factor?: number;
+  on_time: boolean;
+  need_review: boolean;
+};
+type LegacyCompletion = {
+  cumulative_completion_percent?: never;
+  block_completion_percent?: never;
   block_id: string | null;
   completed_at: string;
   on_time: boolean;
@@ -30,6 +47,7 @@ export type Completion = ProgressCompletion | {
   need_review: boolean;
   comment: string | null;
 };
+export type Completion = ProgressCompletion | BlockProgressCompletion | LegacyCompletion;
 
 export type FeedbackTask = {
   task_id: string; user_id: string; course_key: string; assessment_id: string | null;
@@ -43,6 +61,7 @@ export type Block = {
   block_id: string; task_id: string; user_id: string; date: string;
   start_time: string; end_time: string; locked?: boolean; status?: string;
   released_by_completion?: boolean;
+  completion_percent?: number;
 };
 
 export type Trigger = 'completion_feedback' | 'user_adjust' | 'course_update' | 'calendar_update' | 'missed_tasks';
@@ -63,12 +82,17 @@ const level = (value: unknown) => Number.isInteger(value) && (value as number) >
 // ---------------------------------------------------------------------------
 
 export function parseCompletion(task: FeedbackTask, body: Record<string, unknown>, now: Date, blocks: Block[] = []): Completion {
-  if ('cumulative_completion_percent' in body) {
-    const percent = body.cumulative_completion_percent;
-    if (!Number.isInteger(percent) || (percent as number) < 0 || (percent as number) > 100) {
-      throw new RequestError('cumulative_completion_percent 必須是 0–100 的整數');
+  if ('cumulative_completion_percent' in body || 'block_completion_percent' in body) {
+    const blockReport = 'block_completion_percent' in body;
+    if ('cumulative_completion_percent' in body && (blockReport || body.block_id != null)) {
+      throw new RequestError('整項任務與單一時段的完成度須分開回報');
     }
-    const requestId = body.request_id ?? randomUUID();
+    const key = blockReport ? 'block_completion_percent' : 'cumulative_completion_percent';
+    const percent = body[key];
+    if (!Number.isInteger(percent) || (percent as number) < 0 || (percent as number) > 100) {
+      throw new RequestError(`${key} 必須是 0–100 的整數`);
+    }
+    const requestId = blockReport ? body.request_id : body.request_id ?? randomUUID();
     if (typeof requestId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(requestId)) {
       throw new RequestError('request_id 必須是 1–80 字元的請求識別');
     }
@@ -89,9 +113,19 @@ export function parseCompletion(task: FeedbackTask, body: Record<string, unknown
         if (!level(score)) throw new RequestError('understanding 必須是 1–5 的整數');
       }
     }
-    return { cumulative_completion_percent: percent as number, completed_at: now.toISOString(), request_id: requestId,
+    const metadata = { completed_at: now.toISOString(), request_id: requestId,
       actual_minutes: actual as number | null, difficulty: difficulty as number | null,
       understanding: understanding as Record<string, number> | null };
+    if (blockReport) {
+      const block = blocks.find(b => b.task_id === task.task_id && b.block_id === body.block_id);
+      const previous = task.completions.find((c): c is BlockProgressCompletion => c.block_completion_percent !== undefined
+        && c.request_id === requestId && c.block_id === body.block_id);
+      if (!block && !previous) throw new RequestError('此時段不屬於這個任務');
+      return { ...metadata, block_id: body.block_id as string, block_completion_percent: percent as number,
+        estimated_minutes: block ? blockMinutes(block) : previous!.estimated_minutes, speed_factor: task.estimate.speed_factor,
+        on_time: localDate(metadata.completed_at) <= task.deadline, need_review: body.need_review === true };
+    }
+    return { ...metadata, cumulative_completion_percent: percent as number };
   }
   const actual = body.actual_minutes;
   if (!(Number.isInteger(actual) && (actual as number) > 0 && (actual as number) <= 24 * 60)) {
@@ -133,8 +167,32 @@ export function parseCompletion(task: FeedbackTask, body: Record<string, unknown
 export function completionPercent(task: FeedbackTask): number | undefined {
   for (let i = task.completions.length - 1; i >= 0; i--) {
     const c = task.completions[i];
+    if (c.block_completion_percent !== undefined) return undefined;
     if (c.cumulative_completion_percent !== undefined) return c.cumulative_completion_percent;
   }
+}
+
+/** Credits survive replanning even when the original partly completed slot was moved. */
+export function workedSegmentMinutes(task: FeedbackTask, blocks: Block[]): number | undefined {
+  const credit = new Map<string, number>();
+  for (const report of task.completions) {
+    if (report.block_completion_percent !== undefined) {
+      credit.set(report.block_id, report.estimated_minutes * report.block_completion_percent / 100);
+    }
+  }
+  if (!credit.size) return undefined;
+  for (const block of blocks) {
+    if (block.task_id === task.task_id && block.status === 'done') credit.set(block.block_id, blockMinutes(block));
+  }
+  return [...credit.values()].reduce((sum, minutes) => sum + minutes, 0);
+}
+
+function finishedAllSegments(task: FeedbackTask, mine: Block[]) {
+  if (task.unplaced_minutes || !mine.length || !mine.every(b => b.status === 'done' || b.completion_percent === 100)) return false;
+  // Adjusted plans have already placed the remaining demand at their new speed, rounded to the schedule's interval.
+  if (typeof task.remaining_minutes === 'number' && !task.pending_reason) return true;
+  const worked = workedSegmentMinutes(task, mine) ?? mine.reduce((sum, b) => sum + blockMinutes(b), 0);
+  return worked >= task.estimate.minutes;
 }
 
 export function localDate(iso: string, timeZone = 'Asia/Taipei') {
@@ -152,28 +210,86 @@ export function checkCompletionStatus(task: FeedbackTask, blocks: Block[], block
   }
 }
 
+/** Recheck today's planning inputs only when a previously released slot will become occupied again. */
+export function releasedSlotAvailability(input: PlanningInput | undefined, task: FeedbackTask, scope: Scope) {
+  const course = input?.courses.find(c => c.course_key === task.course_key);
+  const active = input?.user_courses.some(s => s.course_key === task.course_key && s.active);
+  const assessment = course?.assessments.find(a => a.id === task.assessment_id);
+  const days = new Map<string, Day | undefined>();
+  return (block: Block, occupied: Block[]) => {
+    if (!input || !active || !course || (task.assessment_id && !assessment)
+      || block.date < scope.from || block.date > scope.to || block.date > course.end_date) return false;
+    if (assessment && block.date > (task.source === 'auto_review' ? assessment.date.value : assessmentDeadline(assessment))) return false;
+    if (!days.has(block.date)) days.set(block.date, availableDays(input, { ...scope, from: block.date, to: block.date })[0]);
+    const day = days.get(block.date);
+    if (!day || dateRestriction({ ...task, phase: String(task.phase ?? 'learn') }, course, day)) return false;
+    const duration = blockMinutes(block);
+    if (duration < minimumBlock(day) || duration > day.session_minutes) return false;
+    const [free] = reserveStudyTime([day], occupied, block.date, 0);
+    return Boolean(free && duration + (free.reserved_minutes ?? 0) <= free.daily_max_minutes
+      && free.slots.some(slot => slot.start_time <= block.start_time && block.end_time <= slot.end_time));
+  };
+}
+
 /** 把回報寫進任務與時段；逐段回報時，所有時段都完成才算任務完成 */
-export function applyCompletion(task: FeedbackTask, blocks: Block[], completion: Completion, now: Date) {
-  if (completion.cumulative_completion_percent !== undefined) {
-    if (['skipped', 'superseded'].includes(task.status)) throw new RequestError('這項任務目前無法回報進度');
+export function applyCompletion(task: FeedbackTask, blocks: Block[], completion: Completion, now: Date,
+  slotAvailable: (block: Block, occupied: Block[]) => boolean = () => true) {
+  if ('request_id' in completion) {
     const previous = task.completions.find(c => 'request_id' in c && c.request_id === completion.request_id);
     if (previous) {
       if (previous.cumulative_completion_percent !== completion.cumulative_completion_percent
-        || (previous.actual_minutes ?? null) !== completion.actual_minutes || (previous.difficulty ?? null) !== completion.difficulty
-        || JSON.stringify(previous.understanding ?? null) !== JSON.stringify(completion.understanding)) {
+        || previous.block_completion_percent !== completion.block_completion_percent || previous.block_id !== completion.block_id
+        || (previous.actual_minutes ?? null) !== (completion.actual_minutes ?? null)
+        || (previous.difficulty ?? null) !== (completion.difficulty ?? null)
+        || !isDeepStrictEqual(previous.understanding ?? null, completion.understanding ?? null)
+        || (completion.block_completion_percent !== undefined && previous.block_completion_percent !== undefined
+          && previous.need_review !== completion.need_review)) {
         throw new ConflictError('此請求識別已用於不同的進度回報');
       }
       return { task, blocks };
     }
-    const done = completion.cumulative_completion_percent === 100;
+    if (['skipped', 'superseded'].includes(task.status)) throw new RequestError('這項任務目前無法回報進度');
     const localNow = localDate(now.toISOString()) + ' ' + new Intl.DateTimeFormat('en-GB', {
       timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
-    const updatedTask = { ...task, status: done ? 'done' : task.status === 'done' ? 'pending' : task.status,
-      completions: [...task.completions, completion], updated_at: now.toISOString() };
-    return { task: updatedTask, blocks: blocks.map(b => b.task_id === task.task_id && done
-      && (b.status ?? 'planned') === 'planned'
-      && `${b.date} ${b.start_time}` > localNow
-      ? { ...b, status: 'cancelled', released_by_completion: true } : b) };
+    // A released slot can have been booked by another task or removed from the user's availability.
+    const occupied = blocks.filter(b => b.status !== 'cancelled');
+    function reopen(b: Block): Block {
+      if (b.status === 'cancelled' && !b.released_by_completion) throw new RequestError('此時段已取消');
+      if (b.status === 'cancelled' && (occupied.some(other => other.date === b.date && other.start_time < b.end_time
+        && b.start_time < other.end_time) || !slotAvailable(b, occupied))) return b;
+      const { released_by_completion, ...rest } = b;
+      if (b.status === 'cancelled') occupied.push(b);
+      return { ...rest, status: `${b.date} ${b.end_time}` <= localNow ? 'missed' : 'planned' };
+    }
+    function unfinishedStatus(mine: Block[]) {
+      const wasReleased = task.status === 'pending' && !task.pending_reason
+        && blocks.some(b => b.task_id === task.task_id && b.released_by_completion);
+      if (task.status !== 'done' && !wasReleased) return task.status;
+      const scheduled = mine.some(b => (b.status ?? 'planned') === 'planned' && `${b.date} ${b.end_time}` > localNow);
+      return scheduled && !task.unplaced_minutes && !mine.some(b => b.released_by_completion) ? 'scheduled' : 'pending';
+    }
+    const updatedTask = { ...task, completions: [...task.completions, completion], updated_at: now.toISOString() };
+    if (completion.block_completion_percent !== undefined) {
+      const target = blocks.find(b => b.block_id === completion.block_id && b.task_id === task.task_id);
+      if (!target) throw new RequestError('此時段不屬於這個任務');
+      const percent = completion.block_completion_percent;
+      const reopened = reopen(target);
+      const slot = percent === 100 && reopened.status !== 'cancelled' ? { ...reopened, status: 'done' } : reopened;
+      const updatedBlocks = blocks.map(b => b === target ? { ...slot, completion_percent: percent } : b);
+      const mine = updatedBlocks.filter(b => b.task_id === task.task_id && (b.status !== 'cancelled' || b.released_by_completion));
+      const done = finishedAllSegments(updatedTask, mine);
+      return { task: { ...updatedTask, status: done ? 'done' : unfinishedStatus(mine) }, blocks: updatedBlocks };
+    }
+    const done = completion.cumulative_completion_percent === 100;
+    const updatedBlocks = blocks.map(b => {
+      if (b.task_id !== task.task_id) return b;
+      if (done && (b.status ?? 'planned') === 'planned' && `${b.date} ${b.start_time}` > localNow) {
+        return { ...b, status: 'cancelled', released_by_completion: true };
+      }
+      return !done && b.status === 'cancelled' && b.released_by_completion ? reopen(b) : b;
+    });
+    const status = done ? 'done' : unfinishedStatus(updatedBlocks.filter(b => b.task_id === task.task_id));
+    return { task: { ...updatedTask, status }, blocks: updatedBlocks };
   }
   checkCompletionStatus(task, blocks, completion.block_id);
   const mine = blocks.filter(block => block.task_id === task.task_id);
@@ -182,16 +298,19 @@ export function applyCompletion(task: FeedbackTask, blocks: Block[], completion:
   }
   const updatedBlocks = blocks.map(block => {
     if (block.task_id !== task.task_id) return block;
-    if (completion.block_id === null || block.block_id === completion.block_id) return { ...block, status: 'done' };
+    if (completion.block_id === null || block.block_id === completion.block_id) return { ...block, status: 'done',
+      ...(block.completion_percent !== undefined && { completion_percent: 100 }) };
     return block;
   });
-  const allDone = !task.unplaced_minutes && updatedBlocks.filter(block => block.task_id === task.task_id).every(block => block.status === 'done');
   const updatedTask: FeedbackTask = {
     ...task,
-    status: completionPercent(task) !== undefined ? task.status : completion.block_id === null || allDone ? 'done' : task.status,
     completions: [...task.completions, completion],
     updated_at: now.toISOString(),
   };
+  if (completionPercent(task) === undefined && (completion.block_id === null
+    || finishedAllSegments(updatedTask, updatedBlocks.filter(b => b.task_id === task.task_id && (b.status !== 'cancelled' || b.released_by_completion))))) {
+    updatedTask.status = 'done';
+  }
   return { task: updatedTask, blocks: updatedBlocks };
 }
 
@@ -212,10 +331,26 @@ export function nextSpeed(speed: Speed, estimated: number, actual: number, usedF
   return { factor: Math.round(Math.min(3, Math.max(0.3, factor)) * 100) / 100, samples: speed.samples + 1 };
 }
 
+/** A corrected or retried percentage does not count as a second learning sample. */
+export function learningCompletion(task: FeedbackTask, report: Completion): LegacyCompletion | undefined {
+  if (report.cumulative_completion_percent !== undefined) return;
+  if (report.block_id && task.completions.some(c => c.cumulative_completion_percent === undefined
+    && (c.block_id === report.block_id || c.block_id === null)
+    && (c.block_completion_percent === undefined || c.block_completion_percent === 100 && c.actual_minutes != null
+      && c.difficulty != null && c.understanding != null))) return;
+  if (report.block_completion_percent === undefined) return report;
+  if (report.block_completion_percent !== 100 || report.actual_minutes == null || report.difficulty == null
+    || report.understanding == null) return;
+  return { block_id: report.block_id, completed_at: report.completed_at, estimated_minutes: report.estimated_minutes,
+    actual_minutes: report.actual_minutes, difficulty: report.difficulty, understanding: report.understanding,
+    speed_factor: report.speed_factor, on_time: report.on_time, need_review: report.need_review, comment: null };
+}
+
 /** 熟悉度用新舊平均，避免一次回報就大起大落；理解度低或自己勾選就標記需要複習 */
-export function updateUserCourse(state: UserCourse & Record<string, unknown>, task: FeedbackTask, completion: Completion,
+export function updateUserCourse(state: UserCourse & Record<string, unknown>, task: FeedbackTask, report: Completion,
   now: Date) {
-  if (completion.cumulative_completion_percent !== undefined) return { state, review_chapters: [] as string[] };
+  const completion = learningCompletion(task, report);
+  if (!completion) return { state, review_chapters: [] as string[] };
   const next = structuredClone(state) as UserCourse & Record<string, unknown>;
   const stamp = now.toISOString();
   const observe = (speed: Speed) => nextSpeed(speed, completion.estimated_minutes, completion.actual_minutes,
@@ -317,11 +452,14 @@ export function markMissed<T extends FeedbackTask, B extends Block>(tasks: T[], 
 // 4. 是否需要重新排程
 // ---------------------------------------------------------------------------
 
-export function afterCompletion(task: FeedbackTask, completion: Completion, reviewChapters: string[]): RescheduleDecision {
-  if (completion.cumulative_completion_percent !== undefined) return {
-    needed: completion.cumulative_completion_percent < 100, trigger: 'completion_feedback', trigger_ref: task.task_id,
-    reasons: completion.cumulative_completion_percent < 100 ? [`任務累計完成 ${completion.cumulative_completion_percent}%，可重排剩餘工作`] : [],
-  };
+export function afterCompletion(task: FeedbackTask, report: Completion, reviewChapters: string[]): RescheduleDecision {
+  const completion = learningCompletion(task, report);
+  if (!completion) {
+    const percent = report.block_completion_percent ?? report.cumulative_completion_percent ?? 100;
+    const subject = report.block_completion_percent !== undefined ? '此時段' : '任務累計';
+    return { needed: percent < 100, trigger: 'completion_feedback', trigger_ref: task.task_id,
+      reasons: percent < 100 ? [`${subject}完成 ${percent}%，可重排剩餘工作`] : [] };
+  }
   const reasons: string[] = [];
   const ratio = completion.actual_minutes / completion.estimated_minutes;
   if (ratio > ESTIMATE_TOLERANCE.high) {

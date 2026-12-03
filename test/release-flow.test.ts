@@ -16,14 +16,14 @@ test('progress API stores independent snapshots, retries once and reopens comple
     await r.post(path, body);
     const result = await r.post(path, body);
     assert.equal(result.task.completions.length, i + 1);
-    assert.equal(result.task.status, percent === 100 ? 'done' : i === 3 ? 'pending' : task.status);
+    assert.equal(result.task.status, percent === 100 ? 'done' : task.status);
     assert.deepEqual([result.task.completions.at(-1).actual_minutes, result.task.completions.at(-1).difficulty,
       result.task.completions.at(-1).understanding], [body.actual_minutes, 4, { _all: 2 }]);
   }
   assert.deepEqual(r.db.prepare('SELECT * FROM learning_states').all(), learning);
   const latest = await r.get('plans/latest');
   assert.equal(latest.tasks[0].completions.at(-1).cumulative_completion_percent, 40);
-  assert.equal(latest.schedule_blocks.some(b => b.task_id === task.task_id && b.status === 'done'), false);
+  assert.deepEqual(latest.schedule_blocks, plan.schedule_blocks);
 });
 
 test('history includes the range and whole-task reporting completes the outstanding blocks', async t => {

@@ -880,7 +880,7 @@ function clockFromMinutes(minutes) {
   return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 }
 
-function weekBlocksByHour(day, date) {
+function weekBlocksByHour(day, date, releasedHistory) {
   const fixed = PERIODS.flatMap(([period, time]) => {
     const cell = `${day}-${period}`;
     const item = state.timetable[cell];
@@ -891,12 +891,12 @@ function weekBlocksByHour(day, date) {
       : item.title;
     return [{ type: item.type, time: item.type === "custom" ? customActivityTime(item) || time : time, title }];
   });
-  const tasks = state.plan.schedule_blocks.filter(b => b.date === date && (b.status !== 'cancelled'
-    || (b.released_by_completion && state.plan.tasks.some(t => t.task_id === b.task_id && t.status === 'done')))).map(block => {
+  const tasks = state.plan.schedule_blocks.filter(b => b.date === date && (b.status !== 'cancelled' || b.released_by_completion)).map(block => {
     const task = state.plan.tasks.find(t => t.task_id === block.task_id);
     return { type: "study", time: block.start_time + "–" + block.end_time, title: studentPlanText(task?.title || "讀書時段"), task, block };
   });
   const hours = new Map();
+  const visibleItems = [];
   for (const item of [...fixed, ...tasks]) {
     const [startClock, endClock] = String(item.time || "").split(/[–—-]/);
     const start = minutesFromClock(startClock);
@@ -904,6 +904,14 @@ function weekBlocksByHour(day, date) {
     const visibleStart = Math.max(0, start);
     const visibleEnd = Math.min(24 * 60, end);
     if (!(visibleEnd > visibleStart)) continue;
+    visibleItems.push({ item, start, end, visibleStart, visibleEnd });
+  }
+  for (const entry of visibleItems) {
+    const { item, start, end, visibleStart, visibleEnd } = entry;
+    if (item.block?.status === 'cancelled' && visibleItems.some(other => other !== entry && start < other.end && other.start < end)) {
+      releasedHistory.push({ ...item, date });
+      continue;
+    }
     const hour = Math.floor(visibleStart / 60);
     if (!hours.has(hour)) hours.set(hour, []);
     hours.get(hour).push({ ...item, start, end, offset: (visibleStart % 60) / 60, length: (visibleEnd - visibleStart) / 60 });
@@ -915,10 +923,12 @@ function weekBlock(item) {
   const time = `${clockFromMinutes(item.start)}–${clockFromMinutes(item.end)}`;
   const done = item.block?.status === "done";
   const completedTask = item.task?.status === "done";
-  const label = escapeHtml([time, item.task && courseName(item.task.course_key), item.title, completedTask ? "任務已完成" : done && "已完成"].filter(Boolean).join("・"));
+  const released = item.block?.status === "cancelled";
+  const status = [completedTask ? "任務已完成" : done && "已完成", released && "時段已釋出"].filter(Boolean).join("・");
+  const label = escapeHtml([time, item.task && courseName(item.task.course_key), item.title, status].filter(Boolean).join("・"));
   const compact = item.length < 1 || item.type === "course";
-  const style = `class="week-block ${item.type}${compact ? " compact" : ""}${done ? " done" : ""}${completedTask ? " task-completed" : ""}" style="--block-offset:${item.offset};--block-length:${item.length}" title="${label}"`;
-  const content = `<strong>${escapeHtml(item.title)}</strong>${completedTask ? '<span class="week-task-status">任務已完成</span>' : compact ? "" : `<span class="week-block-time">${time}</span>`}`;
+  const style = `class="week-block ${item.type}${compact ? " compact" : ""}${done ? " done" : ""}${released ? " released" : ""}${completedTask ? " task-completed" : ""}" style="--block-offset:${item.offset};--block-length:${item.length}" title="${label}"`;
+  const content = `<strong>${released ? '已釋出・' : ''}${escapeHtml(item.title)}</strong>${completedTask ? '<span class="week-task-status">任務已完成</span>' : compact ? "" : `<span class="week-block-time">${time}</span>`}`;
   if (item.block) {
     return `<button type="button" ${style} data-action="api-detail" data-id="${escapeHtml(item.block.task_id)}" data-block="${escapeHtml(item.block.block_id)}" aria-label="${label}">${content}</button>`;
   }
@@ -943,7 +953,8 @@ function calendarPage() {
   const lastDay = days.at(-1)?.date;
   const weekRangeLabel = firstDay && lastDay ? `${firstDay.getMonth() + 1}/${firstDay.getDate()}－${lastDay.getMonth() + 1}/${lastDay.getDate()}` : "";
   const today = dateInputValue(dateForOffset());
-  const columns = days.map(day => ({ ...day, hours: weekBlocksByHour(day.day, dateInputValue(day.date)) }));
+  const releasedHistory = [];
+  const columns = days.map(day => ({ ...day, hours: weekBlocksByHour(day.day, dateInputValue(day.date), releasedHistory) }));
   const header = columns.map(({ date, label, short }) => {
     const isToday = dateInputValue(date) === today;
     return `<th scope="col" ${isToday ? 'aria-current="date" class="current-day"' : ""}>週${label}<span>${short}</span>${isToday ? '<b class="today-pill">今日</b>' : ""}</th>`;
@@ -968,7 +979,9 @@ function calendarPage() {
     ${state.historical || state.needsRefresh ? "" : '<button class="btn primary" data-action="plan-scope">調整規劃範圍</button>'}</header>
     ${notice}<div class="week-toolbar">${pagination}
     <div class="week-table-legend" aria-label="課表圖例"><span class="course">課程</span><span class="study">讀書</span><span class="custom">行程</span><span class="reported">✓ 已回報</span></div></div>${timetable}
-    <small class="week-swipe-hint muted">左右滑動看全週</small></section>`, "每週計畫");
+    <small class="week-swipe-hint muted">左右滑動看全週</small>
+    ${releasedHistory.length ? `<details class="card"><summary>已釋出的重疊時段（${releasedHistory.length}）</summary><div class="stack">${releasedHistory.map(item =>
+      `<button class="btn secondary" data-action="api-detail" data-id="${escapeHtml(item.block.task_id)}" data-block="${escapeHtml(item.block.block_id)}">${escapeHtml(item.date)}・${escapeHtml(item.time)}・${escapeHtml(item.title)}・已釋出</button>`).join("")}</div></details>` : ""}</section>`, "每週計畫");
 }
 
 function datedAssessments(section) {
@@ -1728,6 +1741,7 @@ function handleActionButton(actionButton) {
     "progress-full": () => {
       const form = actionButton.form;
       const values = Object.fromEntries(new FormData(form));
+      delete values.block_completion_percent;
       if (form.elements.actual_minutes.value === form.elements.actual_minutes.defaultValue) delete values.actual_minutes;
       apiTaskDialog(id, null, { ...values, cumulative_completion_percent: 100 }, form.dataset.block);
     },
@@ -2016,7 +2030,7 @@ document.addEventListener("change", async (event) => {
 });
 
 document.addEventListener("input", (event) => {
-  if (event.target.matches('[data-progress-slider]')) { syncProgressInput(event.target, true); return; }
+  if (event.target.matches('[data-progress-slider]')) { syncProgressInput(event.target); return; }
   if (event.target.matches("#semester-start, #semester-end")) {
     const form = event.target.form;
     form.querySelector("#semester-end-hint").textContent = semesterEndHint(form.querySelector("#semester-start").value, form.querySelector("#semester-end").value);
@@ -2200,7 +2214,7 @@ document.addEventListener("keydown", (event) => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=144", { updateViaCache: "none" })
+    navigator.serviceWorker.register("./sw.js?v=145", { updateViaCache: "none" })
       .then(registration => registration.update())
       .catch(() => {});
   });

@@ -1,12 +1,12 @@
 function usePlan(plan, historical = false) {
   if (!plan?.schedule || !Array.isArray(plan.tasks) || !Array.isArray(plan.schedule_blocks)) throw new Error("排程器回傳了無效的計畫。");
+  if (historical || state.historical || plan.schedule.plan_id !== state.plan?.schedule.plan_id) state.planWeekPage = 0;
   state.plan = plan;
   state.historical = historical;
   state.needsRefresh = false;
   state.planRange = { startDate: plan.schedule.scope.from, endDate: plan.schedule.scope.to };
   state.setupComplete = true;
   state.highestSetupStage = 4;
-  state.planWeekPage = 0;
 }
 
 function planningResult(result) {
@@ -91,11 +91,12 @@ async function taskMutation(action, button) {
   const id = button.dataset.id;
   let path = "tasks/" + encodeURIComponent(id) + "/";
   const body = { user_id: Syllabus.userId() };
-  if (action === "api-progress-report" && button.form.dataset.submitSegment === "true") action = "api-report";
   if (action === "api-progress-report") {
     const form = button.form;
     if (!form.reportValidity()) return;
-    body.cumulative_completion_percent = Number(form.elements.cumulative_completion_percent.value);
+    const slider = form.querySelector('[data-progress-slider]');
+    if (form.dataset.block) body.block_id = form.dataset.block;
+    body[slider.name] = Number(slider.value);
     for (const name of ['actual_minutes', 'difficulty', 'understanding']) {
       body[name] = form.elements[name].value === '' ? null : Number(form.elements[name].value);
     }
@@ -138,18 +139,19 @@ async function taskMutation(action, button) {
 }
 
 async function submitIndependentProgress(id, body, blockId, returnBlock) {
+  const field = blockId ? 'block_completion_percent' : 'cumulative_completion_percent';
   try {
     const result = await PlannerAPI.post('tasks/' + encodeURIComponent(id) + '/completions', body);
     state.feedback = result.reschedule;
     await loadLatest();
-    showToast(`進度已更新為 ${body.cumulative_completion_percent}%`);
+    showToast(`進度已更新為 ${body[field]}%`);
   } catch (error) {
     try { await loadLatest(); } catch { /* The request ID makes a retry safe even when reloading fails. */ }
     state.needsRefresh = false;
     const task = state.plan?.tasks.find(t => t.task_id === id);
     const saved = task?.completions?.find(c => c.request_id === body.request_id);
     if (saved && error.status !== 409) {
-      showToast(`進度已更新為 ${saved.cumulative_completion_percent}%`);
+      showToast(`進度已更新為 ${saved[field]}%`);
       return;
     }
     apiTaskDialog(id, blockId, { ...body, ...(saved && { request_id: crypto.randomUUID() }) }, returnBlock);

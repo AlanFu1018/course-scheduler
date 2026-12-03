@@ -8,10 +8,15 @@ type SchedulerTask = DateTask & {
   task_id: string; course_key: string; priority: number; target_week: string; estimate: { minutes: number };
 };
 export type Block = { task_id: string; date: string; start_time: string; end_time: string };
-export type SavedBlock = Block & { block_id: string; user_id: string; locked: boolean; status: string; released_by_completion?: boolean };
+export type SavedBlock = Block & { block_id: string; user_id: string; locked: boolean; status: string;
+  completion_percent?: number; released_by_completion?: boolean };
 
 export function blockMinutes(block: Block) {
   return timeMinutes(block.end_time) - timeMinutes(block.start_time);
+}
+
+export function unfinishedBlockMinutes(block: Block & Partial<SavedBlock>) {
+  return block.status === 'done' ? 0 : blockMinutes(block) * (1 - (block.completion_percent ?? 0) / 100);
 }
 
 export const reviewTypes = new Set<string>(['past_exam', 'mock_exam', 'error_review', 'final_review', 'review']);

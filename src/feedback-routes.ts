@@ -11,8 +11,9 @@ import type { PlanningInput, PlanningSource, SourceUserCourse } from './data.ts'
 import type { CourseVersions } from './course-versions.ts';
 import { type planHistory, transaction } from './plan-history.ts';
 import { errorStatus, RequestError } from './errors.ts';
-import { afterCompletion, afterMissed, afterUserAdjust, applyCompletion, checkCompletionStatus, localDate, markMissed, parseCompletion, REVIEW_LEVEL,
-  rescheduleScope, reviewDeadline, reviewTask, updateUserCourse } from './feedback.ts';
+import { afterCompletion, afterMissed, afterUserAdjust, applyCompletion, checkCompletionStatus, learningCompletion,
+  localDate, markMissed, parseCompletion, releasedSlotAvailability, REVIEW_LEVEL, rescheduleScope, reviewDeadline,
+  reviewTask, updateUserCourse } from './feedback.ts';
 import type { Block, FeedbackTask, RescheduleDecision } from './feedback.ts';
 
 export type RouteHandler = (request: IncomingMessage, response: ServerResponse, path: string) => Promise<boolean>;
@@ -73,11 +74,11 @@ export function feedbackRoutes(plans: DatabaseSync, history: ReturnType<typeof p
     if (!plan || !task) return { status: 404, data: { error: '在最新的計畫裡找不到這個任務' } };
     const at = now();
     const completion = parseCompletion(task, body, at, plan.schedule_blocks);
-    const applied = applyCompletion(task, plan.schedule_blocks, completion, at);
-    if (completion.cumulative_completion_percent !== undefined) {
-      plan.tasks = plan.tasks.map(t => t.task_id === taskId ? applied.task : t);
-      plan.schedule_blocks = applied.blocks;
-      savePlan(plan);
+    const applied = applyCompletion(task, plan.schedule_blocks, completion, at, releasedSlotAvailability(input, task, plan.schedule.scope));
+    plan.tasks = plan.tasks.map(t => t.task_id === taskId ? applied.task : t);
+    plan.schedule_blocks = applied.blocks;
+    if (applied.task === task || !learningCompletion(task, completion)) {
+      if (applied.task !== task) savePlan(plan);
       return { status: 200, data: { task: applied.task, review_task: null,
         reschedule: withScope(afterCompletion(task, completion, []), plan) } };
     }
@@ -87,8 +88,6 @@ export function feedbackRoutes(plans: DatabaseSync, history: ReturnType<typeof p
 
     const state = history.mergeCourse(preferences);
     const updated = updateUserCourse(state, task, completion, at);
-    plan.tasks = plan.tasks.map(t => (t.task_id === taskId ? applied.task : t));
-    plan.schedule_blocks = applied.blocks;
     let review = null;
     // 同一個原任務只加排一次複習，重複回報不會一直加
     if (updated.review_chapters.length && !plan.tasks.some(t => t.parent_task_id === taskId && t.source === 'auto_review')) {
@@ -156,13 +155,18 @@ export function feedbackRoutes(plans: DatabaseSync, history: ReturnType<typeof p
         const userId = id(body.user_id, 'user_id');
         const plan = latestPlan(userId);
         const task = plan?.tasks.find(t => t.task_id === taskId);
-        if (task && !('cumulative_completion_percent' in body)) checkCompletionStatus(task, plan!.schedule_blocks, body.block_id);
+        const progress = 'cumulative_completion_percent' in body || 'block_completion_percent' in body;
+        if (task && !progress) checkCompletionStatus(task, plan!.schedule_blocks, body.block_id);
+        const needsLearning = task && (!progress || body.block_completion_percent === 100)
+          && learningCompletion(task, parseCompletion(task, body, now(), plan!.schedule_blocks));
         const scores = typeof body.understanding === 'number' ? [body.understanding] : Object.values(body.understanding ?? {});
-        const needsDates = task?.chapters.length && (body.need_review === true
+        const needsDates = needsLearning && task?.chapters.length && (body.need_review === true
           || scores.some(score => typeof score === 'number' && score <= REVIEW_LEVEL));
+        const restores = progress && body.cumulative_completion_percent !== 100 && plan?.schedule_blocks.some(b =>
+          b.task_id === taskId && b.released_by_completion && (!('block_completion_percent' in body) || b.block_id === body.block_id));
         const [preferences, input] = await Promise.all([
-          task && !('cumulative_completion_percent' in body) ? source.courseState(userId, task.course_key) : undefined,
-          needsDates && !('cumulative_completion_percent' in body) ? source.load(userId) : undefined,
+          needsLearning ? source.courseState(userId, task.course_key) : undefined,
+          needsDates || restores ? source.load(userId) : undefined,
         ]);
         // File reads can yield. Re-read the plan and the learning samples under the same write lock.
         result = transaction(plans, () => complete(userId, taskId, body, preferences, input));

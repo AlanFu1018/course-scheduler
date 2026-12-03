@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { filePlanningSource, sqlitePlanningSource } from '../src/data.ts';
 import type { PlanningInput, UserCourse } from '../src/data.ts';
 import { afterCompletion, afterCourseUpdate, afterUserAdjust, applyCompletion, markMissed, nextSpeed, parseCompletion,
-  rescheduleScope, reviewDeadline, reviewEstimate, updateUserCourse } from '../src/feedback.ts';
+  completionPercent, releasedSlotAvailability, rescheduleScope, reviewDeadline, reviewEstimate, updateUserCourse } from '../src/feedback.ts';
 import type { Block, FeedbackTask } from '../src/feedback.ts';
 import { GeminiLlmService } from '../src/llm.ts';
 import { planHistory } from '../src/plan-history.ts';
@@ -31,11 +31,11 @@ test('independent progress accepts repeated reports and downward corrections wit
     const before = structuredClone(state());
     assert.deepEqual(updateUserCourse(before, current, report, at).state, before);
     ({ task: current, blocks } = applyCompletion(current, blocks, report, at));
-    assert.equal(current.status, percent === 100 ? 'done' : i === 5 ? 'pending' : 'scheduled');
+    assert.equal(current.status, percent === 100 ? 'done' : 'scheduled');
     const retry = applyCompletion(current, blocks, report, at);
     assert.equal(retry.task.completions.length, i + 1);
-    if (i < 4) assert.equal(blocks[0].status, 'planned');
-    else assert.equal(blocks[0].status, 'cancelled');
+    assert.equal(blocks[0].status, percent === 100 ? 'cancelled' : 'planned');
+    assert.equal(blocks[0].released_by_completion, percent === 100 ? true : undefined);
   }
   for (const value of [-1, 101, 1.5, '60', null]) {
     assert.throws(() => parseCompletion(current, { cumulative_completion_percent: value, request_id: 'bad' }, at), /0–100/);
@@ -120,6 +120,110 @@ test('per-block reports finish the task only after every block is done', () => {
   assert.equal(second.task.completions.length, 2);
   assert.throws(() => applyCompletion(second.task, second.blocks, c(null), now), /done，不能再回報/);
   assert.throws(() => applyCompletion(t, blocks, c('other'), now), /不屬於這個任務/);
+});
+
+test('block percentages edit one stable slot and never complete unplaced work', () => {
+  const at = new Date('2026-11-20T01:00:00Z');
+  const original = task({ task_id: 'split' });
+  const initial: Block[] = ['b1', 'b2'].map((block_id, i) => ({ block_id, task_id: original.task_id,
+    user_id: userId, date: '2026-11-21', start_time: i ? '15:30' : '15:00', end_time: i ? '16:00' : '15:30', status: 'planned' }));
+  let current = original, blocks = initial;
+  const report = (id: string, value: number, request: string) => parseCompletion(current, {
+    block_id: id, block_completion_percent: value, request_id: request,
+  }, at, blocks);
+  const first = report('b1', 60, 'one');
+  ({ task: current, blocks } = applyCompletion(current, blocks, first, at));
+  assert.equal(blocks[0].completion_percent, 60);
+  assert.equal(blocks[1], initial[1]);
+  assert.equal(current.completions[0].estimated_minutes, 30);
+  assert.equal(completionPercent(current), undefined);
+  assert.equal(applyCompletion(current, blocks, report('b1', 60, 'one'), at).task, current);
+  assert.throws(() => applyCompletion(current, blocks, report('b2', 60, 'one'), at), /請求識別/);
+  assert.throws(() => applyCompletion(current, blocks, report('b1', 61, 'one'), at), /請求識別/);
+  const bothKeys = { cumulative_completion_percent: 100, block_completion_percent: 50, block_id: 'b1', request_id: 'bad' };
+  assert.throws(() => parseCompletion(current, bothKeys, at, blocks));
+  for (const value of [-1, 101, 40.5, '30', null]) {
+    assert.throws(() => parseCompletion(current, { block_id: 'b1', block_completion_percent: value, request_id: 'bad' }, at, blocks));
+  }
+  assert.throws(() => report('absent', 10, 'absent'), /不屬於/);
+  assert.throws(() => parseCompletion(current, { block_id: 'b1', block_completion_percent: 80 }, at, blocks), /request_id/);
+  ({ task: current, blocks } = applyCompletion(current, blocks, report('b1', 100, 'finish-one'), at));
+  assert.equal(current.status, 'scheduled');
+  const finish = report('b2', 100, 'finish-two');
+  assert.notEqual(applyCompletion({ ...current, unplaced_minutes: 15 }, blocks, finish, at).task.status, 'done');
+  assert.notEqual(applyCompletion(original, [initial[1]], finish, at).task.status, 'done');
+  const afterAdjustment = { ...original, remaining_minutes: 30, estimate: { ...original.estimate, minutes: 50 },
+    completions: [first] };
+  assert.equal(applyCompletion(afterAdjustment, [initial[1]], finish, at).task.status, 'done');
+  ({ task: current, blocks } = applyCompletion(current, blocks, finish, at));
+  assert.equal(current.status, 'done');
+  ({ task: current, blocks } = applyCompletion(current, blocks, report('b1', 25, 'correct'), at));
+  assert.deepEqual(blocks.map(b => [b.block_id, b.status, b.completion_percent]), [['b1', 'planned', 25], ['b2', 'done', 100]]);
+  assert.equal(current.status, 'scheduled');
+  // The original request remains idempotent even after the slot moves in a replan.
+  const replay = parseCompletion(current, { block_id: 'b1', block_completion_percent: 60, request_id: 'one' }, at, []);
+  assert.equal(applyCompletion(current, [], replay, at).task, current);
+});
+
+test('correcting old whole completion restores available slots and keeps changed calendars or bookings intact', () => {
+  const at = new Date('2026-11-20T01:00:00Z');
+  const current = task({ task_id: 'old', status: 'done', completions: [{ cumulative_completion_percent: 100,
+    completed_at: at.toISOString(), request_id: 'whole' }] });
+  const slot = { user_id: userId, date: '2026-11-21', start_time: '10:00', end_time: '10:30', status: 'cancelled',
+    task_id: 'old', released_by_completion: true };
+  const blocks: Block[] = [{ ...slot, block_id: 'occupied' }, { ...slot, date: '2026-11-22', block_id: 'free' },
+    { ...slot, date: '2026-11-23', block_id: 'calendar' }, { ...slot, task_id: 'other', block_id: 'new',
+      start_time: '10:20', end_time: '11:00', status: 'planned', released_by_completion: undefined }];
+  const snapshot = (body: object) => parseCompletion(current, { request_id: 'correct', ...body }, at, blocks);
+  const corrected = applyCompletion(current, blocks, snapshot({ cumulative_completion_percent: 40 }), at, b => b.block_id !== 'calendar');
+  assert.deepEqual(corrected.blocks.map(b => b.status), ['cancelled', 'planned', 'cancelled', 'planned']);
+  assert.equal(corrected.blocks[1].released_by_completion, undefined);
+  const one = applyCompletion(current, blocks, snapshot({ block_id: 'free', block_completion_percent: 40 }), at);
+  assert.deepEqual(one.blocks.map(b => b.status), ['cancelled', 'planned', 'cancelled', 'planned']);
+  assert.equal(completionPercent(one.task), undefined);
+  assert.equal(one.task.status, 'pending');
+  const restored = applyCompletion(one.task, one.blocks.filter(b => b.task_id === current.task_id),
+    snapshot({ cumulative_completion_percent: 40, request_id: 'restore-remaining' }), at);
+  assert.equal(restored.task.status, 'scheduled');
+  assert.ok(restored.blocks.every(b => b.status === 'planned'));
+  for (const percent of [50, 100]) {
+    const occupied = applyCompletion(current, blocks, snapshot({ block_id: 'occupied', block_completion_percent: percent }), at);
+    assert.deepEqual(occupied.blocks[0], { ...blocks[0], completion_percent: percent });
+    assert.equal(occupied.blocks[3], blocks[3]);
+  }
+});
+
+test('releasing and restoring a slot respects the current scheduling rules and course dates', async () => {
+  const input = await fixtures.load(userId);
+  const current = task({ task_id: 'restore', deadline: '2026-12-25', assessment_id: null });
+  const course = input.courses.find(c => c.course_key === ds)!;
+  const date = '2026-11-22';
+  const scope = { from: date, to: date, course_keys: [] };
+  const target: Block = { task_id: 'restore', user_id: userId, block_id: 'released', date, start_time: '19:00', end_time: '19:30' };
+  input.user.availability = [{ ...input.user.availability[0], valid_from: null, valid_to: null, weekly_slots: [{
+    weekday: 7, start_time: '18:00', end_time: '23:00' }], daily_max_minutes: 60, session_minutes: 45, break_minutes: 10 }];
+  input.user.date_overrides = [];
+  input.calendar_events = [];
+  for (const c of input.courses) c.course.sessions = [];
+  const can = (occupied: Block[] = []) => releasedSlotAvailability(input, current, scope)(target, occupied);
+  const other = (start_time: string, end_time: string) => ({ ...target, block_id: 'other', task_id: 'other', start_time, end_time });
+  assert.equal(can([other('19:40', '20:10')]), true);
+  assert.equal(can([other('19:35', '20:05')]), false, 'rest period is too short');
+  assert.equal(can([other('20:00', '20:45')]), false, 'daily study time is already committed');
+  input.user.availability[0].session_minutes = 20;
+  assert.equal(can(), false);
+  input.user.availability[0].session_minutes = 45;
+  current.assessment_id = 'removed';
+  assert.equal(can(), false);
+  current.assessment_id = course.assessments[0].id;
+  course.assessments[0].date.value = '2026-11-21';
+  assert.equal(can(), false);
+  current.assessment_id = null;
+  course.end_date = '2026-11-21';
+  assert.equal(can(), false);
+  course.end_date = '2026-12-25';
+  input.user_courses.find(s => s.course_key === ds)!.active = false;
+  assert.equal(can(), false);
 });
 
 test('mastery averages old and new scores and low understanding triggers a review task', () => {
@@ -277,6 +381,38 @@ test('fixture completion rolls back both writes on failure and accumulates sampl
       assert.match((await response.json()).error, /課綱覆核頁/);
     });
   } finally { plans.close(); }
+});
+
+test('HTTP block reporting learns once on completion and preserves both progress and review history on retry', async t => {
+  const { plans, initial, input } = await setup();
+  const server = createPlanningServer(fixtures, plans, { now: () => new Date('2026-11-16T00:00:00Z') });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { await new Promise(resolve => server.close(resolve)); plans.close(); });
+  const block = initial.schedule_blocks.find(b => b.task_id === 't_read')!;
+  const path = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/tasks/t_read/completions`;
+  const send = async (percent: number, request: string) => {
+    const response = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ user_id: userId, block_id: block.block_id, block_completion_percent: percent,
+        request_id: request, actual_minutes: 50, difficulty: 4, understanding: 2 }) });
+    return { status: response.status, data: await response.json() };
+  };
+  const history = planHistory(plans);
+  const samples = () => history.mergeCourse(input.user_courses.find(s => s.course_key === ds)!).speed.default.samples;
+  const start = samples();
+  assert.equal((await send(55, 'partial')).status, 200);
+  assert.equal(samples(), start);
+  const responses = await Promise.all([send(100, 'complete'), send(100, 'complete')]);
+  assert.deepEqual(responses.map(r => r.status), [200, 200]);
+  assert.ok(responses.some(r => r.data.review_task?.source === 'auto_review'));
+  assert.equal(samples(), start + 1);
+  assert.equal((await send(30, 'complete')).status, 409);
+  assert.equal((await send(30, 'correction')).status, 200);
+  assert.equal((await send(100, 'again')).status, 200);
+  assert.equal(samples(), start + 1);
+  const latest = history.read(userId)!;
+  assert.equal(latest.tasks.filter(t => t.parent_task_id === 't_read').length, 1);
+  assert.deepEqual(latest.tasks.find(t => t.task_id === 't_read')!.completions.map(c => c.block_completion_percent), [55, 100, 30, 100]);
+  assert.equal(latest.schedule_blocks.find(b => b.block_id === block.block_id)!.completion_percent, 100);
 });
 
 test('HTTP flow: report → update speed and mastery → adjust keeps done work and locked blocks', async t => {

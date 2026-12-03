@@ -24,7 +24,8 @@ test('a duplicate block report refreshes the PWA plan and only that conflict bec
     },
   };
   const report = runInNewContext(workflow + '\ntaskMutation', context);
-  const button = { dataset: { id: 'task-1', block: 'block-1' }, form: Object.assign([], { reportValidity: () => true }) };
+  const button = { dataset: { id: 'task-1', block: 'block-1' }, form: { reportValidity: () => true,
+    elements: { actual_minutes: { value: '30' }, difficulty: { value: '3' }, understanding: { value: '4' } } } };
   await report('api-report', button);
   assert.equal(state.plan, latest);
   assert.equal(state.needsRefresh, false);

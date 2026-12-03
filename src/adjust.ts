@@ -3,12 +3,12 @@ import { availableDays, localParts } from './availability.ts';
 import { check, timeMinutes } from './data.ts';
 import type { PlanningInput } from './data.ts';
 import { DIFFICULTY_MULT, MASTERY_MULT, estimateBasis, estimatedMinutes, inferBasis, roundMinutes, speedFor } from './estimate.ts';
-import { completionPercent, markMissed, type Trigger } from './feedback.ts';
+import { completionPercent, markMissed, workedSegmentMinutes, type Trigger } from './feedback.ts';
 import { planFromDraft, unavailableTask } from './planner.ts';
 import type { DraftAction, FinalPlan, PlanDraft, Task } from './planner.ts';
 import { adjustedDeadline, courseVersions } from './course-versions.ts';
 import { ConflictError } from './errors.ts';
-import { blockMinutes, reserveStudyTime, shortDate } from './scheduler.ts';
+import { blockMinutes, reserveStudyTime, shortDate, unfinishedBlockMinutes } from './scheduler.ts';
 
 type Options = {
   now: Date; trigger: Trigger; trigger_ref: string | null;
@@ -73,6 +73,8 @@ export function generateAdjustedPlan(input: PlanningInput, previous: FinalPlan, 
     const task = { ...original, deadline: dateBounds.get(original.task_id)?.deadline ?? original.deadline, plan_id };
     if (retained.has(task.task_id)) {
       targetGrades[task.course_key] = states.get(task.course_key)!.target_grade;
+      task.remaining_minutes = Math.round(fixed.filter(b => b.task_id === task.task_id)
+        .reduce((sum, block) => sum + unfinishedBlockMinutes(block), 0));
       return task;
     }
     if (task.status === 'done' || task.status === 'superseded' || (task.status === 'skipped' && task.course_key !== key)) return task;
@@ -101,20 +103,24 @@ export function generateAdjustedPlan(input: PlanningInput, previous: FinalPlan, 
     estimate.minutes = estimatedMinutes(estimate);
     task.estimate = estimate;
     task.updated_at = now.toISOString();
-    const blocks = marked.blocks.filter(b => b.task_id === task.task_id);
+    const blocks = marked.blocks.filter(b => b.task_id === task.task_id && b.status !== 'cancelled');
     const total = blocks.reduce((n, b) => n + blockMinutes(b), 0);
     const undone = blocks.reduce((n, b) => n + (b.status === 'done' ? 0 : blockMinutes(b)), 0);
     // A previous adjustment may have kept only the done/locked blocks of a
     // pending task. Its unplaced work has no block to count in that snapshot.
     const percent = completionPercent(original);
+    const credited = workedSegmentMinutes(original, blocks);
     const fraction = percent !== undefined ? 1 - percent / 100 : original.unplaced_minutes !== undefined
       ? Math.min(1, (original.unplaced_minutes + undone) / old.minutes)
       : total ? undone / total : 1;
-    const remaining = (minutes: number) => fraction ? roundMinutes(minutes * fraction) : 0;
+    const remaining = (minutes: number) => {
+      const work = percent === undefined && credited !== undefined ? minutes - credited : minutes * fraction;
+      return work > 0 ? roundMinutes(work) : 0;
+    };
     task.remaining_minutes = remaining(estimate.minutes);
     delete task.pending_reason;
     delete task.unplaced_minutes;
-    const locked = fixed.filter(b => b.task_id === task.task_id && b.status !== 'done').reduce((n, b) => n + blockMinutes(b), 0);
+    const locked = Math.round(fixed.filter(b => b.task_id === task.task_id).reduce((n, b) => n + unfinishedBlockMinutes(b), 0));
     const minutes = Math.max(0, task.remaining_minutes - locked);
     if (task.status === 'missed' && task.deadline < today) {
       task.pending_reason = '已過截止日，請決定補做（延後期限）或跳過';

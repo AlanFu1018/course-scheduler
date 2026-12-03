@@ -6,7 +6,7 @@ import type { Course, DataWarnings, PlanningInput } from './data.ts';
 import { estimateTokens, type LlmService } from './llm.ts';
 import { LlmRequestTooLarge, LlmResponseError, RequestError } from './errors.ts';
 import { assessmentDeadline, promptCourse, promptState } from './planner-prompt.ts';
-import { blockMinutes, dayCapacity, scheduleTasks, dateRestriction, isExamPreparation,
+import { blockMinutes, dayCapacity, scheduleTasks, dateRestriction, isExamPreparation, unfinishedBlockMinutes,
   minimumBlock, minimumStudyMinutes, reviewTypes, weekStart, shortDate } from './scheduler.ts';
 import { assessShortfall } from './shortfall.ts';
 import type { Block, SavedBlock } from './scheduler.ts';
@@ -132,7 +132,7 @@ export function validatePlacement(blocks: (Block & Partial<SavedBlock>)[], tasks
     intervals.push({ start, end, label, fixed });
     blocksByDate.set(block.date, intervals);
     if (fixed) {
-      if (block.status !== 'done') locked.set(task.task_id, (locked.get(task.task_id) ?? 0) + duration);
+      locked.set(task.task_id, (locked.get(task.task_id) ?? 0) + unfinishedBlockMinutes(block));
       continue;
     }
     if (!day) throw new Error('時段引用了不可排日期');
@@ -162,7 +162,7 @@ export function validatePlacement(blocks: (Block & Partial<SavedBlock>)[], tasks
   }
   for (const task of tasks) {
     const expected = task.status === 'scheduled'
-      ? Math.max(0, (task.remaining_minutes ?? task.estimate.minutes) - (locked.get(task.task_id) ?? 0)) : 0;
+      ? Math.max(0, (task.remaining_minutes ?? task.estimate.minutes) - Math.round(locked.get(task.task_id) ?? 0)) : 0;
     if ((totals.get(task.task_id) ?? 0) !== expected) errors.push(task.title + ' 的排程分鐘數不符');
   }
   if (errors.length) throw new Error(errors.join('\n'));

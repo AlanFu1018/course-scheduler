@@ -186,6 +186,7 @@ for (const size of sizes) test('one generate click, string IDs and server-owned 
   await shot('16-block-report');
   await shot('ux-wp1/after/block-report');
   await page.locator('select[name=understanding]').selectOption('2');
+  await page.locator('[name=block_completion_percent]').fill('100');
   assert.equal(await action(page, 'api-progress-report').innerText(), '確認已完成這一段');
   r.clock.instant = '2026-09-07T19:30:00+08:00';
   const completed = page.waitForResponse(res => res.url().endsWith('/completions'));
@@ -195,6 +196,8 @@ for (const size of sizes) test('one generate click, string IDs and server-owned 
   const payload = report.request().postDataJSON();
   assert.equal(payload.block_id, plan.schedule_blocks.find(b => b.task_id === parent.task_id).block_id);
   assert.equal(payload.cumulative_completion_percent, undefined);
+  assert.equal(payload.block_completion_percent, 100);
+  assert.ok(payload.request_id);
   assert.equal(payload.actual_minutes, 30);
   await page.getByRole('dialog').waitFor({ state: 'detached' });
   await nav(page, 'calendar');
