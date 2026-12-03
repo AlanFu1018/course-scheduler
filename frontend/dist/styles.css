@@ -954,8 +954,13 @@ html[data-view-mode="desktop"] .setup-sidebar {
   align-self: start;
 }
 html[data-view-mode="desktop"] .sidebar-brand { display: grid; gap: 4px; padding: 0 10px 30px; }
-html[data-view-mode="desktop"] .sidebar-brand strong { font-size: 24px; letter-spacing: -.025em; }
-html[data-view-mode="desktop"] .sidebar-brand span { color: #c7dbef; font-size: 14px; }
+html[data-view-mode="desktop"] .sidebar-wordmark {
+  display: block;
+  width: min(100%, 180px);
+  height: auto;
+  mix-blend-mode: screen;
+}
+.sidebar-wordmark-source { filter: invert(1) contrast(1.15); }
 html[data-view-mode="desktop"] .sidebar-label { padding: 0 10px 10px; color: #9fc0df; font-size: 12px; font-weight: 750; letter-spacing: .08em; }
 html[data-view-mode="desktop"] .setup-steps { display: grid; gap: 6px; }
 html[data-view-mode="desktop"] .setup-step {
