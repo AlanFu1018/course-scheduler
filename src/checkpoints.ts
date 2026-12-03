@@ -47,7 +47,7 @@ function keyedRun(db: DatabaseSync, key: string, progress: PlanningRun['progress
       db.prepare('DELETE FROM planning_steps WHERE run=?').run(key);
     },
     completedSteps() {
-      return db.prepare("SELECT step,data FROM planning_steps WHERE run=? AND step!='identity' ORDER BY rowid").all(key)
+      return db.prepare("SELECT step,data FROM planning_steps WHERE run=? AND step!='identity' AND step NOT LIKE 'group/%' ORDER BY rowid").all(key)
         .map(row => ({ step: String(row.step), data: String(row.data) }));
     },
   };

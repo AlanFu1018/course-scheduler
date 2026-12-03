@@ -323,8 +323,6 @@ for (const action of ['reschedule', 'accept_pending']) test(`overloaded generati
       estimate: { base_minutes: 30, difficulty_mult: 1, familiarity_mult: 1, speed_factor: 1 },
     })) };
   });
-  const originalKey = process.env.GEMINI_API_KEY;
-  process.env.GEMINI_API_KEY = 'test';
   const db = new DatabaseSync(':memory:');
   const history = planHistory(db);
   const state = input.user_courses.find(s => s.course_key === course.course_key)!;
@@ -332,12 +330,10 @@ for (const action of ['reschedule', 'accept_pending']) test(`overloaded generati
   const server = createPlanningServer({ ...source, async load(id, merge) {
     assert.equal(id, userId);
     return { ...input, user_courses: (await source.load(id, merge)).user_courses };
-  } }, db);
+  } }, db, { llm: new GeminiLlmService('test') });
   t.after(async () => {
     await new Promise<void>(resolve => server.close(() => resolve()));
     db.close();
-    if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = originalKey;
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -368,7 +364,6 @@ for (const action of ['reschedule', 'accept_pending']) test(`overloaded generati
   assert.equal(history.read(userId), null);
   const retry = await post('/api/plans', { user_id: userId, scope });
   assert.equal((await retry.json()).draft_id, generated.draft_id);
-  delete process.env.GEMINI_API_KEY;
   const path = `/api/plans/drafts/${generated.draft_id}/decision`;
   assert.equal((await post(path, { user_id: 'other', action })).status, 404);
   assert.equal((await post(path, { user_id: userId, action: 'lower_target' })).status, 400);
@@ -432,7 +427,7 @@ for (const empty of [false, true]) test(`batch schema and per-course chapter fil
     batchCalls++;
     const batch = schema as { properties: { tasks: { items: { properties: { chapters: object } } } } };
     const { chapters } = batch.properties.tasks.items.properties;
-    assert.deepEqual(chapters, empty ? { type: 'array', items: { type: 'string' }, maxItems: 0 }
+    assert.deepEqual(chapters, empty ? { type: 'array', items: { type: 'string' } }
       : { type: 'array', items: { type: 'string', enum: ['shared', 'unit0', 'unit1'] } });
     return { tasks: [{ ...draft, course_key, assessment_id: null, title: '機率', focus_id: data.batch_focus[0].id,
       chapters: ['unit0', 'unit1', 'Chapter 3'], deadline: scope.from }] };
@@ -768,12 +763,104 @@ test('request, internal and Gemini errors get distinct statuses and transient fa
       if (kind === 'incomplete') return Response.json({ candidates: [{ finishReason: 'MAX_TOKENS' }] });
       return new Response(null, { status: Number(kind) });
     });
-    await assert.rejects(service.generate('test', {}), error => errorStatus(error) === 502);
+    await assert.rejects(service.generate('test', {}), error => errorStatus(error) === (kind.endsWith('Error') ? 503 : 502));
     assert.equal(stub.mock.callCount(), attempts);
     assert.equal(waits.length, attempts - 1);
     waits.forEach((delay, i) => assert.ok(delay >= 1000 * 2 ** i && delay < 1000 * 2 ** i + 500));
     stub.mock.restore();
   }
+});
+
+test('server resumes a mixed-provider plan with the original task IDs and regenerates one course using Groq', async t => {
+  const course_key = 'self_networks';
+  const scope = { from: '2026-09-07', to: '2026-09-27', course_keys: [course_key] };
+  const config = { PLANNER_LLM: 'auto', GEMINI_API_KEY: 'fake', GROQ_API_KEY: 'fake',
+    GEMINI_MODEL: 'primary', GROQ_MODEL: 'backup', LLM_CONFIG_PATH: 'test/data/missing-llm-config.yaml' };
+  for (const [name, value] of Object.entries(config)) {
+    const before = process.env[name];
+    process.env[name] = value;
+    t.after(() => { if (before === undefined) delete process.env[name]; else process.env[name] = before; });
+  }
+  const db = new DatabaseSync(':memory:');
+  const makeServer = () => createPlanningServer(source, db, { now: () => new Date(scope.from + 'T00:00:00Z') });
+  let server = makeServer();
+  t.after(async () => { await new Promise(resolve => server.close(resolve)); db.close(); });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = () => `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const http = globalThis.fetch;
+  const post = (path: string, body: object) => http(base() + path, { method: 'POST', body: JSON.stringify({ user_id: userId, ...body }),
+    headers: { 'Content-Type': 'application/json' } });
+  const calls: string[] = [], messages: string[] = [];
+  t.mock.method(console, 'info', (line: string) => messages.push(JSON.parse(line).message));
+  let interrupted = true;
+  let primaryRequest: { prompt: string; schema: object };
+  t.mock.method(globalThis, 'fetch', (url: string, init: RequestInit) => {
+    const host = new URL(url).hostname;
+    assert.ok(['api.groq.com', 'generativelanguage.googleapis.com'].includes(host));
+    const groq = host === 'api.groq.com';
+    const body = JSON.parse(String(init.body));
+    const prompt = groq ? body.messages[0].content : body.contents[0].parts[0].text;
+    const schema = groq ? body.response_format.json_schema.schema : body.generationConfig.responseJsonSchema;
+    if (groq) {
+      assert.equal(body.response_format.json_schema.strict, true);
+      assert.deepEqual(schema.required, Object.keys(schema.properties));
+      const item = (schema.properties.tasks ?? schema.properties.weeks).items;
+      assert.deepEqual(item.required, Object.keys(item.properties));
+      assert.equal(item.additionalProperties, false);
+      if (item.properties.assessment_id) assert.deepEqual(item.properties.assessment_id.type, ['string', 'null']);
+    }
+    const data = JSON.parse(prompt.split('\n')[1]);
+    const step = data.weeks ? 'outline' : data.previous_tasks.length ? 'second' : 'first';
+    calls.push((groq ? 'Groq ' : 'Gemini ') + step);
+    if (!groq && interrupted && step !== 'outline') {
+      primaryRequest = { prompt, schema };
+      return new Response(null, { status: 503 });
+    }
+    if (groq && interrupted) {
+      assert.deepEqual({ prompt, schema }, primaryRequest);
+      if (step === 'second') return new Response('daily quota', { status: 429 });
+    }
+    const result = data.weeks ? { weeks: data.weeks.map(({ from }: { from: string }, i: number) =>
+      ({ from, focus: i === 1 ? [] : [{ course_key, topic: from }] })) } : { tasks: [{
+      ...draft, deadline: scope.to, title: data.batch_focus[0].topic, assessment_id: null, focus_id: data.batch_focus[0].id,
+    }] };
+    const content = JSON.stringify(result);
+    return groq ? Response.json({ choices: [{ finish_reason: 'stop', message: { content } }] }) :
+      Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: content }] } }] });
+  });
+  const failure = await post('/api/plans', { scope });
+  assert.equal(failure.status, 429);
+  assert.match((await failure.json()).error, /Groq 每日配額不足/);
+  assert.deepEqual(calls, ['Gemini outline', ...Array(4).fill('Gemini first'), 'Groq first',
+    ...Array(4).fill('Gemini second'), 'Groq second']);
+  assert.ok(messages.includes('Gemini 暫時無法使用，改用 Groq'));
+  assert.ok(messages.some(message => message.startsWith('Groq 回傳')));
+  const saved = (step: string) => JSON.parse(String(db.prepare('SELECT data FROM planning_steps WHERE step=?').get(step)!.data));
+  const { plan_id } = saved('identity');
+  const [first] = saved('tasks-0').rows;
+  calls.length = 0;
+  interrupted = false;
+  const resumed = await post('/api/plans', { scope });
+  const plan = await resumed.json();
+  assert.equal(resumed.status, 200, JSON.stringify(plan));
+  assert.deepEqual(calls, ['Gemini second']);
+  assert.equal(plan.schedule.plan_id, plan_id);
+  assert.equal(plan.tasks[0].task_id, first.id);
+  assert.equal(planHistory(db).read(userId)!.schedule.model, 'Gemini/primary + Groq/backup');
+  assert.equal(planHistory(db).stages(userId, plan_id)!.task_batches.length, 2);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM planning_steps').get()!.n, 0);
+
+  process.env.PLANNER_LLM = 'groq';
+  await new Promise(resolve => server.close(resolve));
+  server = makeServer();
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  calls.length = 0;
+  const regenerated = await post('/api/plans/latest/regenerate-course', { course_key });
+  const next = await regenerated.json();
+  assert.equal(regenerated.status, 200, JSON.stringify(next));
+  assert.deepEqual(calls, ['Groq outline', 'Groq first', 'Groq second']);
+  assert.equal(next.schedule.model, 'Groq/backup');
+  assert.equal(next.schedule.supersedes, plan_id);
 });
 
 test('checkpoint resume reuses weekly analysis and respects the later focus week', async () => {

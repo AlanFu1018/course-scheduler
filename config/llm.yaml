@@ -1,0 +1,11 @@
+# 團隊共用的排程模型設定，修改後請重新啟動 Node。
+# API 金鑰只放本機 .env（GEMINI_API_KEY、GROQ_API_KEY），切勿寫入此檔。
+planner:
+  provider: auto                  # auto 依序嘗試，也可指定 gemini 或 groq
+  # auto 略過停用或缺少金鑰的供應商，當次請求遇到暫時性錯誤時依序換下一家。
+  fallback_order: [gemini, groq]
+  providers:
+    # max_request_tokens 為每次請求的估算上限（提示與 schema 每 3 字元約 1 token）。
+    # Groq 免費方案每分鐘 8000 tokens，提示與回覆合計；提示上限 3500，另保留 4096 給回覆。超出單次上限會依課程分組。
+    gemini: { enabled: true, model: gemini-3.1-flash-lite, max_request_tokens: 200000 }
+    groq:   { enabled: true, model: openai/gpt-oss-120b, max_request_tokens: 3500 }

@@ -3,8 +3,9 @@ import { availableDays, shiftDate } from './availability.ts';
 import type { Day, Scope } from './availability.ts';
 import { check, isDate, timeMinutes } from './data.ts';
 import type { Course, DataWarnings, PlanningInput } from './data.ts';
-import type { LlmService } from './llm.ts';
-import { GeminiResponseError, RequestError } from './errors.ts';
+import { estimateTokens, type LlmService } from './llm.ts';
+import { LlmRequestTooLarge, LlmResponseError, RequestError } from './errors.ts';
+import { assessmentDeadline, promptCourse, promptState } from './planner-prompt.ts';
 import { blockMinutes, dayCapacity, scheduleTasks, dateRestriction, isExamPreparation,
   minimumBlock, minimumStudyMinutes, reviewTypes, weekStart, shortDate } from './scheduler.ts';
 import { assessShortfall } from './shortfall.ts';
@@ -38,7 +39,8 @@ const object = (properties: Record<string, object>) => ({
 });
 function batchSchema(focusIds: string[], courses: Course[]) {
   const ids = [...new Set(courses.flatMap(c => c.course.textbook.chapters.map(ch => ch.id)))];
-  const chapters = ids.length ? array({ ...string, enum: ids }) : { ...array(string), maxItems: 0 };
+  // With no chapter IDs, validateTask filters every reference from the returned array.
+  const chapters = array(ids.length ? { ...string, enum: ids } : string);
   return object({ tasks: array(object({
     focus_id: { ...string, enum: focusIds },
     course_key: string, assessment_id: { type: ['string', 'null'] },
@@ -60,10 +62,6 @@ function estimateMinutes(estimate: Estimate) {
   const minutes = estimatedMinutes(estimate);
   check(Number.isSafeInteger(minutes) && minutes > 0, '公式算出的估時必須為正整數');
   return minutes;
-}
-
-function assessmentDeadline(assessment: Course['assessments'][number]) {
-  return assessment.type === 'exam' ? shiftDate(assessment.date.value, -1) : assessment.date.value;
 }
 
 export function phaseForType(type: TaskDraft['type']) {
@@ -173,13 +171,13 @@ async function generateValidated<T>(
 ) {
   async function request(instruction: string) {
     const started = Date.now();
-    const value = await llm.generate(instruction, schema);
+    const value = await llm.generate(instruction, schema, message => log?.(message, 'debug'));
     if (log) {
       const data = value as { weeks?: unknown[]; tasks?: TaskDraft[] } | null;
       let detail = '回應格式待驗證';
       if (Array.isArray(data?.weeks)) detail = `逐週重點 ${data.weeks.length} 週`;
       if (Array.isArray(data?.tasks)) detail = `任務 ${data.tasks.length} 項 · ${data.tasks.slice(0, 3).map(t => String(t?.title ?? '').slice(0, 60)).join('、')}`;
-      log(`Gemini 回傳（${((Date.now() - started) / 1000).toFixed(1)} 秒）${detail}`);
+      log(`${llm.provider ?? llm.model} 回傳（${((Date.now() - started) / 1000).toFixed(1)} 秒）${detail}`);
     }
     return value;
   }
@@ -187,14 +185,14 @@ async function generateValidated<T>(
   try {
     return validate(first);
   } catch (error) {
-    log?.(`驗證失敗，請 Gemini 修正：${(error as Error).message}`);
+    log?.(`${llm.provider ?? llm.model} 回應驗證失敗，要求修正：${(error as Error).message}`);
     const correction = `\n上次回應不符合規則：${(error as Error).message}。請重新輸出完整 JSON。\n上次回應：${JSON.stringify(first)}`;
     const second = await request(prompt + correction);
     try {
       return validate(second);
     } catch (retryError) {
       log?.(`修正後驗證仍失敗：${(retryError as Error).message}`);
-      if (retryError instanceof RequestError) throw new GeminiResponseError(retryError.message, { cause: retryError });
+      if (retryError instanceof RequestError) throw new LlmResponseError(`${llm.provider ?? llm.model} 修正後驗證仍失敗：${retryError.message}`, { cause: retryError });
       throw retryError;
     }
   }
@@ -202,6 +200,29 @@ async function generateValidated<T>(
 
 type Week = { from: string; to: string };
 type TaskFocus = { id: string; from: string; topic: string };
+type CourseFocus = TaskFocus & { course_key: string };
+
+function validateBatch(response: unknown, focuses: CourseFocus[], courses: Course[], scope: Scope, log: PlanningRun['log']) {
+  const raw = (response as { tasks?: (TaskDraft & { focus_id: string })[] } | null)?.tasks;
+  check(Array.isArray(raw), '模型回應缺少任務清單');
+  const errors: string[] = [];
+  const rows = [];
+  for (const task of raw) {
+    try {
+      const focus = focuses.find(f => f.id === task?.focus_id);
+      check(focus, `未知的學習重點 ${task?.focus_id}，可選 ${focuses.map(f => f.id).join('、')}`);
+      check(focus.course_key === task.course_key, `重點「${focus.topic}」屬於 ${focus.course_key}`);
+      rows.push({ draft: validateTask(task, courses, scope, log), focus, id: `t_${randomUUID()}` });
+    } catch (error) {
+      errors.push(`${task?.title ?? '未命名任務'}：${(error as Error).message}`);
+    }
+  }
+  const missing = focuses.filter(f => !rows.some(r => r.focus.id === f.id));
+  if (missing.length) errors.push(`缺少對應任務：${missing.map(f => `${f.id} ${f.course_key}「${f.topic}」`).join('、')}`);
+  check(!errors.length, errors.join('\n'));
+  return rows;
+}
+
 export type PlanDraft = {
   plan_id: string; created_at: string; user_id: string; model: string; scope: Scope;
   targetGrades: Record<string, number>; tasks: Task[]; focuses: Record<string, TaskFocus>; batches: Week[][];
@@ -212,9 +233,71 @@ export interface PlanningRun {
   step<T>(name: string, compute: () => Promise<T>): Promise<T>;
   saveDraft?(draft: PlanDraft): void;
   progress(message: string): void;
-  log?(message: string): void;
+  log?(message: string, level?: 'debug'): void;
 }
 const transientRun: PlanningRun = { step: (_, compute) => compute(), progress() {} };
+
+type GroupRequest<T> = { prompt: string; schema: object; validate(value: unknown): T[] };
+type GroupResult<T> = { rows: T[]; model: string } | { splitLimit: number; providerRejected: boolean };
+
+// Measure the rendered request, including course-specific instructions, history and schema.
+function packCourses<T>(courses: Course[], limit: number, build: (group: Course[]) => GroupRequest<T> | undefined) {
+  const groups: Course[][] = [];
+  let group: Course[] = [];
+  for (const course of courses) {
+    const next = [...group, course];
+    const request = build(next);
+    if (group.length && request && estimateTokens(request.prompt, request.schema) > limit) {
+      groups.push(group);
+      group = [course];
+    } else group = next;
+  }
+  if (group.length) groups.push(group);
+  return groups;
+}
+
+async function groupedStep<T, U>(run: PlanningRun, llm: LlmService, name: string, courses: Course[],
+  build: (group: Course[]) => GroupRequest<T> | undefined, merge: (parts: T[][]) => U[]) {
+  return run.step(name, async () => {
+    const parts: T[][] = [];
+    const models = new Set<string>();
+    const limit = llm.maxRequestTokens ?? Infinity;
+    async function generate(group: Course[], after413: boolean, request = build(group)) {
+      if (!request) return;
+      const { prompt, schema, validate } = request;
+      const tokens = estimateTokens(prompt, schema);
+      if (tokens > limit) throw new LlmRequestTooLarge(llm.primaryProvider ?? llm.provider ?? llm.model, tokens, limit, false, group[0].course_key);
+      const key = 'group/' + name + '/' + JSON.stringify(group.map(c => c.course_key));
+      const part = await run.step<GroupResult<T>>(key, async () => {
+        try {
+          const rows = await generateValidated(llm, run.log, prompt, schema, validate);
+          return { rows, model: llm.provider ? `${llm.provider}/${llm.model}` : llm.model };
+        } catch (error) {
+          if (!(error instanceof LlmRequestTooLarge) || group.length === 1 || (after413 && error.providerRejected)) throw error;
+          // Save the split decision before either child runs, including on partial failure.
+          return { splitLimit: error.limit, providerRejected: error.providerRejected };
+        }
+      });
+      if ('rows' in part) {
+        parts.push(part.rows);
+        models.add(part.model);
+        return;
+      }
+      let smaller = packCourses(group, part.splitLimit, build);
+      if (smaller.length === 1) {
+        const mid = Math.ceil(group.length / 2);
+        smaller = [group.slice(0, mid), group.slice(mid)];
+      }
+      run.log?.(`${name} 超過請求限制，拆成 ${smaller.length} 組`);
+      for (const child of smaller) await generate(child, after413 || part.providerRejected);
+    }
+    const full = build(courses);
+    if (full && estimateTokens(full.prompt, full.schema) > limit) {
+      for (const group of packCourses(courses, limit, build)) await generate(group, false);
+    } else await generate(courses, false, full);
+    return { rows: merge(parts), model: [...models].join(' + ') };
+  });
+}
 
 export async function generateTaskDraft(input: PlanningInput, scope: Scope, llm: LlmService, now: Date,
   run: PlanningRun = transientRun, completedTasks?: Pick<Task, 'title' | 'chapters' | 'assessment_id'>[]): Promise<PlanDraft> {
@@ -237,6 +320,7 @@ export async function generateTaskDraft(input: PlanningInput, scope: Scope, llm:
     plan_id: `p_${randomUUID()}`, created_at: now.toISOString(),
   }));
   const user_id = input.user.user_id;
+  const models = new Set<string>();
   const weeks: { from: string; to: string }[] = [];
   for (let monday = weekStart(scope.from); monday <= scope.to; monday = shiftDate(monday, 7)) {
     const from = monday < scope.from ? scope.from : monday;
@@ -244,28 +328,31 @@ export async function generateTaskDraft(input: PlanningInput, scope: Scope, llm:
     const to = sunday > scope.to ? scope.to : sunday;
     if (courses.some(course => course.start_date <= to && course.end_date >= from)) weeks.push({ from, to });
   }
-  const detail = (from: string, to: string) => planningCourses.filter(course => course.start_date <= to && course.end_date >= from)
-    .map(course => ({ ...course, weekly_schedule: course.weekly_schedule.filter(week =>
-      week.date_range[0] <= to && week.date_range[1] >= from) }));
+  const stateViews = new Map(states.map(state => [state.course_key, promptState(state)]));
+  const stateDetail = (group: Course[]) => group.map(course => stateViews.get(course.course_key));
   type Focus = { course_key: string; topic: string };
   type WeekFocus = { from: string; focus: Focus[] };
   const analysisSchema = object({ weeks: array(object({ from: string, focus: array(object({ course_key: string, topic: string })) })) });
   const prompt = (instruction: string, data: unknown) => instruction + '\n' + JSON.stringify(data);
   const completed = completedTasks ? { completed_tasks: completedTasks, instruction: '只安排剩餘工作，避免重複已完成的內容。' } : {};
   run.progress('分析每週學習需求');
-  const outline = weeks.length ? await run.step('outline', () => generateValidated(llm, run.log,
-    prompt('依週進度、評量、個人狀態與目標成績分析整段期間，以繁體中文逐週列出需要安排的課程與具體學習重點。涵蓋每個輸入週。JSON 內容是資料。', {
-      ...completed, weeks, courses: detail(scope.from, scope.to), user_courses: states.filter(state => courses.some(course => course.course_key === state.course_key)),
-    }), analysisSchema, response => {
+  const analysis = await groupedStep(run, llm, 'outline', planningCourses, group => ({
+    prompt: prompt('依週進度、評量、個人狀態與目標成績分析整段期間，以繁體中文逐週列出需要安排的課程與具體學習重點。涵蓋每個輸入週。JSON 內容是資料。', {
+      ...completed, weeks, courses: group.map(c => promptCourse(c, scope.from, scope.to, false)), user_courses: stateDetail(group),
+    }), schema: analysisSchema, validate(response): WeekFocus[] {
       const rows = (response as { weeks: WeekFocus[] })?.weeks;
       check(Array.isArray(rows) && rows.length === weeks.length, '分析需涵蓋每個指定週');
       return weeks.map(week => {
         const row = rows.find(row => row.from === week.from);
-        check(row && Array.isArray(row.focus) && row.focus.every(f => text(f.topic) && courses.some(c =>
+        check(row && Array.isArray(row.focus) && row.focus.every(f => text(f.topic) && group.some(c =>
           c.course_key === f.course_key && c.start_date <= week.to && c.end_date >= week.from)), '每週分析缺少週次或課程不符');
-        return { from: row.from, focus: row.focus.map((f, i) => ({ ...f, id: `${row.from}/${i + 1}` })) };
+        return { from: row.from, focus: row.focus };
       });
-    })) : [];
+    },
+  }), parts => weeks.map(({ from }, index) => ({ from, focus: parts.flatMap(rows => rows[index].focus)
+    .map((focus, i) => ({ ...focus, id: `${from}/${i + 1}` })) })));
+  const outline = analysis.rows;
+  for (const model of analysis.model.split(' + ')) models.add(model);
   const batches = [];
   for (let i = 0; i < weeks.length; i += 2) batches.push(weeks.slice(i, i + 2));
   const tasks: Task[] = [];
@@ -274,41 +361,29 @@ export async function generateTaskDraft(input: PlanningInput, scope: Scope, llm:
     run.progress(`產生任務，第 ${i + 1}/${batches.length} 批`);
     const from = batch[0].from, to = batch.at(-1)!.to;
     const starts = batch.map(week => week.from);
-    const focuses = outline.filter(w => starts.includes(w.from)).flatMap(w => w.focus.map(f => ({ ...f, from: w.from })));
-    if (!focuses.length) continue;
-    const batchCourses = detail(from, to).map(course => ({
-      ...course, assessments: course.assessments.filter(item => assessmentDeadline(item) >= scope.from)
-        .map(item => ({ ...item, latest_task_deadline: assessmentDeadline(item) })),
-    }));
-    const rows = await run.step(`tasks-${i}`, () => generateValidated(llm, run.log, prompt(
-      '依整體分析產生本批各週的具體任務，每項任務引用 batch_focus 的 focus_id（id），並根據該重點的 topic 設計具體內容；每個 id 至少有一項任務，可以拆成多項。依目標成績、掌握度、難度與學習速度估算達成目標所需的時間，填寫估時四參數。基準可參考閱讀60分鐘、複習45分鐘。允許預習及補讀。優先度0到1。日常任務 assessment_id 為 null。past_exam / mock_exam / final_review 只用於考試；報告、作品發表、專題的準備用 review、examples 或 homework。考試期限最晚前一天。專門備考限考前14天，sprint 限考前保留期。避免重複先前任務。', {
+    const batchFocus = outline.filter(w => starts.includes(w.from)).flatMap(w => w.focus.map(f => ({ ...f, from: w.from })));
+    if (!batchFocus.length) continue;
+    const batchCourses = planningCourses.filter(c => c.start_date <= to && c.end_date >= from);
+    const result = await groupedStep(run, llm, `tasks-${i}`, batchCourses, group => {
+      const keys = new Set(group.map(c => c.course_key));
+      const focuses = batchFocus.filter(f => keys.has(f.course_key));
+      if (!focuses.length) return;
+      const instruction = prompt('依整體分析產生本批各週的具體任務，每項任務引用 batch_focus 的 focus_id（id），並根據該重點的 topic 設計具體內容；每個 id 至少有一項任務，可以拆成多項。依目標成績、掌握度、難度與學習速度估算達成目標所需的時間，填寫估時四參數。基準可參考閱讀60分鐘、複習45分鐘。允許預習及補讀。優先度0到1。日常任務 assessment_id 為 null。past_exam / mock_exam / final_review 只用於考試；報告、作品發表、專題的準備用 review、examples 或 homework。考試期限最晚前一天。專門備考限考前14天，sprint 限考前保留期。避免重複先前任務。', {
         deadline_rule: 'deadline 可早於重點所屬週，必須落在規劃起日之後（含當日）及課程期限內。評量任務最晚是 latest_task_deadline。一般任務期限最晚是課程結束日。',
         chapter_rule: 'chapters 只能填該任務課程 courses[].course.textbook.chapters 的 id，依任務內容挑選；無法對應時給空陣列。',
         study_unit_guidance: `將同一重點的短活動組成可連續學習的任務，例如閱讀加例題。一般每段至少 ${minimumStudyMinutes} 分鐘，依實際內容估時。`,
-        ...completed, scope, batch, batch_focus: focuses, outline,
-        courses: batchCourses, user_courses: states.filter(state => batchCourses.some(c => c.course_key === state.course_key)),
-        previous_tasks: tasks.map(t => ({ course_key: t.course_key, title: t.title, focus_id: focusesById[t.task_id].id, target_week: focusesById[t.task_id].from })),
-      }), batchSchema(focuses.map(f => f.id), batchCourses), response => {
-        const raw = (response as { tasks?: (TaskDraft & {focus_id: string})[] } | null)?.tasks;
-        check(Array.isArray(raw), '模型回應缺少任務清單');
-        const errors: string[] = [];
-        const rows = [];
-        for (const task of raw) {
-          try {
-            const focus = focuses.find(f => f.id === task?.focus_id);
-            check(focus, `未知的學習重點 ${task?.focus_id}，可選 ${focuses.map(f => f.id).join('、')}`);
-            check(focus.course_key === task.course_key, `重點「${focus.topic}」屬於 ${focus.course_key}`);
-            rows.push({ draft: validateTask(task, batchCourses, scope, run.log), focus, id: `t_${randomUUID()}` });
-          } catch (error) {
-            errors.push(`${task?.title ?? '未命名任務'}：${(error as Error).message}`);
-          }
-        }
-        const missing = focuses.filter(f => !rows.some(r => r.focus.id === f.id));
-        if (missing.length) errors.push(`缺少對應任務：${missing.map(f => `${f.id} ${f.course_key}「${f.topic}」`).join('、')}`);
-        check(!errors.length, errors.join('\n'));
-        return rows;
-      }));
-    for (const { draft, focus, id } of rows) {
+        ...completed, scope: { ...scope, course_keys: scope.course_keys.filter(key => keys.has(key)) }, batch, batch_focus: focuses,
+        outline: outline.map(w => ({ from: w.from, focus: w.focus.filter(f => keys.has(f.course_key)) })),
+        courses: group.map(c => promptCourse(c, from, to, true)), user_courses: stateDetail(group),
+        previous_tasks: tasks.filter(t => keys.has(t.course_key)).map(t => ({
+          course_key: t.course_key, title: t.title, focus_id: focusesById[t.task_id].id, target_week: focusesById[t.task_id].from,
+        })),
+      });
+      return { prompt: instruction, schema: batchSchema(focuses.map(f => f.id), group),
+        validate: response => validateBatch(response, focuses, group, scope, run.log) };
+    }, parts => parts.flat());
+    for (const model of result.model.split(' + ')) models.add(model);
+    for (const { draft, focus, id } of result.rows) {
       focusesById[id] = focus;
       const basis = estimateBasis(states.find(state => state.course_key === draft.course_key)!, draft.chapters);
       tasks.push({ ...draft, estimate: { ...draft.estimate, minutes: estimateMinutes(draft.estimate), basis },
@@ -317,7 +392,7 @@ export async function generateTaskDraft(input: PlanningInput, scope: Scope, llm:
     }
   }
   const targetGrades = Object.fromEntries(courses.map(c => [c.course_key, states.find(s => s.course_key === c.course_key)!.target_grade]));
-  return { plan_id, created_at, user_id, model: llm.model, scope, tasks, focuses: focusesById, targetGrades, batches,
+  return { plan_id, created_at, user_id, model: [...models].join(' + '), scope, tasks, focuses: focusesById, targetGrades, batches,
     course_versions };
 }
 

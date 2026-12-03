@@ -229,7 +229,7 @@ function copyableRule(rule, title) {
 function lowerTargets(courses) {
   const list = element('ul');
   list.append(...courses.map(c => element('li', `${c.name}（目標 ${c.target_grade} 分，任務共 ${c.minutes} 分鐘）`)));
-  return [element('h4', '降低目標成績'), list, element('p', '調整目標成績後，請重新產生計畫（會重新呼叫 Gemini）。')];
+  return [element('h4', '降低目標成績'), list, element('p', '調整目標成績後，請重新產生計畫（會重新呼叫 AI）。')];
 }
 
 function renderDecision(plan) {

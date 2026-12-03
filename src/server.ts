@@ -6,8 +6,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { check, filePlanningSource, isDate, sqlitePlanningSource } from './data.ts';
 import type { PlanningSource } from './data.ts';
-import { GeminiLlmService, GeminiUnavailable, type LlmService } from './llm.ts';
-import { errorStatus, RequestError, SyllabusUnavailable } from './errors.ts';
+import { configurePlannerLlm, type LlmService } from './llm.ts';
+import { errorStatus, LlmUnavailable, RequestError, SyllabusUnavailable } from './errors.ts';
 import { generateInitialPlan, generateTaskDraft, planFromDraft } from './planner.ts';
 import type { DraftAction, FinalPlan } from './planner.ts';
 import { courseChanges, courseVersions } from './course-versions.ts';
@@ -67,7 +67,10 @@ async function requestBody(request: IncomingMessage) {
 }
 
 export function createPlanningServer(source: PlanningSource, checkpoints: DatabaseSync,
-  options: { legacyDb?: DatabaseSync; now?: () => Date; llm?: LlmService; syllabusService?: URL } = {}) {
+  options: { legacyDb?: DatabaseSync; now?: () => Date; llm?: LlmService; syllabusService?: URL;
+    planner?: ReturnType<typeof configurePlannerLlm> } = {}) {
+  const injected = options.llm;
+  const model = injected ? () => injected : (options.planner ?? configurePlannerLlm(process.env)).create;
   const progress = new Map<string, string>();
   const syllabusService = options.syllabusService ?? new URL(process.env.SYLLABUS_SERVICE_URL ||
     `http://127.0.0.1:${process.env.NCU_PLANNER_PORT || 8765}`);
@@ -76,13 +79,6 @@ export function createPlanningServer(source: PlanningSource, checkpoints: Databa
   const now = options.now ?? (() => new Date());
   const feedback = feedbackRoutes(checkpoints, history, source, options.legacyDb, now);
   const loadInput = (userId: string) => source.load(userId, history.mergeCourse);
-  function model(notify?: (message: string) => void) {
-    if (options.llm) return options.llm;
-    if (!process.env.GEMINI_API_KEY?.trim()) {
-      throw new GeminiUnavailable('請在 .env 設定 GEMINI_API_KEY，並重新啟動本機伺服器。', 503, 0);
-    }
-    return new GeminiLlmService(process.env.GEMINI_API_KEY, process.env.GEMINI_MODEL?.trim() || undefined, notify);
-  }
 
   function saveFinal(plan: FinalPlan, run: ReturnType<typeof checkpointRun>) {
     history.save(plan, run.completedSteps());
@@ -132,7 +128,7 @@ export function createPlanningServer(source: PlanningSource, checkpoints: Databa
           return;
         }
         let stage = '讀取輸入';
-        const log = (message: string) => console.info(JSON.stringify({ time: new Date().toISOString(), user: id, stage, message }));
+        const log = (message: string, level?: 'debug') => console[level ?? 'info'](JSON.stringify({ time: new Date().toISOString(), user: id, stage, level, message }));
         log(`開始規劃 ${body.scope.from} 至 ${body.scope.to}`);
         progress.set(id, stage);
         try {
@@ -141,7 +137,7 @@ export function createPlanningServer(source: PlanningSource, checkpoints: Databa
             log(message);
           });
           const input = await loadInput(id);
-          const run = checkpointRun(checkpoints, [5, llm.model, body.scope, input], message => {
+          const run = checkpointRun(checkpoints, [6, llm.checkpointKey ?? llm.model, body.scope, input], message => {
             stage = message;
             progress.set(id, stage);
             log('開始');
@@ -200,10 +196,11 @@ export function createPlanningServer(source: PlanningSource, checkpoints: Databa
               '這門課在剩餘規劃期間無法排程');
             const completed = previous.tasks.filter(t => t.course_key === key && t.status === 'done')
               .map(({ title, chapters, assessment_id }) => ({ title, chapters, assessment_id }));
-            const llm = model(message => progress.set(id, message));
+            const log = (message: string, level?: 'debug') => console[level ?? 'info'](JSON.stringify({ user: id, stage: '單科重產', level, message }));
+            const llm = model(message => { progress.set(id, message); log(message); });
             const remaining = { from, to: scope.to, course_keys: [key] };
-            generationRun = checkpointRun(checkpoints, ['regenerate', previous.schedule.plan_id, llm.model, course, state, remaining, completed],
-              message => progress.set(id, message));
+            generationRun = checkpointRun(checkpoints, ['regenerate', 6, previous.schedule.plan_id, llm.checkpointKey ?? llm.model, course, state, remaining, completed],
+              message => progress.set(id, message), log);
             const regeneration = await generateTaskDraft({ ...input, courses: [course], user_courses: [state] },
               remaining, llm, at, generationRun, completed);
             draft = { plan_id: regeneration.plan_id, user_id: id, created_at: regeneration.created_at,
@@ -327,13 +324,20 @@ export function createPlanningServer(source: PlanningSource, checkpoints: Databa
       if (await feedback(request, response, path)) return;
       json(response, 404, { error: '找不到頁面' });
     } catch (error) {
-      if (error instanceof GeminiUnavailable && error.retryAfter > 0) response.setHeader('Retry-After', error.retryAfter);
+      if (error instanceof LlmUnavailable && error.retryAfter > 0) response.setHeader('Retry-After', error.retryAfter);
       json(response, errorStatus(error), { error: error instanceof Error ? error.message : '伺服器錯誤' });
     }
   });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  let planner: ReturnType<typeof configurePlannerLlm>;
+  try {
+    planner = configurePlannerLlm(process.env);
+  } catch (error) {
+    console.error((error as Error).message);
+    process.exit(1);
+  }
   const legacyPath = process.env.PLANNING_DB_PATH;
   const syllabusPath = process.env.SYLLABUS_DB_PATH || (!legacyPath && process.env.NODE_ENV !== 'test'
     ? fileURLToPath(new URL('../syllabus_extracting/data/course_scheduler.sqlite3', import.meta.url)) : undefined);
@@ -354,10 +358,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   });
   const checkpoints = new DatabaseSync('.planning-checkpoints.sqlite');
   checkpoints.exec('PRAGMA busy_timeout = 5000');
-  const server = createPlanningServer(source, checkpoints, { legacyDb: !syllabusPath && db ? db : undefined });
+  const server = createPlanningServer(source, checkpoints, { planner, legacyDb: !syllabusPath && db ? db : undefined });
   const port = Number(process.env.PORT ?? 3000);
   server.listen(port, '127.0.0.1', () => {
     console.log(`http://127.0.0.1:${(server.address() as { port: number }).port}/`);
+    console.info('排程模型順序：' + planner.description);
   });
   server.on('close', () => { db?.close(); checkpoints.close(); });
 }

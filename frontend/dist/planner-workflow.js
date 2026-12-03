@@ -254,7 +254,8 @@ function serviceUnavailable(error) {
 function studentError(error, action) {
   const unavailable = serviceUnavailable(error);
   if (unavailable && ["finish-setup", "regenerate-course"].includes(action)) {
-    if (/^(Gemini |請在 \.env 設定 GEMINI_API_KEY)/.test(error.message)) return error.message;
+    if (/^(Gemini|Groq) /.test(error.message)) return error.message.replace(/^(Gemini|Groq)/, "AI");
+    if (/^請在 \.env 設定|^請將 PLANNER_LLM/.test(error.message)) return "AI 服務尚未設定，請聯絡管理者。";
     const status = error.status ? `（HTTP ${error.status}）` : "";
     return `暫時無法產生計畫${status}，已保留設定。請稍後再試。`;
   }

@@ -48,8 +48,8 @@ export type Course = {
   course: { name?: string; instructor?: string | null; sessions: (WeeklySlot & { room?: string | null })[];
     textbook: { chapters: { id: string; title?: string }[] } };
   assessments: Assessment[];
-  grading: { weight: { value: number } }[];
-  weekly_schedule: { date_range: [string, string]; chapters: string[] }[];
+  grading: { category?: string; weight: { value: number } }[];
+  weekly_schedule: { week?: number; date_range: [string, string]; topics?: string[]; chapters: string[] }[];
 };
 type Speed = { factor: number; samples: number };
 export type UserCourse = {

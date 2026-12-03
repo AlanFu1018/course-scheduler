@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "node --env-file-if-exists=.env scripts/dev.mjs",
     "start": "node --env-file-if-exists=.env src/server.ts",
-    "test": "node --test test/*.test.ts",
+    "test": "node --test --test-concurrency=1 test/*.test.ts",
     "test:e2e": "node --test --test-isolation=none --test-concurrency=1 frontend/test/*.spec.js"
   },
   "devDependencies": {

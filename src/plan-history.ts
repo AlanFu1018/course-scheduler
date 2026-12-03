@@ -79,7 +79,8 @@ export function planHistory(db: DatabaseSync) {
       let weekly_analysis = null;
       for (const row of steps) {
         const step = String(row.step);
-        const value = JSON.parse(String(row.data));
+        const saved = JSON.parse(String(row.data));
+        const value = saved.rows ?? saved;
         if (step === 'outline') weekly_analysis = value;
         if (step.startsWith('tasks-')) task_batches.push({
           batch: Number(step.slice(6)) + 1,
