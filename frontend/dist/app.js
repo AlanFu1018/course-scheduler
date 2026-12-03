@@ -1726,8 +1726,17 @@ function handleActionButton(actionButton) {
     },
     "progress-report": () => apiTaskDialog(id),
     "progress-full": () => {
-      const input = document.querySelector('#api-progress [name=cumulative_completion_percent]');
-      input.value = '100'; syncProgressInput(input);
+      const form = actionButton.form;
+      const values = Object.fromEntries(new FormData(form));
+      if (form.elements.actual_minutes.value === form.elements.actual_minutes.defaultValue) delete values.actual_minutes;
+      apiTaskDialog(id, null, { ...values, cumulative_completion_percent: 100 }, form.dataset.block);
+    },
+    "report-block": () => {
+      const form = actionButton.form;
+      const values = Object.fromEntries(new FormData(form));
+      delete values.cumulative_completion_percent;
+      if (form.elements.actual_minutes.value === form.elements.actual_minutes.defaultValue) delete values.actual_minutes;
+      apiTaskDialog(id, actionButton.dataset.block, values);
     },
     "api-progress-report": () => taskMutation(action, actionButton),
     "api-detail": () => apiTaskDialog(id, actionButton.dataset.block),
@@ -1909,7 +1918,7 @@ function handleActionButton(actionButton) {
 
 function handleFormSubmit(formElement) {
   if (operationPending) return;
-  const submit = formElement.querySelector('button[type="submit"][data-action]');
+  const submit = formElement.elements.report_submit || formElement.querySelector('button[type="submit"][data-action]');
   if (submit) return handleActionButton(submit);
   if (formElement.id === "custom-activity-form") {
     const form = new FormData(formElement);
@@ -2007,7 +2016,7 @@ document.addEventListener("change", async (event) => {
 });
 
 document.addEventListener("input", (event) => {
-  if (event.target.closest('#api-progress')) { syncProgressInput(event.target); return; }
+  if (event.target.matches('[data-progress-slider]')) { syncProgressInput(event.target, true); return; }
   if (event.target.matches("#semester-start, #semester-end")) {
     const form = event.target.form;
     form.querySelector("#semester-end-hint").textContent = semesterEndHint(form.querySelector("#semester-start").value, form.querySelector("#semester-end").value);
@@ -2191,7 +2200,7 @@ document.addEventListener("keydown", (event) => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=143", { updateViaCache: "none" })
+    navigator.serviceWorker.register("./sw.js?v=144", { updateViaCache: "none" })
       .then(registration => registration.update())
       .catch(() => {});
   });

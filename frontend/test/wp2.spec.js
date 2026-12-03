@@ -75,10 +75,10 @@ for (const size of sizes) test('planning choices and block reporting at ' + size
   assert.equal(await page.locator('[data-plan-tools], [data-action=api-adjust], [data-action=whole-report]').count(), 0);
   await shot('today');
   await hero.click();
-  assert.match(await dialog.innerText(), /回報進度/);
+  await dialog.getByText('回報這個時段', { exact: true }).waitFor();
   assert.ok((await dialog.innerText()).includes(timeRange(first)));
   const minutes = dialog.locator('[name=actual_minutes]');
-  assert.equal(await minutes.inputValue(), '');
+  assert.equal(await minutes.inputValue(), '30');
   assert.equal(await dialog.locator('#api-progress').getAttribute('data-block'), first.block_id);
   assert.ok(await dialog.locator('.report-actions').evaluate(row => {
     const bounds = row.getBoundingClientRect();
@@ -87,11 +87,11 @@ for (const size of sizes) test('planning choices and block reporting at ' + size
       return rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1;
     });
   }), 'report actions fit within the dialog');
-  await minutes.fill('30');
   await dialog.getByRole('button', { name: '增加五分鐘' }).click();
   assert.equal(await minutes.inputValue(), '35');
   await dialog.getByRole('button', { name: '減少五分鐘' }).click();
   assert.equal(await minutes.inputValue(), '30');
+  assert.equal(await action(page, 'api-progress-report').innerText(), '確認已完成這一段');
   assert.equal(await page.locator('[data-action=whole-report]').count(), 0);
   await shot('block-report');
   await action(page, 'close-modal').click();
@@ -124,6 +124,8 @@ for (const size of sizes) test('planning choices and block reporting at ' + size
   const detail = page.locator('.task-main[data-id="' + task.task_id + '"]');
   await detail.click();
   assert.equal(await page.locator('#api-progress').count(), 1);
+  await dialog.getByText('回報整項任務', { exact: true }).waitFor();
+  assert.equal(await minutes.inputValue(), String(task.estimate.minutes));
   assert.equal(await dialog.locator('[data-action=progress-report], [data-action=whole-report]').count(), 0);
   await shot('task-detail');
   await action(page, 'close-modal').click();
@@ -149,7 +151,7 @@ for (const size of sizes) test('planning choices and block reporting at ' + size
   assert.equal(await dialog.locator('[name=cumulative_completion_percent]').inputValue(), '50');
   assert.equal(await dialog.locator('[name=actual_minutes]').inputValue(), '30');
   await dialog.locator('[name=cumulative_completion_percent]').fill('100');
-  assert.equal(await action(page, 'api-progress-report').innerText(), '標記完成');
+  assert.equal(await action(page, 'api-progress-report').innerText(), '確認已完成整項任務');
   assert.equal((await submit()).block_id, undefined);
   assert.match(await detail.innerText(), /累計完成 100%/);
   assert.match(await page.locator('.review-metrics').innerText(), /60 分鐘/);

@@ -29,6 +29,7 @@ for (const size of sizes) test('progress stays independent of stale block report
   assert.equal(await action(page,'api-progress-report').count(),1);
   await action(page,'close-modal').click();
   await select(two);
+  await page.locator('[name=cumulative_completion_percent]').fill('60');
   await r.post('tasks/' + task.task_id + '/skip');
   const other = page.waitForResponse(res => res.url().endsWith(path));
   await action(page,'api-progress-report').click();

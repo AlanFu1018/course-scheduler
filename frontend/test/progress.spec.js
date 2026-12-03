@@ -16,53 +16,84 @@ for (const size of sizes) test('one progress form preserves defaults, retries an
   const dialog = page.getByRole('dialog');
   await page.locator('.agenda-row[data-block="' + blocks[0].block_id + '"]').click();
   const form = page.locator('#api-progress');
-  const input = form.locator('[name=cumulative_completion_percent]');
+  const input = form.locator('input[type=range][name=cumulative_completion_percent][data-progress-slider]');
+  const percent = form.locator('.report-percent');
+  const expectPercent = async value => {
+    assert.equal(await input.inputValue(), String(value));
+    assert.match(await percent.locator('output').innerText(), new RegExp(value + '%'));
+    assert.equal((await percent.innerText()).replace(/\s+/g, ''), '完成度' + value + '%');
+  };
   const minutes = form.locator('[name=actual_minutes]');
   await page.setViewportSize({ width: size.width, height: 600 });
-  const scroll = await dialog.locator('.report-dialog').evaluate(panel => {
-    const heading = panel.querySelector('h2');
-    const label = panel.querySelector('.report-percent');
-    const top = panel.getBoundingClientRect().top;
-    const before = heading.getBoundingClientRect().top;
-    panel.scrollTop += label.getBoundingClientRect().top - top - 12;
-    const rect = label.getBoundingClientRect();
+  const layout = await dialog.locator('.report-dialog').evaluate(panel => {
+    const body = panel.querySelector('.report-body');
+    const bounds = selector => panel.querySelector(selector).getBoundingClientRect();
+    const header = bounds('.report-header'), footer = bounds('.report-actions');
+    const content = body.getBoundingClientRect();
+    const duration = bounds('[name=actual_minutes]');
+    const ratings = ['difficulty', 'understanding'].map(name => bounds('[name=' + name + ']'));
+    const slider = bounds('[data-progress-slider]');
+    body.scrollTop = body.scrollHeight;
     return {
-      travelled: before - heading.getBoundingClientRect().top,
-      labelExposed: label.contains(document.elementFromPoint(rect.left + 12, rect.top + 8)),
+      bodyScrolled: body.scrollTop > 0,
+      fixed: Math.abs(bounds('.report-header').top - header.top) < 1 && Math.abs(bounds('.report-actions').top - footer.top) < 1,
+      separate: header.bottom <= content.top + 1 && content.bottom <= footer.top + 1,
+      ordered: ratings.every(rating => duration.bottom <= rating.top + 1 && rating.bottom <= slider.top + 1),
     };
   });
-  assert.ok(scroll.travelled > 60 && scroll.labelExposed, 'the heading scrolls away and the percentage label remains accessible');
+  assert.ok(layout.bodyScrolled && layout.fixed && layout.separate, 'only the report body scrolls, between the header and footer');
+  assert.ok(layout.ordered, 'minutes and ratings precede the percentage slider');
   await page.setViewportSize(size);
-  assert.equal(await input.getAttribute('inputmode'), 'numeric');
-  assert.equal(await input.inputValue(), '0');
-  assert.equal(await minutes.inputValue(), '');
+  assert.equal(await percent.locator('input').count(), 1);
+  assert.equal(await percent.locator('button').count(), 0);
+  assert.equal(await form.locator('input[type=number]:not([name=actual_minutes])').count(), 0);
+  assert.equal(await dialog.locator('[data-progress-notice], #progress-help').count(), 0);
+  assert.equal(await form.locator('label[for=report-progress-value]').count(), 1);
+  assert.equal(await input.getAttribute('id'), 'report-progress-value');
+  assert.equal(await dialog.locator('details').count(), 0);
+  await expectPercent(0);
+  assert.equal(await minutes.inputValue(), '30');
   assert.equal(await form.locator('[name=difficulty]').inputValue(), '3');
   assert.equal(await form.locator('[name=understanding]').inputValue(), '3');
   assert.equal(await dialog.locator('[data-action=progress-report], #api-completion').count(), 0);
-  assert.equal(await action(page, 'api-progress-report').innerText(), '紀錄進度');
+  await dialog.getByText('回報這個時段', { exact: true }).waitFor();
+  assert.equal(await action(page, 'api-progress-report').innerText(), '確認已完成這一段');
   const learning = r.db.prepare('SELECT * FROM learning_states').all();
+  await input.press('ArrowRight');
+  await expectPercent(1);
+  assert.equal(await action(page, 'api-progress-report').innerText(), '紀錄進度');
   await input.fill('60');
+  assert.equal(await action(page, 'api-progress-report').innerText(), '紀錄進度');
   await minutes.fill('28');
   await form.locator('[name=difficulty]').selectOption('4');
   await form.locator('[name=understanding]').selectOption('2');
-  assert.equal(await form.locator('[data-progress-slider]').inputValue(), '60');
+  await expectPercent(60);
   await r.shot('unified-progress-input');
-  await input.fill('101');
-  await action(page, 'api-progress-report').click();
-  assert.equal(await input.evaluate(el => el.validity.valid), false);
+  await input.press('Home');
+  await input.press('ArrowLeft');
+  await expectPercent(0);
+  await input.press('End');
+  await input.press('ArrowRight');
+  await expectPercent(100);
   await input.fill('60');
   await page.route('**/api/tasks/*/completions', route => route.fulfill({ status: 503,
     contentType: 'application/json', body: JSON.stringify({ error: '測試暫時失敗' }) }), { times: 1 });
   const requestId = await form.getAttribute('data-request-id');
   await action(page, 'api-progress-report').click();
   await dialog.getByRole('alert').waitFor();
-  assert.equal(await input.inputValue(), '60');
+  await expectPercent(60);
   assert.equal(await minutes.inputValue(), '28');
   assert.equal(await form.locator('[name=difficulty]').inputValue(), '4');
   assert.equal(await form.locator('[name=understanding]').inputValue(), '2');
   assert.equal(await form.getAttribute('data-request-id'), requestId);
   const submit = async percent => {
+    const sent = page.waitForResponse(res => res.url().endsWith('/completions'));
     await action(page, 'api-progress-report').click();
+    const response = await sent;
+    assert.equal(response.status(), 200);
+    const payload = response.request().postDataJSON();
+    assert.equal(payload.cumulative_completion_percent, percent);
+    assert.equal(payload.block_id, undefined);
     await dialog.waitFor({ state: 'detached' });
     await page.getByText(`進度已更新為 ${percent}%`, { exact: true }).waitFor();
   };
@@ -73,7 +104,9 @@ for (const size of sizes) test('one progress form preserves defaults, retries an
   await nav(page, 'progress');
   const open = () => page.locator('[data-action="progress-report"][data-id="' + task.task_id + '"]').click();
   await open();
-  assert.equal(await input.inputValue(), '60');
+  await expectPercent(60);
+  assert.equal(await dialog.locator('details').count(), 0);
+  assert.equal(await dialog.locator('[data-action=progress-full]').count(), 0);
   assert.equal(await minutes.inputValue(), '28');
   assert.equal(await form.locator('[name=difficulty]').inputValue(), '4');
   assert.equal(await form.locator('[name=understanding]').inputValue(), '2');
@@ -82,6 +115,13 @@ for (const size of sizes) test('one progress form preserves defaults, retries an
   await minutes.fill('');
   await form.locator('[name=difficulty]').selectOption('');
   await form.locator('[name=understanding]').selectOption('');
+  await page.route('**/api/tasks/*/completions', route => route.fulfill({ status: 503,
+    contentType: 'application/json', body: JSON.stringify({ error: '測試暫時失敗' }) }), { times: 1 });
+  await action(page, 'api-progress-report').click();
+  await dialog.getByRole('alert').waitFor();
+  assert.equal(await minutes.inputValue(), '');
+  assert.equal(await form.locator('[name=difficulty]').inputValue(), '');
+  assert.equal(await form.locator('[name=understanding]').inputValue(), '');
   await submit(60);
   saved = await r.get('plans/latest');
   const report = saved.tasks.find(t => t.task_id === task.task_id).completions.at(-1);
@@ -89,11 +129,21 @@ for (const size of sizes) test('one progress form preserves defaults, retries an
   await open();
   assert.equal(await minutes.inputValue(), '28');
   const submissions = () => r.requests.filter(req => req.method() === 'POST' && req.url().endsWith('/completions')).length;
-  const beforeQuickFill = submissions();
-  await action(page, 'progress-full').click();
-  assert.equal(await input.inputValue(), '100');
-  assert.equal(submissions(), beforeQuickFill);
-  assert.equal(await action(page, 'api-progress-report').innerText(), '標記完成');
+  const beforeScopeChange = submissions();
+  await input.press('End');
+  await expectPercent(100);
+  assert.equal(await action(page, 'api-progress-report').innerText(), '確認已完成整項任務');
+  assert.equal(submissions(), beforeScopeChange);
+  await action(page, 'close-modal').click();
+  await nav(page, 'today');
+  await page.locator('.agenda-row[data-block="' + blocks[0].block_id + '"]').click();
+  await dialog.locator('.report-actions').getByRole('button', { name: '改成回報整項任務' }).click();
+  await dialog.getByText('回報整項任務', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('dialog').count(), 1);
+  await expectPercent(100);
+  assert.equal(submissions(), beforeScopeChange);
+  assert.equal(await action(page, 'api-progress-report').innerText(), '確認已完成整項任務');
+  await r.shot('restored-whole-report');
   await submit(100);
   await nav(page, 'calendar');
   const completed = page.locator('.week-block.task-completed[data-id="' + task.task_id + '"]');
@@ -112,10 +162,10 @@ for (const size of sizes) test('one progress form preserves defaults, retries an
   await nav(page, 'calendar');
   await completed.first().waitFor();
   await completed.first().click();
-  assert.equal(await input.inputValue(), '100');
+  await expectPercent(100);
   await input.fill('40');
   assert.equal(await action(page, 'api-progress-report').innerText(), '紀錄進度');
-  await dialog.getByText('儲存後任務會重新列為待排，可重排剩餘工作。', { exact: true }).waitFor();
+  await expectPercent(40);
   await submit(40);
   assert.equal(await completed.count(), 0);
   assert.equal(await page.locator('.week-block[data-id="' + task.task_id + '"]').count(), 0);

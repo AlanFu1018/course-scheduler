@@ -91,6 +91,7 @@ async function taskMutation(action, button) {
   const id = button.dataset.id;
   let path = "tasks/" + encodeURIComponent(id) + "/";
   const body = { user_id: Syllabus.userId() };
+  if (action === "api-progress-report" && button.form.dataset.submitSegment === "true") action = "api-report";
   if (action === "api-progress-report") {
     const form = button.form;
     if (!form.reportValidity()) return;
@@ -99,11 +100,11 @@ async function taskMutation(action, button) {
       body[name] = form.elements[name].value === '' ? null : Number(form.elements[name].value);
     }
     body.request_id = form.dataset.requestId;
-    return submitIndependentProgress(id, body, form.dataset.block);
+    return submitIndependentProgress(id, body, form.dataset.block, button.dataset.returnBlock);
   } else if (action === "api-report") {
     const form = button.form;
     if (!form.reportValidity()) return;
-    for (const [key, value] of new FormData(form)) body[key] = Number(value);
+    for (const key of ['actual_minutes', 'difficulty', 'understanding']) body[key] = Number(form.elements[key].value);
     if (button.dataset.block) body.block_id = button.dataset.block;
     path += "completions";
   } else if (action === "api-extend") {
@@ -136,7 +137,7 @@ async function taskMutation(action, button) {
   if (alreadyReported) showToast("這段已經回報完成，已為你更新計畫。");
 }
 
-async function submitIndependentProgress(id, body, blockId) {
+async function submitIndependentProgress(id, body, blockId, returnBlock) {
   try {
     const result = await PlannerAPI.post('tasks/' + encodeURIComponent(id) + '/completions', body);
     state.feedback = result.reschedule;
@@ -151,7 +152,7 @@ async function submitIndependentProgress(id, body, blockId) {
       showToast(`進度已更新為 ${saved.cumulative_completion_percent}%`);
       return;
     }
-    apiTaskDialog(id, blockId, { ...body, ...(saved && { request_id: crypto.randomUUID() }) });
+    apiTaskDialog(id, blockId, { ...body, ...(saved && { request_id: crypto.randomUUID() }) }, returnBlock);
     throw error;
   }
 }
@@ -159,7 +160,7 @@ async function submitIndependentProgress(id, body, blockId) {
 async function refreshReportedTask(id, block, submitted) {
   try {
     await loadLatest();
-    if (submitted && state.plan?.tasks.some(task => task.task_id === id)) apiTaskDialog(id, block, submitted, !block && submitted.actual_minutes != null);
+    if (submitted && state.plan?.tasks.some(task => task.task_id === id)) apiTaskDialog(id, block, submitted);
   } catch {
     state.needsRefresh = true;
     render();
@@ -347,6 +348,11 @@ function operationLine(button, group, role) {
   line.dataset.operationLine = "";
   line.className = role === "alert" ? "card warning" : "small muted";
   line.setAttribute("role", role);
+  const reportBody = group.querySelector('.report-body');
+  if (reportBody) {
+    reportBody.append(line);
+    return line;
+  }
   const anchor = button?.closest(".button-grid, .settings-form-actions, .completion-actions, .activity-edit-actions, .row") || button;
   if (anchor?.isConnected) anchor.before(line);
   else group.append(line);
