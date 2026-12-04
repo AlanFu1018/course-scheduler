@@ -16,8 +16,8 @@ const DAY_LABELS = { sun: "日", mon: "一", tue: "二", wed: "三", thu: "四",
 
 // Ryan's v2 user state uses Asia/Taipei, including deadlines and missed-task checks.
 const plannerDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit" });
-function dateForOffset(offset = 0) {
-  const parts = Object.fromEntries(plannerDate.formatToParts(new Date()).map(p => [p.type, p.value]));
+function dateForOffset(offset = 0, now = new Date()) {
+  const parts = Object.fromEntries(plannerDate.formatToParts(now).map(p => [p.type, p.value]));
   const date = new Date(Number(parts.year), Number(parts.month) - 1, Number(parts.day), 12);
   date.setDate(date.getDate() + offset);
   return date;
@@ -67,8 +67,7 @@ function fullDateLabel(date = dateForOffset()) {
   return `${date.getMonth() + 1}月${date.getDate()}日・星期${DAY_LABELS[dayKeyForDate(date)]}`;
 }
 
-function currentWeekDays() {
-  const today = dateForOffset();
+function currentWeekDays(today = dateForOffset()) {
   const mondayOffset = today.getDay() === 0 ? -6 : 1 - today.getDay();
   return Array.from({ length: 7 }, (_, index) => {
     const date = new Date(today);
@@ -863,11 +862,19 @@ function freeTimeSuggestion(period) {
   return { type: "flex", title: "彈性時間", detail: "休息、處理臨時事項或自由運用" };
 }
 
-function dailyAgenda(day) {
+function dailyAgenda(day, date) {
   return PERIODS.flatMap(([period, time]) => {
     const fixed = state.timetable[`${day}-${period}`];
     if (fixed?.type === "course") {
       const section = sectionById(fixed.sectionId);
+      if (date && section) {
+        const course = state.planningInput?.courses.find(c => c.course_key === section.course_key);
+        if (course?.start_date > date || (course?.end_date && course.end_date < date)) return [];
+        const sessions = section.meetings.filter(m => m.day === day && m.periods.includes(period) && m.start && m.end);
+        if (sessions.length) return sessions.filter(m => m.periods[0] === period).map(m => ({
+          period, time: m.start + "–" + m.end, type: "course", title: section.name, detail: section.teacher || "固定課程",
+        }));
+      }
       return { period, time, type: "course", title: section?.name || "學校課程", detail: section?.teacher || "固定課程" };
     }
     if (fixed?.type === "custom") {
@@ -878,11 +885,11 @@ function dailyAgenda(day) {
   });
 }
 
-function agendaRow(item) {
+function agendaRow(item, status = "") {
   const labels = { course: "■ 課程", custom: "◆ 固定行程", study: "● 讀書", rest: "休息", flex: "彈性" };
   const [start, end] = item.time.split("–");
-  return `<div class="agenda-row ${item.type}"><span class="agenda-time">${escapeHtml(start)}<span class="agenda-end">–${escapeHtml(end)}</span></span>
-    <span class="agenda-copy"><strong>${escapeHtml(item.title)}</strong><small>${labels[item.type]}・至 ${escapeHtml(end)}</small></span></div>`;
+  return `<div class="agenda-row ${item.type} ${status ? "current" : ""}"><span class="agenda-time">${escapeHtml(start)}<span class="agenda-end">–${escapeHtml(end)}</span></span>
+    <span class="agenda-copy"><strong>${escapeHtml(item.title)}</strong><small>${labels[item.type]}・至 ${escapeHtml(end)}</small></span>${status ? `<span class="agenda-status">${status}</span>` : ""}</div>`;
 }
 
 function minutesFromClock(clock) {
@@ -1581,6 +1588,7 @@ function render() {
   const mascotTimes = mascotParts.map(selector => app.querySelector(selector)?.getAnimations?.()[0]?.currentTime);
   app.removeAttribute("role");
   app.innerHTML = html;
+  scheduleTodayClock();
   mascotParts.forEach((selector, index) => {
     const animation = app.querySelector(selector)?.getAnimations?.()[0];
     if (animation && mascotTimes[index] != null) animation.currentTime = mascotTimes[index];
@@ -2305,7 +2313,7 @@ document.addEventListener("keydown", (event) => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=146", { updateViaCache: "none" })
+    navigator.serviceWorker.register("./sw.js?v=147", { updateViaCache: "none" })
       .then(registration => registration.update())
       .catch(() => {});
   });
@@ -2315,6 +2323,7 @@ app.setAttribute("role", "status");
 app.innerHTML = `<section class="startup-screen">${sidebarBrand()}<p role="status">正在載入帳號與計畫…</p><div class="loading-line" aria-hidden="true"></div></section>`;
 MedalProgress.update(true);
 document.addEventListener("visibilitychange", () => {
+  refreshTodayClock();
   if (document.visibilityState !== "visible") return;
   MedalProgress.update(true);
   if (state.route === "medals" && state.setupComplete) render();

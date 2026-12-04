@@ -391,47 +391,106 @@ async function saveException(index) {
   }
 }
 
+const taipeiClock = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Taipei", hourCycle: "h23", hour: "2-digit", minute: "2-digit" });
+let todayClockTimer;
+
+function scheduleTodayClock() {
+  clearTimeout(todayClockTimer);
+  if (!document.hidden && app.querySelector(".today-dashboard")) {
+    todayClockTimer = setTimeout(refreshTodayClock, 60_000 - Date.now() % 60_000);
+  }
+}
+
+function refreshTodayClock() {
+  const dashboard = app.querySelector(".today-dashboard");
+  if (dashboard && !document.hidden) {
+    const now = new Date();
+    const clock = taipeiClock.format(now);
+    const display = dashboard.querySelector("time[data-today-clock]");
+    if (dashboard.dataset.date !== dateInputValue(dateForOffset(0, now)) ||
+        clock < display.dateTime || clock >= dashboard.dataset.nextChange) {
+      const focus = dashboard.contains(document.activeElement) && buttonSelector(document.activeElement);
+      dashboard.outerHTML = todayDashboard(now);
+      if (focus) app.querySelector(focus)?.focus({ preventScroll: true });
+    } else if (clock !== display.dateTime) {
+      display.dateTime = clock;
+      display.textContent = clock;
+    }
+  }
+  scheduleTodayClock();
+}
+
+function todayCard(item, status) {
+  const { block, task } = item;
+  const segments = block ? taskBlocks(block.task_id).filter(b => b.status !== "cancelled") : [];
+  const label = block ? "■ " + courseName(task.course_key) : item.type === "course" ? "■ 課程" : "◆ 固定行程";
+  const duration = minutesFromClock(item.end) - minutesFromClock(item.start);
+  return `<section class="next-task-card"><div class="next-task-copy"><span class="eyebrow">${status}</span>
+    <div class="task-time">${escapeHtml(item.start)}<span>–</span>${escapeHtml(item.end)}</div>
+    <h2>${escapeHtml(item.title)}</h2><div class="next-task-meta"><span class="task-course">${escapeHtml(label)}</span>
+    <span>${block ? `第 ${segments.indexOf(block) + 1} / ${segments.length} 段・` : ""}${duration} 分鐘</span></div></div>
+    ${block ? `<button class="btn primary" data-action="next-block" data-id="${escapeHtml(task.task_id)}" data-block="${escapeHtml(block.block_id)}">查看這段安排</button>` : ""}</section>`;
+}
+
 function apiToday() {
+  return shell(todayDashboard(new Date()), "今日安排");
+}
+
+function todayDashboard(now) {
   const plan = state.plan;
-  const date = dateInputValue();
-  const blocks = plan.schedule_blocks.filter(b => b.date === date && b.status !== "cancelled").sort((a,b) => a.start_time.localeCompare(b.start_time));
+  const day = dateForOffset(0, now);
+  const date = dateInputValue(day);
+  const clock = taipeiClock.format(now);
+  const blocks = plan.schedule_blocks.filter(b => b.date === date && b.status !== "cancelled");
   const tasks = new Map(plan.tasks.map(t => [t.task_id, t]));
-  const next = blocks.find(b => tasks.has(b.task_id) && reportable(tasks.get(b.task_id), b));
-  const task = next && tasks.get(next.task_id);
+  const items = dailyAgenda(dayKeyForDate(day), date).filter(i => i.type === "course" || i.type === "custom").map(item => {
+    const [start, end] = item.time.split("–");
+    return { ...item, start, end };
+  });
+  for (const block of blocks) {
+    const task = tasks.get(block.task_id);
+    items.push({ type: "study", start: block.start_time, end: block.end_time, block, task,
+      title: studentPlanText(task?.title || "讀書時段") });
+  }
+  items.sort((a, b) => a.start.localeCompare(b.start));
+  const remaining = state.historical || state.needsRefresh ? [] : items.filter(item =>
+    clock < item.end && (!item.block || (item.task && reportable(item.task, item.block))));
+  const current = remaining.filter(item => item.start <= clock);
+  const featured = current.length ? current : remaining.filter(item => item.start === remaining[0].start);
+  const status = current.length ? "進行中" : "接下來";
+  const nextChange = remaining.reduce((soonest, item) => {
+    const boundary = item.start > clock ? item.start : item.end;
+    return boundary < soonest ? boundary : soonest;
+  }, "24:00");
   const done = blocks.filter(b => b.status === "done").length;
-  const segments = next ? taskBlocks(next.task_id).filter(b => b.status !== "cancelled") : [];
-  const tomorrow = dateInputValue(dateForOffset(1));
+  const tomorrowDay = dateForOffset(1, now);
+  const tomorrow = dateInputValue(tomorrowDay);
   const tomorrowSlots = plan.schedule_blocks.filter(b => b.date === tomorrow && b.status !== "cancelled").length;
   const allReported = blocks.length > 0 && done === blocks.length;
   const reportedMinutes = blocks.map(b => tasks.get(b.task_id)?.completions?.findLast(c => c.block_id === b.block_id)?.actual_minutes);
   const dayNote = allReported
     ? (reportedMinutes.every(n => Number.isFinite(n)) ? `實際讀了 ${reportedMinutes.reduce((sum, n) => sum + n, 0)} 分鐘。` : `今天的 ${done} 個讀書時段都已回報。`)
-    : (tomorrowSlots ? `明天 ${shortDateLabel(dateForOffset(1))} 有 ${tomorrowSlots} 段讀書時間。` : "可以從每週計畫查看其他天的安排。");
-  const hero = next ? `<section class="next-task-card"><div class="next-task-copy"><span class="eyebrow">下一個讀書時段</span>
-    <div class="task-time">${escapeHtml(next.start_time)}<span>–</span>${escapeHtml(next.end_time)}</div>
-    <h2>${escapeHtml(studentPlanText(task.title))}</h2><div class="next-task-meta"><span class="task-course">■ ${escapeHtml(courseName(task.course_key))}</span>
-    <span>第 ${segments.indexOf(next) + 1} / ${segments.length} 段・${minutesFromClock(next.end_time) - minutesFromClock(next.start_time)} 分鐘</span></div></div>
-    <button class="btn primary" data-action="next-block" data-id="${escapeHtml(task.task_id)}" data-block="${escapeHtml(next.block_id)}">查看這段安排</button></section>`
+    : (tomorrowSlots ? `明天 ${shortDateLabel(tomorrowDay)} 有 ${tomorrowSlots} 段讀書時間。` : "可以從每週計畫查看其他天的安排。");
+  const hero = featured.length ? featured.map(item => todayCard(item, status)).join("")
     : `<section class="dashboard-empty card ${allReported ? "all-reported" : ""}">
       <span class="empty-symbol" aria-hidden="true">${uiIcon(allReported ? "m5 12 4 4L19 6" : "M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0")}</span>
-      <h2>${state.historical ? "正在查看歷史計畫" : state.needsRefresh ? "請載入最新計畫，確認回報結果。" : allReported ? "今天的讀書都回報完了" : blocks.length ? "今天沒有待回報的讀書時段了" : "今天沒有排讀書"}</h2>
+      <h2>${state.historical ? "正在查看歷史計畫" : state.needsRefresh ? "請載入最新計畫，確認回報結果。" : allReported ? "今天的讀書都回報完了" : items.length ? "今天接下來沒有其他安排" : "今天沒有安排"}</h2>
       ${!state.historical && !state.needsRefresh ? `<p>${escapeHtml(dayNote)}</p>` : ""}
       ${state.needsRefresh ? '<button class="btn primary" data-action="api-latest">載入最新計畫</button>' : allReported && tomorrow >= plan.schedule.scope.from && tomorrow <= plan.schedule.scope.to ? '<button class="btn secondary" data-action="tomorrow-plan">查看明天的安排</button>'  : '<button class="btn secondary" data-nav="calendar">查看每週計畫</button>'}</section>`;
-  const items = blocks.map(b => {
-    const task = tasks.get(b.task_id);
-    return { start: b.start_time, html: `<button class="agenda-row study ${b === next ? "current" : ""}" data-action="api-detail" data-id="${escapeHtml(b.task_id)}" data-block="${escapeHtml(b.block_id)}">
+  const agenda = items.map(item => {
+    const badge = featured.includes(item) ? status : "";
+    if (!item.block) return agendaRow(item, badge);
+    const b = item.block;
+    return `<button class="agenda-row study ${badge ? "current" : ""}" data-action="api-detail" data-id="${escapeHtml(b.task_id)}" data-block="${escapeHtml(b.block_id)}">
       <span class="agenda-time">${escapeHtml(b.start_time)}<span class="agenda-end">–${escapeHtml(b.end_time)}</span></span><span class="agenda-copy">
-      <strong>${escapeHtml(studentPlanText(task?.title || "讀書時段"))}</strong><small>● 讀書・${escapeHtml(courseName(task?.course_key))}</small></span>
-      <span class="agenda-status">${b.status === "done" ? '<span class="status confirmed" role="status">這段已回報</span>' : b === next ? "下一段" : escapeHtml(statusText(b.status || "planned"))}</span></button>` };
-  });
-  for (const item of dailyAgenda(currentDayKey()).filter(i => i.type === "course" || i.type === "custom")) {
-    items.push({ start: item.time.split("–")[0], html: agendaRow(item) });
-  }
+      <strong>${escapeHtml(item.title)}</strong><small>● 讀書・${escapeHtml(courseName(item.task?.course_key))}</small></span>
+      <span class="agenda-status">${b.status === "done" ? '<span class="status confirmed" role="status">這段已回報</span>' : badge || escapeHtml(statusText(b.status || "planned"))}</span></button>`;
+  }).join("");
   const counts = new Map();
   for (const block of plan.schedule_blocks) {
     if (block.status !== "cancelled") counts.set(block.date, (counts.get(block.date) || 0) + 1);
   }
-  const week = currentWeekDays().map(day => {
+  const week = currentWeekDays(day).map(day => {
     const key = dateInputValue(day.date);
     return `<div ${key === date ? 'aria-current="date"' : ""}><span>${day.label}</span><strong>${counts.get(key) || 0}</strong></div>`;
   }).join("");
@@ -444,16 +503,16 @@ function apiToday() {
     return `<div class="upcoming-item"><time datetime="${escapeHtml(item.date)}"><small>${due.getMonth() + 1} 月</small><strong>${due.getDate()}</strong></time>
       <div><strong>${escapeHtml(item.title || "評量")}</strong><small>${escapeHtml(section.name)}${item.weight == null ? "" : "・" + escapeHtml(item.weight) + "%"}</small></div></div>`;
   }).join("");
-  return shell(`<section class="content today-dashboard today-layout"><div class="today-main stack-lg">
-    <header class="today-heading"><div><span class="eyebrow"><span class="today-heading-desktop">${escapeHtml(fullDateLabel())}</span><span class="today-heading-mobile">今日</span></span>
-      <h1 class="page-title"><span class="today-heading-desktop">今日安排</span><span class="today-heading-mobile">${escapeHtml(fullDateLabel())}</span></h1></div>
+  return `<section class="content today-dashboard today-layout" data-date="${date}" data-next-change="${nextChange}"><div class="today-main stack-lg">
+    <header class="today-heading"><div><span class="eyebrow"><span class="today-heading-desktop">${escapeHtml(fullDateLabel(day))}・</span>台灣時間 <time data-today-clock datetime="${clock}">${clock}</time></span>
+      <h1 class="page-title"><span class="today-heading-desktop">今日安排</span><span class="today-heading-mobile">${escapeHtml(fullDateLabel(day))}</span></h1></div>
       <div class="today-count" ${blocks.length ? "" : "hidden"}><span aria-hidden="true" class="mini-progress"><span style="width:${blocks.length ? 100 * done / blocks.length : 0}%"></span></span>
         <strong>${done} / ${blocks.length} 段<span class="today-heading-desktop">完成</span></strong><small>今天已完成</small></div></header>${hero}
-    <section class="stack daily-agenda-section"><header class="row-between" ${items.length && !allReported ? "" : "hidden"}><h2 class="section-title">今日行程</h2><small>${items.length} 項・依時間排序</small></header>
-      ${items.length ? `<div class="daily-agenda">${items.sort((a,b) => a.start.localeCompare(b.start)).map(i => i.html).join("")}</div>` : '<p class="card no-agenda">今日行程：<strong>沒有上課或固定行程</strong></p>'}</section></div>
+    <section class="stack daily-agenda-section"><header class="row-between" ${items.length ? "" : "hidden"}><h2 class="section-title">今日行程</h2><small>${items.length} 項・依時間排序</small></header>
+      ${agenda ? `<div class="daily-agenda">${agenda}</div>` : '<p class="card no-agenda">今日行程：<strong>沒有上課或固定行程</strong></p>'}</section></div>
     <aside class="today-side stack"><section class="card stack"><header class="row-between"><h2 class="section-title">本週</h2><button class="btn ghost" data-nav="calendar">看週表</button></header>
       <div class="today-week">${week}</div><small>數字代表當天的讀書段數</small></section>
-      <section class="card stack"><h2 class="section-title">即將到來的評量</h2>${upcoming || "<small>目前沒有已定日期的評量。</small>"}</section></aside></section>`, "今日安排");
+      <section class="card stack"><h2 class="section-title">即將到來的評量</h2>${upcoming || "<small>目前沒有已定日期的評量。</small>"}</section></aside></section>`;
 }
 
 function apiProgress() {

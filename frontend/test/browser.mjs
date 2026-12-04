@@ -15,14 +15,14 @@ export const action = (page, name) => page.locator('[data-action="' + name + '"]
 export async function nav(page, name) {
   await page.locator('[data-nav="' + name + '"]:visible').first().click();
 }
-export async function browserCase(t, viewport, workers = false, hasTouch = false) {
+export async function browserCase(t, viewport, workers = false, hasTouch = false, timezoneId = 'Asia/Taipei') {
   const r = await release(t);
   const browser = sharedBrowser ??= await chromium.launch({ headless: true,
     executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
     args: ['--disable-background-networking', '--disable-component-update', '--no-proxy-server',
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost'] });
 
-  const context = await browser.newContext({ viewport, hasTouch, timezoneId: 'Asia/Taipei', locale: 'zh-TW',
+  const context = await browser.newContext({ viewport, hasTouch, timezoneId, locale: 'zh-TW',
     serviceWorkers: workers ? 'allow' : 'block' });
   t.after(() => context.close());
   const errors = [], external = [], requests = [];

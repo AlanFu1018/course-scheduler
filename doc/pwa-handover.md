@@ -32,7 +32,7 @@
 | `/api/v1/…`、`/review` | Node 轉送本機 Python，預設 `127.0.0.1:8765`；API 保留路徑與 query，`/review` 轉成 Python 的 `/`。見 `src/server.ts:114–116`、`src/syllabus-proxy.ts:13–30`、`syllabus_extracting/web.py:44–49,131–134`。 |
 | `/api/plans…` 等排程路由、`/` | Node 處理排程 API，根路徑目前提供 `viewer/` 開發檢視頁。見 `src/server.ts:25–38,118–129,295–324`。 |
 
-**每次改 PWA 資產都一起升版**。目前是 v146，URL 寫成 `?v=146`。同步更新 `index.html` 的 CSS／script、`app.js` 的 SW 註冊 URL，以及 `sw.js` 的 `CACHE` 和 `ASSETS` 所有帶版本 URL。新增檔案也要核對 Node 允許清單與離線清單。SW 安裝時預抓、立即接手，新版啟用只清同前綴舊 cache；白名單 GET 優先連網，網路失敗才讀快取，API 永遠走網路。見 `src/server.ts:39–46,105–110`、`sw.js:9–28`。
+**每次改 PWA 資產都一起升版**。目前是 v147，URL 寫成 `?v=147`。同步更新 `index.html` 的 CSS／script、`app.js` 的 SW 註冊 URL，以及 `sw.js` 的 `CACHE` 和 `ASSETS` 所有帶版本 URL。新增檔案也要核對 Node 允許清單與離線清單。SW 安裝時預抓、立即接手，新版啟用只清同前綴舊 cache；白名單 GET 優先連網，網路失敗才讀快取，API 永遠走網路。見 `src/server.ts:39–46,105–110`、`sw.js:9–28`。
 
 要強制看新版，在該來源的瀏覽器開發工具「應用程式」取消註冊 **`/planner/` 範圍**的 Service Worker，在 Cache Storage 刪除 `ncu-study-planner-prototype-` 前綴快取，回到連線中的 PWA 按 Ctrl+Shift+R。從 Network 核對 HTML 引用的版本，從 Service Workers 核對腳本版本。只清這個 SW 與快取即可保留 localStorage 的帳號入口及裝置偏好。依據見 `sw.js:1–17`、`app.js:156–181,2042–2046`、`syllabus-integration.js:3–14`。
 
@@ -172,7 +172,7 @@
 | 02／1 | 側欄可回已解鎖步驟，保留未解鎖限制。 | `app.js:226–239,1017–1029,1586–1589` |
 | 03／1 | 非常時期長視窗可捲到儲存及取消。 | `planner-views.js:166–175`、`styles.css:769–774`、`frontend/test/wp1.spec.js:138–173` |
 | 04／1 | 具名行程與續填位置存入帳號，重整可取回。 | `planner-settings.js:99–131,334–344`、`planner-workflow.js:211–219` |
-| 05／2 | 今日先呈現下一個能回報的讀書段，無段時有空狀態。 | `planner-views.js:202–229` |
+| 05／2 | 今日依台灣時間顯示進行中的讀書、課程與固定行程；空檔顯示今天接下來的安排。已過但尚未回報的讀書段仍可從今日行程開啟。 | `frontend/test/today-clock.spec.js` |
 | 06／2 | 今日與週表預設回報所選段，任務詳情和進度清單提供整項回報。 | `planner-views.js`、`frontend/test/progress.spec.js` |
 | 07／3 | 課程頁顯示排程資格、缺件可修、退選先確認，單科重產回到該科。 | `app.js:956–996,1099–1122`、`frontend/test/wp3.spec.js:85–102` |
 | 08／1 | 共用視窗命名、初始焦點、Tab 圈限及關閉還原。 | `app.js:1547–1583,1977–2015` |
