@@ -54,7 +54,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if url.path.startswith("/planner/"):
             name = url.path.removeprefix("/planner/") or "index.html"
-            if re.fullmatch(r"[a-z0-9][a-z0-9.-]*", name):
+            if name == "setup/timetable.js" or re.fullmatch(r"[a-z0-9][a-z0-9.-]*", name):
                 return self.serve_file(PLANNER / name)
             return self.respond(404, {"error": "找不到檔案"})
         args = {k: v[0] for k, v in parse_qs(url.query).items()}

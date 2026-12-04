@@ -1,8 +1,9 @@
 const PREFIX = "ncu-study-planner-prototype-";
-const CACHE = PREFIX + "v151";
-const ASSETS = ["./", "./index.html", "./styles.css?v=151", "./setup.css?v=151", "./dashboard.css?v=151",
-  "./syllabus-integration.js?v=151", "./planner-api.js?v=151", "./planner-settings.js?v=151",
-  "./planner-views.js?v=151", "./planner-workflow.js?v=151", "./app.js?v=151", "./manifest.webmanifest",
+const CACHE = PREFIX + "v152";
+const ASSETS = ["./", "./index.html", "./styles.css?v=152", "./setup.css?v=152", "./dashboard.css?v=152",
+  "./syllabus-integration.js?v=152", "./planner-api.js?v=152", "./planner-settings.js?v=152",
+  "./setup/timetable.js?v=152",
+  "./planner-views.js?v=152", "./planner-workflow.js?v=152", "./app.js?v=152", "./manifest.webmanifest",
   "./red-bellied-squirrel.png", "./taiwan-blue-magpie-flight.png", "./sqedule-ink.png", "./sqedule-white.png",
   "/icon-192.png", "/icon-512.png",
   "./plus-jakarta-sans.woff", "./noto-sans-tc.woff"];

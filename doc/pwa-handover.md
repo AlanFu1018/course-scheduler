@@ -34,7 +34,7 @@ Android 安裝規劃器時應開啟 HTTPS 的 `/planner/`。規劃器的 manifes
 | `/api/v1/…`、`/review` | Node 轉送本機 Python，預設 `127.0.0.1:8765`；API 保留路徑與 query，`/review` 轉成 Python 的 `/`。見 `src/server.ts:114–116`、`src/syllabus-proxy.ts:13–30`、`syllabus_extracting/web.py:44–49,131–134`。 |
 | `/api/plans…` 等排程路由、`/` | Node 處理排程 API，根路徑目前提供 `viewer/` 開發檢視頁。見 `src/server.ts:25–38,118–129,295–324`。 |
 
-**每次改 PWA 資產都一起升版**。目前是 v151，URL 寫成 `?v=151`。同步更新 `index.html` 的 CSS／script、`app.js` 的 SW 註冊 URL，以及 `sw.js` 的 `CACHE` 和 `ASSETS` 所有帶版本 URL。新增檔案也要核對 Node 允許清單與離線清單。SW 安裝時預抓、立即接手，新版啟用只清同前綴舊 cache；白名單 GET 優先連網，網路失敗才讀快取，API 永遠走網路。見 `src/server.ts:39–46,105–110`、`sw.js:9–28`。
+**每次改 PWA 資產都一起升版**。目前是 v152，URL 寫成 `?v=152`。同步更新 `index.html` 的 CSS／script、`app.js` 的 SW 註冊 URL，以及 `sw.js` 的 `CACHE` 和 `ASSETS` 所有帶版本 URL。新增檔案也要核對 Node 允許清單與離線清單。SW 安裝時預抓、立即接手，新版啟用只清同前綴舊 cache；白名單 GET 優先連網，網路失敗才讀快取，API 永遠走網路。見 `src/server.ts:39–46,105–110`、`sw.js:9–28`。
 
 要強制看新版，在該來源的瀏覽器開發工具「應用程式」取消註冊 **`/planner/` 範圍**的 Service Worker，在 Cache Storage 刪除 `ncu-study-planner-prototype-` 前綴快取，回到連線中的 PWA 按 Ctrl+Shift+R。從 Network 核對 HTML 引用的版本，從 Service Workers 核對腳本版本。只清這個 SW 與快取即可保留 localStorage 的帳號入口及裝置偏好。依據見 `sw.js:1–17`、`app.js:156–181,2042–2046`、`syllabus-integration.js:3–14`。
 
@@ -42,10 +42,11 @@ Android 安裝規劃器時應開啟 HTTPS 的 `/planner/`。規劃器的 manifes
 
 | 檔案 | 接手時從哪裡改 |
 |---|---|
-| `index.html` | `zh-Hant`、初始桌機／手機模式、manifest、CSS、`#app`，依序 defer 載入課綱、API、設定、檢視、流程、主程式。這是共用作用域的普通 script。見 `index.html:2–21`。 |
-| `app.js` | 外框、兩種導覽、四步設定、選課與覆核、週表、課程詳情、表單與事件入口。主渲染和啟動分別在 `app.js:1403–1455,2050–2052`；各頁見 `app.js:218–279,300–349,680–713,887–924,956–1003`。 |
+| `index.html` | 設定語言、桌機／手機模式、manifest 與 CSS。各腳本透過 `defer` 依序載入，共用作用域；`setup/timetable.js` 在主程式 `app.js` 啟動前載入。 |
+| `app.js` | 外框、導覽、設定步驟、課綱覆核、週表及共用事件入口。課表格子的點擊交給 `openTimetableCell`，固定行程表單交給 `submitActivityForm`。 |
+| `setup/timetable.js` | 「建立你的課表」畫面、空堂選課、退選確認、時段衝突及固定行程編輯與儲存。行為驗證見 `frontend/test/semester.spec.js` 和 `frontend/test/setup-dialogs.spec.js`。此檔由 Node 與 Python 的 `/planner/setup/timetable.js` 路徑供應。 |
 | `planner-api.js` | `PlannerAPI.request/get/post` 做同源 JSON 傳輸、保留 HTTP 狀態；`analyzePlan` 保留生成 POST 並輪詢進度，也匯出為 `window.NCUAnalysisEngine`。見 `planner-api.js:2–43`。 |
-| `planner-settings.js` | 帳號／學期、續填位置、固定行程、半小時格線、時段序列化、只將本子頁編輯過的值疊回最新帳號。見 `planner-settings.js:82–144,147–203,299–389,392–475`。 |
+| `planner-settings.js` | 帳號／學期、續填位置、半小時可讀格線與時段序列化。`acceptUserState` 將帳號快照的課程及固定行程還原到課表。 |
 | `planner-views.js` | 將排程結果轉成今日、進度、時段／整項回報、短缺草稿、非常時期、歷史視窗；課名、狀態與產生文字在此轉為學生能讀的文案。見 `planner-views.js:1–48,80–116,126–200,202–269`。 |
 | `planner-workflow.js` | 計畫／草稿／歷史切換，回報與重讀，範圍判斷、逐科修正入口、啟動還原，及所有畫面共用的等待、鎖定、失敗回饋。見 `planner-workflow.js:1–109,126–225,230–363`。 |
 | `syllabus-integration.js` | `Syllabus` 管理目前帳號、封裝 Python API、把目錄列轉為課表班別、建立與更新覆核表單、產生來源連結，同條件查班合併進行中的請求。見 `syllabus-integration.js:1–70,94–129,143–211,239–258`。 |

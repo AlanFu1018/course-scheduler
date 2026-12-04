@@ -176,20 +176,6 @@ async function refreshReportedTask(id, block, submitted) {
   }
 }
 
-async function withdrawCourse(section) {
-  if (section?.course_key) {
-    acceptUserState(await Syllabus.updateState(data => {
-      const course = data.user_courses.find(c => c.course_key === section.course_key);
-      if (!course) throw new Error("找不到此帳號的課程。");
-      course.active = false;
-    }));
-    state.feedback = { trigger: "course_update", trigger_ref: section.course_key, reasons: ["已退選課程。"] };
-  }
-  if (section) removeSection(section.id);
-  state.activeCell = "";
-  render();
-}
-
 function courseProblems(key, warning = state.planningInput?.data_warnings?.skipped_courses?.find(c => c.course_key === key)) {
   const term = key.split("_")[0];
   return (warning?.reasons || []).map(reason => {

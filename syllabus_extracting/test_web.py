@@ -63,6 +63,7 @@ class LocalWebTests(unittest.TestCase):
         self.request("/planner", 302)
         self.assertIn(b"planner-api.js", self.request("/planner/", 200))
         self.assertIn(b"analyzePlan", self.request("/planner/planner-api.js", 200))
+        self.assertIn(b"function timetablePage(", self.request("/planner/setup/timetable.js", 200))
         self.assertIn("error", self.request("/planner/missing.js", 404))
 
     def test_default_parameters_and_failed_rule_put_are_persistent(self):

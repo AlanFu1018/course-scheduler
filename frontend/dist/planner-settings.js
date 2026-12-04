@@ -113,32 +113,6 @@ async function enterSetup(step, studyPage = 1) {
   window.scrollTo(0, 0);
 }
 
-function activityCell(activity) {
-  const day = DAY_SEQUENCE[activity.weekday % 7];
-  return day + "-" + PERIODS[activity.start_minutes / 60 - 8][0];
-}
-
-async function persistActivity(cell, title, endMinutes, originalCell = cell) {
-  const [day, period] = cell.split("-");
-  const start = (PERIODS.findIndex(([id]) => id === period) + 8) * 60;
-  const previous = state.userState.user.fixed_activities?.find(a => activityCell(a) === originalCell);
-  const snapshot = await Syllabus.updateState(({ user }) => {
-    const activities = user.fixed_activities || [];
-    const existing = activities.find(a => activityCell(a) === originalCell);
-    if (JSON.stringify(previous) !== JSON.stringify(existing)) throw new Error("這個行程已在其他裝置修改，請重新整理課表。");
-    user.original_weekly_slots ??= user.availability[0].weekly_slots;
-    user.fixed_activities = activities.filter(a => activityCell(a) !== originalCell);
-    const weekday = DAY_SEQUENCE.indexOf(day) || 7;
-    if (title && user.fixed_activities.some(a => a.weekday === weekday && a.start_minutes < endMinutes && start < a.end_minutes)) {
-      throw new Error("這段時間已有其他固定行程，請調整開始或結束時間。");
-    }
-    if (title) user.fixed_activities.push({ title, weekday, start_minutes: start, end_minutes: endMinutes });
-  });
-  acceptUserState(snapshot);
-  renderAtCurrentScroll();
-  app.querySelector('[data-cell="' + cell + '"]')?.focus({ preventScroll: true });
-}
-
 // A course awaiting syllabus corrections can be missing from planning-input after reload.
 async function loadMissingMeetings() {
   for (const section of selectedSections().filter(s => !s.meetings.length && s.course_key)) {
