@@ -67,7 +67,7 @@ jobs:
           docker compose stop app
           test "$("${request[@]}" -o /dev/null -w '%{http_code}' "$target/planner/")" = 401
           test "$("${request[@]}" -u planner:ci-test-password -o "$RUNNER_TEMP/outage.html" -w '%{http_code}' "$target/planner/")" = 503
-          grep -q '服務暫時無法使用' "$RUNNER_TEMP/outage.html"
+          grep -q '<h1 id="outage-title">暫時無法載入規劃器</h1>' "$RUNNER_TEMP/outage.html"
           git restore deploy/Caddyfile
       - name: Check public planner access and same-origin writes through the Funnel backend
         env:
@@ -88,18 +88,22 @@ jobs:
           docker compose stop app
           test "$(curl -sS -D "$RUNNER_TEMP/outage.headers" -o "$RUNNER_TEMP/outage.html" -w '%{http_code}' "$target/planner/")" = 503
           grep -qi '^Cache-Control: no-store' "$RUNNER_TEMP/outage.headers"
-          grep -q '服務暫時無法使用' "$RUNNER_TEMP/outage.html"
+          grep -q '<h1 id="outage-title">暫時無法載入規劃器</h1>' "$RUNNER_TEMP/outage.html"
+          for asset in sqedule-ink.png noto-sans-tc.woff; do
+            curl -fsS "$target/planner/$asset" | cmp "frontend/dist/$asset" -
+          done
           test "$(curl -sS -X PUT -o "$RUNNER_TEMP/outage.json" -w '%{http_code}' "$target/api/v1/planner-user-state")" = 503
           jq -e '.error | contains("Sqedule")' "$RUNNER_TEMP/outage.json"
           docker compose -f compose.yaml -f compose.funnel.yaml up -d --no-build --wait app
           curl -fsS "$target/planner/" | grep -q 'planner-api.js'
       - name: Package image and deployment files
         run: |
-          mkdir -p bundle/deploy
+          mkdir -p bundle/deploy bundle/frontend/dist
           docker save sqedule:vm | gzip -1 > bundle/sqedule.tar.gz
           cp compose*.yaml .env.example bundle/
           cp deploy/Caddyfile deploy/Caddyfile.funnel deploy/README.md bundle/deploy/
           cp -r deploy/outage bundle/deploy/
+          cp frontend/dist/{sqedule-ink.png,noto-sans-tc.woff,Noto-Sans-TC-LICENSE.txt} bundle/frontend/dist/
           tar -C bundle -cf sqedule-vm.tar .
       - uses: actions/upload-artifact@v4
         with:

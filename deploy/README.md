@@ -52,7 +52,7 @@ ssh -N -L 3300:127.0.0.1:3000 使用者@VM_IP
 
 ## 使用 Tailscale Funnel 對外提供 HTTPS
 
-維護時在專案目錄執行 `sudo docker compose stop app`。Caddy 會繼續向網頁訪客顯示 Sqedule 的「服務暫時無法使用」頁面，API 回傳 HTTP 503 和 JSON。用 `sudo docker compose start app` 恢復後，訪客可以按「重新載入」回到原頁。Funnel 更新腳本在建置期間也會保留 Caddy。若整台 VM、Funnel 或 Caddy 一起停止，首次造訪的瀏覽器便無法從此入口取得自訂頁。
+維護時在專案目錄執行 `sudo docker compose stop app`。Caddy 會繼續向網頁訪客顯示 Sqedule 的「暫時無法載入規劃器」頁面，API 回傳 HTTP 503 和 JSON。用 `sudo docker compose start app` 恢復後，訪客可以按「重新載入」回到原頁。Funnel 更新腳本在建置期間也會保留 Caddy。若整台 VM、Funnel 或 Caddy 一起停止，首次造訪的瀏覽器便無法從此入口取得自訂頁。
 
 這個模式使用 VM 的 `*.ts.net` 公開網址。訪客可直接開啟規劃器，各自使用 Sqedule 的帳號代碼。Tailscale 處理 TLS，VM 上的 `tailscaled` 再轉給 `127.0.0.1:8080` 的 Caddy。VM 的對外防火牆可以維持關閉 80、443、8080 和 3000。沿用既有的 `sqedule_planner_data` 資料卷。
 

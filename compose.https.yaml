@@ -16,6 +16,8 @@ services:
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ./deploy/outage:/etc/caddy/outage:ro
+      - ./frontend/dist/sqedule-ink.png:/srv/planner-brand/sqedule-ink.png:ro
+      - ./frontend/dist/noto-sans-tc.woff:/srv/planner-brand/noto-sans-tc.woff:ro
       - caddy_data:/data
       - caddy_config:/config
     logging:

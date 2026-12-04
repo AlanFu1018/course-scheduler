@@ -13,6 +13,8 @@ services:
     volumes:
       - ./deploy/Caddyfile.funnel:/etc/caddy/Caddyfile:ro
       - ./deploy/outage:/etc/caddy/outage:ro
+      - ./frontend/dist/sqedule-ink.png:/srv/planner-brand/sqedule-ink.png:ro
+      - ./frontend/dist/noto-sans-tc.woff:/srv/planner-brand/noto-sans-tc.woff:ro
     logging:
       driver: local
       options:

@@ -1,6 +1,18 @@
 handle_errors 502 503 504 {
 	header Cache-Control no-store
 	header Retry-After 30
+	@brand {
+		method GET HEAD
+		path /planner/sqedule-ink.png /planner/noto-sans-tc.woff
+	}
+	handle @brand {
+		header -Retry-After
+		uri strip_prefix /planner
+		root * /srv/planner-brand
+		file_server {
+			status 200
+		}
+	}
 	@api path /api /api/*
 	handle @api {
 		header Content-Type "application/json; charset=utf-8"
