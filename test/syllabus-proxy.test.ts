@@ -1,12 +1,34 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer, get } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { withLocalServer } from './local-server.ts';
+
+test('HTTPS deployments accept only the configured host and its exact browser origin', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'planner-https-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await withLocalServer(dir, { PLANNER_HTTPS_HOST: 'planner.example.org' }, async base => {
+    function status(host: string, origin?: string) {
+      return new Promise<number | undefined>((resolve, reject) => {
+        get(new URL('/api/source-info', base), { headers: { host, ...(origin && { origin }) } }, res => {
+          res.resume();
+          resolve(res.statusCode);
+        }).on('error', reject);
+      });
+    }
+    assert.equal(await status('planner.example.org', 'https://planner.example.org'), 200);
+    assert.equal(await status('planner.example.org'), 200);
+    assert.equal(await status('planner.example.org', 'http://planner.example.org'), 403);
+    assert.equal(await status('planner.example.org', 'https://other.example.org'), 403);
+    assert.equal(await status('other.example.org'), 403);
+    assert.equal(await status('localhost', 'https://planner.example.org'), 403);
+    assert.equal(await status('localhost', 'http://localhost'), 200);
+  });
+});
 
 test('Node checks the browser origin before streaming to the syllabus service', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'syllabus-proxy-'));

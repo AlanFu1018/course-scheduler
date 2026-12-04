@@ -1,0 +1,8 @@
+{$SITE_DOMAIN} {
+	basic_auth {
+		planner {$SITE_PASSWORD_HASH}
+	}
+	reverse_proxy app:3000 {
+		header_up -Authorization
+	}
+}

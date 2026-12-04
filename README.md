@@ -1,5 +1,7 @@
 # 學習規劃模組
 
+1 GB Linux VM 可直接載入 GitHub Actions 建好的映像，使用 Docker Compose 啟動。DNS 申請前可用 SSH 通道，之後再啟用 HTTPS。見 [Linux VM 部署](deploy/README.md)。
+
 ## 快速開始
 
 需要 Node.js 24 以上及 Python 3.10 以上。從專案根目錄操作。

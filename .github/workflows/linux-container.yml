@@ -1,0 +1,67 @@
+name: Linux container
+on:
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - compose*.yaml
+      - deploy/**
+      - .github/workflows/linux-container.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start with the VM memory limit
+        run: |
+          docker compose build app
+          docker compose up -d --no-build --wait
+          docker stats --no-stream --format '{{.Name}}  {{.MemUsage}}'
+          curl -fsS http://127.0.0.1:3000/planner/ | grep -q 'planner-api.js'
+          docker compose exec -T app /opt/python/bin/python -c 'from groq import Groq; import sqlite3'
+      - name: Check persistent data after container replacement
+        run: |
+          curl -fsS -X PUT -H 'Content-Type: application/json' -d '{"user_id":"vm-smoke","settings":{}}' http://127.0.0.1:3000/api/v1/planner-user-state | jq -e '.state.user.user_id == "vm-smoke"'
+          docker compose exec -T app test -s /data/.planning-checkpoints.sqlite
+          docker compose up -d --no-build --force-recreate --wait
+          curl -fsS 'http://127.0.0.1:3000/api/v1/user-state?user_id=vm-smoke' | jq -e '.exists == true'
+      - name: Exercise HTTPS, authentication and same-origin writes with a local test certificate
+        env:
+          SITE_DOMAIN: planner.test
+        run: |
+          export SITE_PASSWORD_HASH="$(docker run --rm caddy:2-alpine caddy hash-password --plaintext ci-test-password)"
+          # A private test CA lets this runner exercise HTTPS before DNS is configured.
+          sed -i '1a\    tls internal' deploy/Caddyfile
+          docker compose -f compose.yaml -f compose.https.yaml up -d --no-build --wait
+          target="https://planner.test"
+          request=(curl --noproxy '*' --resolve planner.test:443:127.0.0.1 -ksS)
+          code=$("${request[@]}" --retry 8 --retry-all-errors --retry-delay 1 -o /dev/null -w '%{http_code}' "$target/planner/")
+          test "$code" = 401
+          "${request[@]}" -fu planner:ci-test-password "$target/planner/" | grep -q 'planner-api.js'
+          "${request[@]}" -fu planner:ci-test-password -X PUT -H "Origin: $target" -H 'Content-Type: application/json' -d '{"user_id":"vm-https","settings":{}}' "$target/api/v1/planner-user-state" | jq -e '.state.user.user_id == "vm-https"'
+          test "$("${request[@]}" -u planner:ci-test-password -H 'Origin: https://other.test' -o /dev/null -w '%{http_code}' "$target/api/source-info")" = 403
+          git restore deploy/Caddyfile
+      - name: Package image and deployment files
+        run: |
+          mkdir -p bundle/deploy
+          docker save sqedule:vm | gzip -1 > bundle/sqedule.tar.gz
+          cp compose*.yaml .env.example bundle/
+          cp deploy/Caddyfile deploy/README.md bundle/deploy/
+          tar -C bundle -cf sqedule-vm.tar .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sqedule-linux-${{ runner.arch }}-${{ github.sha }}
+          path: sqedule-vm.tar
+          compression-level: 0
+          retention-days: 14

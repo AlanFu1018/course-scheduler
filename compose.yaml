@@ -1,0 +1,25 @@
+name: sqedule
+services:
+  app:
+    image: sqedule:vm
+    build: .
+    init: true
+    restart: unless-stopped
+    mem_limit: 512m
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      PLANNER_LLM: ${PLANNER_LLM:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      GROQ_MODEL: ${GROQ_MODEL:-}
+    volumes:
+      - planner_data:/data
+    logging:
+      driver: local
+      options:
+        max-size: "5m"
+        max-file: "2"
+volumes:
+  planner_data:

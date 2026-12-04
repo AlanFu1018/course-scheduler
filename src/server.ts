@@ -77,6 +77,7 @@ export function createPlanningServer(source: PlanningSource, checkpoints: Databa
   const syllabusService = options.syllabusService ?? new URL(process.env.SYLLABUS_SERVICE_URL ||
     `http://127.0.0.1:${process.env.NCU_PLANNER_PORT || 8765}`);
   const history = planHistory(checkpoints);
+  const httpsHost = process.env.PLANNER_HTTPS_HOST?.toLowerCase();
 
   const now = options.now ?? (() => new Date());
   const feedback = feedbackRoutes(checkpoints, history, source, options.legacyDb, now);
@@ -100,10 +101,11 @@ export function createPlanningServer(source: PlanningSource, checkpoints: Databa
   }
 
   return createServer(async (request, response) => {
-    const host = request.headers.host ?? '';
-    if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host)
-      || (request.headers.origin !== undefined && request.headers.origin !== `http://${host}`)) {
-      json(response, 403, { error: '只接受本機同源請求。' });
+    const host = request.headers.host?.toLowerCase() ?? '';
+    const origin = host && host === httpsHost ? `https://${host}`
+      : /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) ? `http://${host}` : null;
+    if (!origin || (request.headers.origin !== undefined && request.headers.origin !== origin)) {
+      json(response, 403, { error: '只接受允許的同源請求。' });
       return;
     }
     const path = request.url?.split('?')[0] ?? '';
@@ -386,8 +388,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   checkpoints.exec('PRAGMA busy_timeout = 5000');
   const server = createPlanningServer(source, checkpoints, { planner, legacyDb: !syllabusPath && db ? db : undefined });
   const port = Number(process.env.PORT ?? 3000);
-  server.listen(port, '127.0.0.1', () => {
-    console.log(`http://127.0.0.1:${(server.address() as { port: number }).port}/`);
+  const bindAddress = process.env.PLANNER_BIND_ADDRESS || '127.0.0.1';
+  server.listen(port, bindAddress, () => {
+    console.log(`http://${bindAddress}:${(server.address() as { port: number }).port}/`);
     console.info('排程模型順序：' + planner.description);
   });
   server.on('close', () => { db?.close(); checkpoints.close(); });

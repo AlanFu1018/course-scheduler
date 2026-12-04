@@ -22,6 +22,7 @@ PWA 的檔案分工、兩種回報 payload、資產快取版本與驗證指令�
 
 | 文件 | 用途 |
 |---|---|
+| [Linux VM 部署](deploy/README.md) | 建置與驗證 Linux 容器、1 GB VM、SQLite 保存、網域與 HTTPS 入口 |
 | [README.md](README.md) | 啟動、設定與本機操作流程 |
 | [doc/design.md](doc/design.md) | 資料流、排程規則與設計原因 |
 | [doc/architecture.md](doc/architecture.md) | 模組互動與資料庫關係圖（Mermaid，標出檔案與函式） |
@@ -77,7 +78,7 @@ PWA 的檔案分工、兩種回報 payload、資產快取版本與驗證指令�
 
 | 離線測試（根目錄執行） | 2026-12-04 實跑結果 |
 |---|---|
-| `npm test`（PowerShell 可用 `npm.cmd test`） | 128 項通過，0 項跳過，逐檔執行 |
+| `npm test`（PowerShell 可用 `npm.cmd test`） | 129 項通過，含 VM 網域與 HTTPS Origin 驗證 |
 | `npm run test:e2e` | 27 項通過，單一 headless Edge、兩種視窗尺寸、離線模型 |
 | `python -m unittest discover -s syllabus_extracting -p 'test_*.py'` | 81 項通過 |
 
