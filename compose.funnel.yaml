@@ -1,0 +1,24 @@
+services:
+  app:
+    environment:
+      PLANNER_HTTPS_HOST: ${SITE_DOMAIN:?Set the Funnel hostname and optional port in .env}
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    mem_limit: 96m
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      CADDY_ADDRESS: ":8080"
+      SITE_DOMAIN: ${SITE_DOMAIN:?Set the Funnel hostname and optional port in .env}
+      SITE_PASSWORD_HASH: ${SITE_PASSWORD_HASH:?Set SITE_PASSWORD_HASH in .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+    logging:
+      driver: local
+      options:
+        max-size: "5m"
+        max-file: "2"

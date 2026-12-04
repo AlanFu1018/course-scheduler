@@ -52,6 +52,17 @@ jobs:
           "${request[@]}" -fu planner:ci-test-password -X PUT -H "Origin: $target" -H 'Content-Type: application/json' -d '{"user_id":"vm-https","settings":{}}' "$target/api/v1/planner-user-state" | jq -e '.state.user.user_id == "vm-https"'
           test "$("${request[@]}" -u planner:ci-test-password -H 'Origin: https://other.test' -o /dev/null -w '%{http_code}' "$target/api/source-info")" = 403
           git restore deploy/Caddyfile
+      - name: Check the authenticated backend used by Tailscale Funnel
+        env:
+          SITE_DOMAIN: planner.example.ts.net:8443
+        run: |
+          export SITE_PASSWORD_HASH="$(docker run --rm caddy:2-alpine caddy hash-password --plaintext ci-test-password)"
+          docker compose -f compose.yaml -f compose.funnel.yaml up -d --no-build --wait
+          test "$(docker compose -f compose.yaml -f compose.funnel.yaml port caddy 8080)" = "127.0.0.1:8080"
+          target=http://127.0.0.1:8080
+          test "$(curl -sS --retry 8 --retry-all-errors --retry-delay 1 -o /dev/null -w '%{http_code}' "$target/planner/")" = 401
+          curl -fsS -u planner:ci-test-password -H "Origin: https://$SITE_DOMAIN" -H 'Content-Type: application/json' -X PUT -d '{"user_id":"vm-funnel","settings":{}}' "$target/api/v1/planner-user-state" | jq -e '.state.user.user_id == "vm-funnel"'
+          test "$(curl -s -u planner:ci-test-password -H 'Origin: https://other.test' -o /dev/null -w '%{http_code}' "$target/api/source-info")" = 403
       - name: Package image and deployment files
         run: |
           mkdir -p bundle/deploy

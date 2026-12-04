@@ -1,6 +1,6 @@
 # 學習規劃模組
 
-1 GB Linux VM 可直接載入 GitHub Actions 建好的映像，使用 Docker Compose 啟動。DNS 申請前可用 SSH 通道，之後再啟用 HTTPS。見 [Linux VM 部署](deploy/README.md)。
+1 GB Linux VM 可直接載入 GitHub Actions 建好的映像，使用 Docker Compose 啟動。可透過 SSH 通道測試，或使用 Tailscale Funnel 的 `.ts.net` 網址對外提供 HTTPS。見 [Linux VM 部署](deploy/README.md)。
 
 ## 快速開始
 

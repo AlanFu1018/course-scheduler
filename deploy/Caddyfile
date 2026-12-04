@@ -1,8 +1,9 @@
-{$SITE_DOMAIN} {
+{$CADDY_ADDRESS} {
 	basic_auth {
 		planner {$SITE_PASSWORD_HASH}
 	}
 	reverse_proxy app:3000 {
+		header_up Host {$SITE_DOMAIN}
 		header_up -Authorization
 	}
 }

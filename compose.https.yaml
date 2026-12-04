@@ -13,6 +13,7 @@ services:
       - "80:80"
       - "443:443"
     environment:
+      CADDY_ADDRESS: ${SITE_DOMAIN:?Set SITE_DOMAIN in .env}
       SITE_DOMAIN: ${SITE_DOMAIN:?Set SITE_DOMAIN in .env}
       SITE_PASSWORD_HASH: ${SITE_PASSWORD_HASH:?Set SITE_PASSWORD_HASH in .env}
     volumes:

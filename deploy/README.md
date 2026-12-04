@@ -36,7 +36,32 @@ curl -fsS http://127.0.0.1:3000/review >/dev/null
 ssh -N -L 3300:127.0.0.1:3000 使用者@VM_IP
 ```
 
-## DNS 生效後
+## 使用 Tailscale Funnel 對外提供 HTTPS
+
+這個模式使用 VM 的 `*.ts.net` 網址。訪客到 Funnel 的連線由 Tailscale 處理 TLS，VM 上的 `tailscaled` 再轉給 `127.0.0.1:8080` 的 Caddy 驗證登入。VM 的對外防火牆可以維持關閉 80、443、8080 和 3000。沿用既有的 `sqedule_planner_data` 資料卷。
+
+1. 在 VM 安裝並登入目前版本的 Tailscale，在 tailnet 啟用 MagicDNS、HTTPS 憑證及該節點的 Funnel 權限。執行 `tailscale status --json`，找到 `Self.DNSName`，複製時去掉結尾的點。Funnel 公開埠可選 443、8443 或 10000。下例使用 443。[Funnel 官方設定](https://tailscale.com/docs/features/tailscale-funnel)
+2. 在 VM 執行 `docker run --rm -it caddy:2-alpine caddy hash-password` 產生登入密碼雜湊，將以下兩行填入部署目錄的 `.env`。
+
+```dotenv
+SITE_DOMAIN=你的機器名稱.你的尾網名稱.ts.net
+SITE_PASSWORD_HASH='貼上完整 bcrypt 雜湊'
+```
+
+3. 在同一目錄啟動服務，確認本機的登入入口回傳 `401`，再開啟 Funnel。
+
+```sh
+docker compose -f compose.yaml -f compose.funnel.yaml up -d --no-build --wait
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/planner/
+sudo tailscale funnel --bg --https=443 http://127.0.0.1:8080
+tailscale funnel status
+```
+
+開啟指令列印出的 HTTPS 網址並加上 `/planner/`。網站登入名稱為 `planner`。訪客從網際網路也能到達這個登入畫面。共用密碼只提供給信任的成員。轉送目標請維持 8080，3000 是給本機直接測試的應用入口。
+
+若選 8443 或 10000，將 `--https=443` 換成該埠，並在 `.env` 的 `SITE_DOMAIN` 加上相同埠號，例如 `sqedule.example.ts.net:8443`，再重跑 Compose。停止本例的對外入口可執行 `sudo tailscale funnel --bg --https=443 off`。[Funnel CLI](https://tailscale.com/docs/reference/tailscale-cli/funnel)
+
+## 使用自有網域直接提供 HTTPS
 
 1. 將網域的 A 記錄指向 VM 公開 IPv4；有可用 IPv6 才加 AAAA。在雲端防火牆與主機防火牆放行 TCP 80 和 443。
 2. 在 VM 執行 `docker run --rm -it caddy:2-alpine caddy hash-password`，依提示輸入你要給團隊使用的密碼。把輸出的完整雜湊放入 `.env`，保留單引號，讓 Compose 正確讀入其中的美元符號。
