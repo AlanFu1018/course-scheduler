@@ -1,0 +1,23 @@
+handle_errors 502 503 504 {
+	header Cache-Control no-store
+	header Retry-After 30
+	@api path /api /api/*
+	handle @api {
+		header Content-Type "application/json; charset=utf-8"
+		respond `{"error":"Sqedule 暫時無法連線，請稍後再試。"}` 503
+	}
+	@page {
+		method GET HEAD
+		path / /index.html /planner /planner/ /planner/index.html /review
+	}
+	handle @page {
+		root * /etc/caddy/outage
+		rewrite * /unavailable.html
+		file_server {
+			status 503
+		}
+	}
+	handle {
+		respond "Service unavailable" 503
+	}
+}

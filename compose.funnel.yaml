@@ -6,15 +6,13 @@ services:
     image: caddy:2-alpine
     restart: unless-stopped
     mem_limit: 96m
-    depends_on:
-      app:
-        condition: service_healthy
     ports:
       - "127.0.0.1:8080:8080"
     environment:
       SITE_DOMAIN: ${SITE_DOMAIN:?Set the Funnel hostname and optional port in .env}
     volumes:
       - ./deploy/Caddyfile.funnel:/etc/caddy/Caddyfile:ro
+      - ./deploy/outage:/etc/caddy/outage:ro
     logging:
       driver: local
       options:

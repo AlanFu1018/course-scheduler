@@ -6,4 +6,5 @@
 		header_up Host {$SITE_DOMAIN}
 		header_up -Authorization
 	}
+	import /etc/caddy/outage/handle.caddy
 }

@@ -62,30 +62,27 @@ if ! "${engine[@]}" buildx inspect "$builder" >/dev/null 2>&1; then
 fi
 
 previous_image=$("${engine[@]}" image inspect --format '{{.Id}}' sqedule:vm 2>/dev/null || true)
-running=$("${compose[@]}" ps --status running --services)
-previous_services=()
-while IFS= read -r service; do
-  if [[ $service == app || ( $mode == funnel && $service == caddy ) ]]; then
-    previous_services+=("$service")
-  fi
-done <<< "$running"
+running_app=$("${compose[@]}" ps --status running -q app)
+if [[ $mode == funnel ]]; then
+  "${compose[@]}" up -d --no-deps caddy
+fi
 
 restore_on_failure() {
   local code=$?
   trap - EXIT INT TERM
   set +e
   "${engine[@]}" buildx stop "$builder" >/dev/null 2>&1
-  if (( ${#previous_services[@]} )); then
+  if [[ -n $running_app ]]; then
     echo "安裝中斷，正在重新啟動原本運行的服務。" >&2
     if [[ -n $previous_image ]]; then "${engine[@]}" tag "$previous_image" sqedule:vm; fi
-    "${compose[@]}" up -d --no-build --pull never --wait "${previous_services[@]}"
+    "${compose[@]}" up -d --no-build --pull never --wait app
   fi
   exit "$code"
 }
 trap restore_on_failure EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-if (( ${#previous_services[@]} )); then "${compose[@]}" stop "${previous_services[@]}"; fi
+if [[ -n $running_app ]]; then "${compose[@]}" stop app; fi
 echo "開始單工建置 sqedule:vm（BuildKit 記憶體上限 384 MiB）。"
 "${engine[@]}" buildx build --builder "$builder" --load --tag sqedule:vm .
 "${engine[@]}" buildx stop "$builder"

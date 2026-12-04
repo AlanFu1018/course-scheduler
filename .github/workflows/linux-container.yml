@@ -64,6 +64,10 @@ jobs:
           "${request[@]}" -fu planner:ci-test-password "$target/planner/" | grep -q 'planner-api.js'
           "${request[@]}" -fu planner:ci-test-password -X PUT -H "Origin: $target" -H 'Content-Type: application/json' -d '{"user_id":"vm-https","settings":{}}' "$target/api/v1/planner-user-state" | jq -e '.state.user.user_id == "vm-https"'
           test "$("${request[@]}" -u planner:ci-test-password -H 'Origin: https://other.test' -o /dev/null -w '%{http_code}' "$target/api/source-info")" = 403
+          docker compose stop app
+          test "$("${request[@]}" -o /dev/null -w '%{http_code}' "$target/planner/")" = 401
+          test "$("${request[@]}" -u planner:ci-test-password -o "$RUNNER_TEMP/outage.html" -w '%{http_code}' "$target/planner/")" = 503
+          grep -q '服務暫時無法使用' "$RUNNER_TEMP/outage.html"
           git restore deploy/Caddyfile
       - name: Check public planner access and same-origin writes through the Funnel backend
         env:
@@ -81,12 +85,21 @@ jobs:
           curl -fsS --retry 8 --retry-all-errors --retry-delay 1 "$target/planner/" | grep -q 'planner-api.js'
           curl -fsS -H "Origin: https://$SITE_DOMAIN" -H 'Content-Type: application/json' -X PUT -d '{"user_id":"vm-funnel","settings":{}}' "$target/api/v1/planner-user-state" | jq -e '.state.user.user_id == "vm-funnel"'
           test "$(curl -s -H 'Origin: https://other.test' -o /dev/null -w '%{http_code}' "$target/api/source-info")" = 403
+          docker compose stop app
+          test "$(curl -sS -D "$RUNNER_TEMP/outage.headers" -o "$RUNNER_TEMP/outage.html" -w '%{http_code}' "$target/planner/")" = 503
+          grep -qi '^Cache-Control: no-store' "$RUNNER_TEMP/outage.headers"
+          grep -q '服務暫時無法使用' "$RUNNER_TEMP/outage.html"
+          test "$(curl -sS -X PUT -o "$RUNNER_TEMP/outage.json" -w '%{http_code}' "$target/api/v1/planner-user-state")" = 503
+          jq -e '.error | contains("Sqedule")' "$RUNNER_TEMP/outage.json"
+          docker compose -f compose.yaml -f compose.funnel.yaml up -d --no-build --wait app
+          curl -fsS "$target/planner/" | grep -q 'planner-api.js'
       - name: Package image and deployment files
         run: |
           mkdir -p bundle/deploy
           docker save sqedule:vm | gzip -1 > bundle/sqedule.tar.gz
           cp compose*.yaml .env.example bundle/
           cp deploy/Caddyfile deploy/Caddyfile.funnel deploy/README.md bundle/deploy/
+          cp -r deploy/outage bundle/deploy/
           tar -C bundle -cf sqedule-vm.tar .
       - uses: actions/upload-artifact@v4
         with:

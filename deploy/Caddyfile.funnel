@@ -2,4 +2,5 @@
 	reverse_proxy app:3000 {
 		header_up Host {$SITE_DOMAIN}
 	}
+	import /etc/caddy/outage/handle.caddy
 }

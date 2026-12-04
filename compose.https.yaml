@@ -6,9 +6,6 @@ services:
     image: caddy:2-alpine
     restart: unless-stopped
     mem_limit: 96m
-    depends_on:
-      app:
-        condition: service_healthy
     ports:
       - "80:80"
       - "443:443"
@@ -18,6 +15,7 @@ services:
       SITE_PASSWORD_HASH: ${SITE_PASSWORD_HASH:?Set SITE_PASSWORD_HASH in .env}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/outage:/etc/caddy/outage:ro
       - caddy_data:/data
       - caddy_config:/config
     logging:
