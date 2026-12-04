@@ -1981,7 +1981,7 @@ document.addEventListener("keydown", (event) => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=152", { updateViaCache: "none" })
+    navigator.serviceWorker.register("./sw.js?v=153", { updateViaCache: "none" })
       .then(registration => registration.update())
       .catch(() => {});
   });

@@ -30,11 +30,12 @@ test('the installed service worker keeps foreign caches and bypasses both API na
       const url = new URL(icon.src, manifestURL).href;
       const blob = await (await fetch(url)).blob();
       const bitmap = await createImageBitmap(blob);
-      return { url, type: blob.type, declared: icon.sizes, decoded: bitmap.width + 'x' + bitmap.height };
+      return { url, purpose: icon.purpose, type: blob.type, declared: icon.sizes, decoded: bitmap.width + 'x' + bitmap.height };
     }));
   });
-  assert.deepEqual(appIcons.map(({type, declared, decoded}) => [type, declared, decoded]), [
-    ['image/png', '192x192', '192x192'], ['image/png', '512x512', '512x512'],
+  assert.deepEqual(appIcons.map(({purpose, type, declared, decoded}) => [purpose, type, declared, decoded]), [
+    ['any', 'image/png', '192x192', '192x192'], ['any', 'image/png', '512x512', '512x512'],
+    ['maskable', 'image/png', '192x192', '192x192'], ['maskable', 'image/png', '512x512', '512x512'],
   ]);
   const before = await page.evaluate(async id => {
     const get = path => fetch('/api/' + path + '?user_id=' + id).then(r => r.json());
@@ -62,7 +63,7 @@ test('the installed service worker keeps foreign caches and bypasses both API na
   assert.equal(cached.minutes, 5);
   assert.equal(cached.planId, plan.schedule.plan_id);
   const iconURLs = appIcons.map(icon => icon.url);
-  assert.ok(cached.urls.every(url => (new URL(url).pathname.startsWith('/planner/') || iconURLs.includes(url)) && !url.includes('unlisted')));
+  assert.ok(cached.urls.every(url => new URL(url).pathname.startsWith('/planner/') && !url.includes('unlisted')));
   const assets = await page.locator('script[src],link[href]').evaluateAll(nodes => nodes.map(n => n.src || n.href));
   for (const url of [...assets, ...iconURLs]) assert.ok(cached.urls.includes(url), url);
   await context.setOffline(true);

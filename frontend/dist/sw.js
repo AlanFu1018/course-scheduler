@@ -1,11 +1,12 @@
 const PREFIX = "ncu-study-planner-prototype-";
-const CACHE = PREFIX + "v152";
-const ASSETS = ["./", "./index.html", "./styles.css?v=152", "./setup.css?v=152", "./dashboard.css?v=152",
-  "./syllabus-integration.js?v=152", "./planner-api.js?v=152", "./planner-settings.js?v=152",
-  "./setup/timetable.js?v=152",
-  "./planner-views.js?v=152", "./planner-workflow.js?v=152", "./app.js?v=152", "./manifest.webmanifest",
+const CACHE = PREFIX + "v153";
+const ASSETS = ["./", "./index.html", "./styles.css?v=153", "./setup.css?v=153", "./dashboard.css?v=153",
+  "./syllabus-integration.js?v=153", "./planner-api.js?v=153", "./planner-settings.js?v=153",
+  "./setup/timetable.js?v=153",
+  "./planner-views.js?v=153", "./planner-workflow.js?v=153", "./app.js?v=153", "./manifest.webmanifest",
   "./red-bellied-squirrel.png", "./taiwan-blue-magpie-flight.png", "./sqedule-ink.png", "./sqedule-white.png",
-  "/icon-192.png", "/icon-512.png",
+  "./icons/icon-192.png", "./icons/icon-512.png", "./icons/icon-maskable-192.png", "./icons/icon-maskable-512.png",
+  "./icons/apple-touch-icon.png", "./icons/favicon.ico", "./icons/favicon-16.png", "./icons/favicon-32.png",
   "./plus-jakarta-sans.woff", "./noto-sans-tc.woff"];
 const allowed = new Set(ASSETS.map(path => new URL(path, self.registration.scope).href));
 

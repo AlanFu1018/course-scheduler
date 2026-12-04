@@ -43,7 +43,10 @@ const plannerAssets = new Map<string, string>([
   ...['plus-jakarta-sans', 'noto-sans-tc'].map((name): [string, string] => [name + '.woff', 'font/woff']),
   ...['app', 'planner-api', 'planner-settings', 'planner-views', 'planner-workflow', 'setup/timetable', 'syllabus-integration', 'sw']
     .map((name): [string, string] => [name + '.js', 'text/javascript; charset=utf-8']),
-  ...['sqedule-ink', 'sqedule-white', 'red-bellied-squirrel', 'squirrel-pinecone', 'taiwan-blue-magpie', 'taiwan-blue-magpie-flight']
+  ['icons/favicon.ico', 'image/x-icon'],
+  ...['sqedule-ink', 'sqedule-white', 'red-bellied-squirrel', 'squirrel-pinecone', 'taiwan-blue-magpie', 'taiwan-blue-magpie-flight',
+    'icons/icon-192', 'icons/icon-512', 'icons/icon-maskable-192', 'icons/icon-maskable-512',
+    'icons/apple-touch-icon', 'icons/favicon-16', 'icons/favicon-32']
     .map((name): [string, string] => [name + '.png', 'image/png']),
 ]);
 

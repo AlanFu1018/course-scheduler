@@ -9,6 +9,7 @@
 !frontend/
 !frontend/dist/
 !frontend/dist/*
+!frontend/dist/icons/*
 !frontend/dist/setup/timetable.js
 !syllabus_extracting/
 !syllabus_extracting/web.py

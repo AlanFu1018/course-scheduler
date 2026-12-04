@@ -30,6 +30,9 @@ jobs:
           test "$(docker inspect -f '{{.HostConfig.Memory}} {{.State.Running}}' buildx_buildkit_sqedule-vm-1gb0)" = '402653184 false'
           docker stats --no-stream --format '{{.Name}}  {{.MemUsage}}'
           curl -fsS http://127.0.0.1:3000/planner/ | grep -q 'planner-api.js'
+          for icon in frontend/dist/icons/*; do
+            curl -fsS "http://127.0.0.1:3000/planner/icons/${icon##*/}" | cmp "$icon" -
+          done
           docker compose exec -T app /opt/python/bin/python -c 'from groq import Groq; import sqlite3'
       - name: Check persistent data after container replacement
         run: |
