@@ -32,7 +32,7 @@
 | `/api/v1/…`、`/review` | Node 轉送本機 Python，預設 `127.0.0.1:8765`；API 保留路徑與 query，`/review` 轉成 Python 的 `/`。見 `src/server.ts:114–116`、`src/syllabus-proxy.ts:13–30`、`syllabus_extracting/web.py:44–49,131–134`。 |
 | `/api/plans…` 等排程路由、`/` | Node 處理排程 API，根路徑目前提供 `viewer/` 開發檢視頁。見 `src/server.ts:25–38,118–129,295–324`。 |
 
-**每次改 PWA 資產都一起升版**。目前是 v148，URL 寫成 `?v=148`。同步更新 `index.html` 的 CSS／script、`app.js` 的 SW 註冊 URL，以及 `sw.js` 的 `CACHE` 和 `ASSETS` 所有帶版本 URL。新增檔案也要核對 Node 允許清單與離線清單。SW 安裝時預抓、立即接手，新版啟用只清同前綴舊 cache；白名單 GET 優先連網，網路失敗才讀快取，API 永遠走網路。見 `src/server.ts:39–46,105–110`、`sw.js:9–28`。
+**每次改 PWA 資產都一起升版**。目前是 v149，URL 寫成 `?v=149`。同步更新 `index.html` 的 CSS／script、`app.js` 的 SW 註冊 URL，以及 `sw.js` 的 `CACHE` 和 `ASSETS` 所有帶版本 URL。新增檔案也要核對 Node 允許清單與離線清單。SW 安裝時預抓、立即接手，新版啟用只清同前綴舊 cache；白名單 GET 優先連網，網路失敗才讀快取，API 永遠走網路。見 `src/server.ts:39–46,105–110`、`sw.js:9–28`。
 
 要強制看新版，在該來源的瀏覽器開發工具「應用程式」取消註冊 **`/planner/` 範圍**的 Service Worker，在 Cache Storage 刪除 `ncu-study-planner-prototype-` 前綴快取，回到連線中的 PWA 按 Ctrl+Shift+R。從 Network 核對 HTML 引用的版本，從 Service Workers 核對腳本版本。只清這個 SW 與快取即可保留 localStorage 的帳號入口及裝置偏好。依據見 `sw.js:1–17`、`app.js:156–181,2042–2046`、`syllabus-integration.js:3–14`。
 
@@ -121,6 +121,7 @@
 
 ## 5. 要保留的設計規則
 
+- 「建立你的課表」依格子內容決定操作。點空格開啟選課，點已選課程的任一節開啟退選確認，點固定行程則編輯行程。退選沿用帳號的 `active` 欄位，寫入成功後才釋放該班別的所有格子。
 - 自訂選單共用 openSelectMenu，依可見空間向下或向上浮出，長清單在選單內捲動。捲軸配色集中在 styles.css，觸控保留系統寬度，高對比模式使用系統色。
 - **沿用 Sqedule 原稿。** 共用外框與元件樣式依 `styles.css`、`setup.css`、`dashboard.css` 的載入順序套用。主色深綠，桌面側欄，手機綠色標頭與底部導覽；「網頁版／手機版」由視窗大小自動切換。週計畫的時間欄、任務色塊與獎牌圖案分別按原稿對齊。
 - **每頁一個主要動作。** `.btn.primary` 留給下一步或當下可完成的一件事；`.btn.secondary` 用於修改／返回，`.btn.ghost` 用於關閉或短操作，確認退選用 `.btn.danger`。今日首屏先給下一段，管理工具放計畫面板，單科操作放該科任務區。畫面用課名班別、時段、中文狀態；任務鍵、課程鍵、UUID 放在資料屬性，生成的文字也要走 `studentPlanText`。見 `styles.css:187–220`、`planner-views.js:1–3,32–46,202–229,245–257`、`app.js:1099–1104`、`frontend/test/wp3.spec.js:12–13,100–102`。

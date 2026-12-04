@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
 import { action, browserCase, fillProfile, sizes } from './browser.mjs';
-import { A, scope } from '../../test/support/release.mjs';
+import { A, B, scope } from '../../test/support/release.mjs';
 
 for (const size of sizes) test('semester registration prepares a previously saved course at ' + size.width, async t => {
   const r = await browserCase(t, size);
@@ -67,6 +68,10 @@ for (const size of sizes) test('semester registration prepares a previously save
   const input = await r.get('planning-input');
   assert.deepEqual(input.courses.map(c => c.course_key), [A]);
   assert.deepEqual(input.data_warnings.skipped_courses, []);
+  // Reopen the saved syllabus through the picker after releasing its timetable slot.
+  await page.locator('[data-cell="wed-3"]').click();
+  await action(page, 'confirm-withdraw').click();
+  await page.locator('[data-cell="wed-3"] .cell-add').waitFor();
   await openCourse();
   const dialog = page.getByRole('dialog');
   await dialog.getByText('已可排程', { exact: true }).waitFor();
@@ -78,4 +83,61 @@ for (const size of sizes) test('semester registration prepares a previously save
   assert.equal(await week.getByLabel('開始日期').inputValue(), scope.from);
   assert.equal(await week.getByLabel('結束日期').inputValue(), '2026-09-13');
   await week.getByText('依開學日推估，可修改').first().waitFor();
+});
+
+for (const size of sizes) test('withdraw a multi-session course before replacing it in the timetable at ' + size.width, async t => {
+  const r = await browserCase(t, size);
+  // Give A a Friday meeting in B's slot, keeping both real catalog and enrollment APIs in the test.
+  const fixture = new DatabaseSync(r.sourcePath);
+  try {
+    const rows = JSON.parse(fixture.prepare("SELECT data_json FROM semester_catalogs WHERE semester='1151'").get().data_json);
+    const original = rows.find(row => row.serial_no === '52015');
+    const replacement = rows.find(row => row.serial_no === '52016');
+    original.sessions.push(...replacement.sessions);
+    original.sessions_raw += ', ' + replacement.sessions_raw;
+    fixture.prepare("UPDATE semester_catalogs SET data_json=? WHERE semester='1151'").run(JSON.stringify(rows));
+  } finally { fixture.close(); }
+
+  const { page } = r;
+  await r.open();
+  await fillProfile(page);
+  await page.locator('#semester-start').fill(scope.from);
+  await action(page, 'profile-next').click();
+  const wed = page.locator('[data-cell="wed-3"]');
+  const fri = page.locator('[data-cell="fri-3"]');
+  const dialog = page.getByRole('dialog');
+  const chooseCourse = async serial => {
+    await dialog.locator('[data-course-id="ncu-1151-' + serial + '"]').click();
+    await action(page, 'save-syllabus-review').click();
+    await dialog.waitFor({state:'hidden'});
+  };
+  await wed.click();
+  await chooseCourse('52015');
+  const catalogRequests = () => r.requests.filter(request => new URL(request.url()).pathname === '/api/v1/courses/by-slot').length;
+  const before = catalogRequests();
+  await fri.click();
+  await dialog.getByRole('heading', {name:'確定要退選這門課嗎？'}).waitFor();
+  await dialog.getByText('網路概論 A', {exact:false}).first().waitFor();
+  await dialog.getByRole('button', {name:'保留課程'}).click();
+  await dialog.waitFor({state:'hidden'});
+  for (const cell of [wed, fri]) assert.match(await cell.innerText(), /網路概論 A/);
+  await fri.click();
+  await page.route('**/api/v1/user-state', route => route.fulfill({status:503, body:'offline'}), {times:1});
+  await action(page, 'confirm-withdraw').click();
+  await dialog.getByRole('alert').waitFor();
+  assert.equal((await r.get('v1/user-state')).state.user_courses.find(row => row.course_key === A).active, true);
+  for (const cell of [wed, fri]) assert.match(await cell.innerText(), /網路概論 A/);
+  await action(page, 'confirm-withdraw').click();
+  await dialog.waitFor({state:'hidden'});
+  assert.equal(catalogRequests(), before);
+  for (const cell of [wed, fri]) await cell.locator('.cell-add').waitFor();
+  await page.reload();
+  for (const cell of [wed, fri]) await cell.locator('.cell-add').waitFor();
+  await fri.click();
+  await chooseCourse('52016');
+  assert.match(await fri.innerText(), /網路概論 B/);
+  await wed.locator('.cell-add').waitFor();
+  const { user_courses } = (await r.get('v1/user-state')).state;
+  assert.equal(user_courses.find(row => row.course_key === A).active, false);
+  assert.equal(user_courses.find(row => row.course_key === B).active, true);
 });

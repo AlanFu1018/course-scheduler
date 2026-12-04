@@ -352,7 +352,7 @@ function timetablePage() {
   return shell(`<section class="content timetable-page stack-lg">
     ${setupProgress(2)}
     <div class="row-between timetable-heading"><div><div class="eyebrow"><span>第 2／4 步</span>・課表</div><h1 class="page-title">建立你的課表</h1>
-    <p class="muted schedule-help">08:00–24:00 都能安排。點空格的「＋」選課，也可以加入固定行程。</p></div>
+    <p class="muted schedule-help">點空格的「＋」選課，點已加入的課程可退選。08:00–24:00 也可以安排固定行程。</p></div>
     <div class="setup-actions"><button class="btn secondary" data-action="back-profile">上一步</button><button class="btn primary" data-action="timetable-next">下一步：讀書條件</button></div></div>
     <dialog id="mobile-activity-dialog" class="mobile-activity-dialog" aria-labelledby="mobile-activity-heading">
       <div class="row-between"><header><span class="eyebrow" data-activity-caption>固定行程</span><h2 id="mobile-activity-heading" class="section-title">新增固定行程</h2></header><button type="button" class="btn secondary setup-close" data-action="close-custom-activity" aria-label="關閉" autofocus>×</button></div>
@@ -550,7 +550,7 @@ function courseResults(query = "", cell = state.activeCell) {
         <span class="course-times">校方時段　${escapeHtml(formatSectionTimes(course))}</span>
         ${course.note ? `<span class="course-note">備註：${escapeHtml(course.note)}</span>` : ""}
       </div>
-      <div class="picker-actions"><button type="button" class="btn ${selected ? "secondary" : "primary"}" data-course-id="${escapeHtml(course.id)}"><span class="visually-hidden">${escapeHtml(course.name)}，</span>${selected ? "查看課綱" : "選這班，下一步覆核"}</button>${selected ? '<button type="button" class="btn danger" data-action="remove-course">退選</button>' : ""}</div>
+      <div class="picker-actions"><button type="button" class="btn ${selected ? "secondary" : "primary"}" data-course-id="${escapeHtml(course.id)}"><span class="visually-hidden">${escapeHtml(course.name)}，</span>${selected ? "查看課綱" : "選這班，下一步覆核"}</button>${selected ? `<button type="button" class="btn danger" data-action="withdraw-section" data-section-id="${escapeHtml(course.id)}">退選</button>` : ""}</div>
     </article>`;
   }).join("") || `<div class="empty-results">${term ? "這個時段找不到符合搜尋條件的課程" : "這個時段沒有課程"}</div>`;
 }
@@ -641,7 +641,6 @@ function coursePicker(cell) {
   const dayLabel = DAYS.find(([value]) => value === day)?.[1];
   const time = PERIODS.find(([value]) => value === period)?.[1];
   const keyword = syllabusSearch?.cell === cell ? syllabusSearch.keyword : "";
-  const chosen = sectionById(state.timetable[cell]?.sectionId);
   return `<dialog class="modal-backdrop course-picker-backdrop" role="dialog" aria-modal="true" aria-labelledby="course-slot-title">
     <section class="modal course-picker slot-picker" data-slot-picker>
       <div class="picker-handle"></div>
@@ -653,7 +652,6 @@ function coursePicker(cell) {
         <button class="btn secondary small-btn" type="button" data-action="retry-slot-courses" hidden>重新載入課程</button>
         <div id="course-results" class="course-results"></div>
       </section>
-      ${chosen ? `<button type="button" class="btn danger" data-offlist-remove data-action="remove-course" hidden>退選「${escapeHtml(chosen.name)}」</button>` : ""}
     </section></dialog>`;
 }
 
@@ -1212,8 +1210,6 @@ function paintSlotCourses(picker, search) {
   const count = picker.querySelector("[data-slot-count]");
   count.hidden = !status.hidden;
   count.textContent = `這個時段有 ${search.sections.length} 個班別`;
-  const remove = picker.querySelector("[data-offlist-remove]");
-  if (remove) remove.hidden = search.loading || Boolean(results.querySelector(".course-option.selected"));
   bindInteractiveControls(results);
 }
 
@@ -1278,7 +1274,7 @@ function cancelSyllabusReview() {
 function confirmWithdrawal(section) {
   openDynamicModal(`<dialog class="modal-backdrop"><section class="modal stack-lg withdraw-dialog"><header class="row-between"><div><span class="eyebrow">退選前確認</span><h2 class="section-title">確定要退選這門課嗎？</h2></div><button class="dialog-close" aria-label="關閉" data-action="cancel-withdraw">${uiIcon("M6 6l12 12M18 6L6 18")}</button></header>
     <div class="withdraw-course"><strong>${escapeHtml(section.name)}</strong><small>${escapeHtml([section.code, section.teacher, formatSectionTimes(section)].filter(Boolean).join("・"))}</small></div>
-    <p>這門課會從課表移除，之後產生計畫時會略過。${state.plan ? "目前計畫的時段會保留到下次重排。" : ""}</p>
+    <p>這門課會從課表移除，空出的時段可以再選其他課程。之後產生計畫時會略過這門課。${state.plan ? "目前計畫的時段會保留到下次重排。" : ""}</p>
     <div class="button-grid"><button class="btn secondary" data-action="cancel-withdraw">保留課程</button>
     <button class="btn danger" data-action="confirm-withdraw" data-section-id="${escapeHtml(section.id)}">確認退選</button></div></section></dialog>`);
 }
@@ -1965,6 +1961,11 @@ function handleActionButton(actionButton) {
       }
       syllabusSearch = null;
       syllabusReview = null;
+      const section = sectionById(state.timetable[cell]?.sectionId);
+      if (section) {
+        state.activeCell = "";
+        return confirmWithdrawal(section);
+      }
       state.activeCell = cell;
       save();
       openDynamicModal(coursePicker(cell));
@@ -1999,7 +2000,6 @@ function handleActionButton(actionButton) {
       renderAtCurrentScroll();
     },
     "withdraw-section": () => confirmWithdrawal(sectionById(actionButton.dataset.sectionId)),
-    "remove-course": () => confirmWithdrawal(sectionById(state.timetable[state.activeCell]?.sectionId)),
     "confirm-withdraw": () => withdrawCourse(sectionById(actionButton.dataset.sectionId)),
     "cancel-withdraw": () => state.activeCell ? openDynamicModal(coursePicker(state.activeCell)) : closeAndRestore(),
     "fix-course": () => fixCourse(id, Number(actionButton.dataset.index)),
@@ -2331,7 +2331,7 @@ document.addEventListener("keydown", (event) => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=148", { updateViaCache: "none" })
+    navigator.serviceWorker.register("./sw.js?v=149", { updateViaCache: "none" })
       .then(registration => registration.update())
       .catch(() => {});
   });
