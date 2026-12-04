@@ -453,11 +453,21 @@ function todayDashboard(now) {
       title: studentPlanText(task?.title || "讀書時段") });
   }
   items.sort((a, b) => a.start.localeCompare(b.start));
-  const remaining = state.historical || state.needsRefresh ? [] : items.filter(item =>
-    clock < item.end && (!item.block || (item.task && reportable(item.task, item.block))));
-  const current = remaining.filter(item => item.start <= clock);
-  const featured = current.length ? current : remaining.filter(item => item.start === remaining[0].start);
-  const status = current.length ? "進行中" : "接下來";
+  const eligible = state.historical || state.needsRefresh ? [] : items.filter(item =>
+    !item.block || (item.task && reportable(item.task, item.block)));
+  const remaining = eligible.filter(item => clock < item.end);
+  let featured = remaining.filter(item => item.start <= clock);
+  let status = "進行中";
+  if (!featured.length) {
+    const unfinished = eligible.find(item => item.block && item.end <= clock);
+    if (unfinished) {
+      featured = [unfinished];
+      status = "尚未完成";
+    } else {
+      featured = remaining.filter(item => item.start === remaining[0].start);
+      status = "接下來";
+    }
+  }
   const nextChange = remaining.reduce((soonest, item) => {
     const boundary = item.start > clock ? item.start : item.end;
     return boundary < soonest ? boundary : soonest;
