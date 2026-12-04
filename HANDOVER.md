@@ -22,7 +22,7 @@ PWA 的檔案分工、兩種回報 payload、資產快取版本與驗證指令�
 
 | 文件 | 用途 |
 |---|---|
-| [Linux VM 部署](deploy/README.md) | 1 GB VM 容器、SQLite 保存、Tailscale Funnel 與自有網域 HTTPS。Funnel 將公開 HTTPS 轉到 VM 的 `127.0.0.1:8080` 登入入口。 |
+| [Linux VM 部署](deploy/README.md) | 1 GB VM 容器、SQLite 保存、Tailscale Funnel 與自有網域 HTTPS。Funnel 將公開 HTTPS 轉到 VM 的 `127.0.0.1:8080`，訪客直接使用規劃器。 |
 | [README.md](README.md) | 啟動、設定與本機操作流程 |
 | [doc/design.md](doc/design.md) | 資料流、排程規則與設計原因 |
 | [doc/architecture.md](doc/architecture.md) | 模組互動與資料庫關係圖（Mermaid，標出檔案與函式） |

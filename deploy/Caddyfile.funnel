@@ -1,0 +1,5 @@
+:8080 {
+	reverse_proxy app:3000 {
+		header_up Host {$SITE_DOMAIN}
+	}
+}
