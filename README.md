@@ -1,6 +1,6 @@
 # 學習規劃模組
 
-1 GB Linux VM 可直接載入 GitHub Actions 建好的映像，使用 Docker Compose 啟動。可透過 SSH 通道測試，或使用 Tailscale Funnel 的 `.ts.net` 網址對外提供 HTTPS。見 [Linux VM 部署](deploy/README.md)。
+在 1 GB Ubuntu VM 的專案目錄執行 `bash deploy/install-vm.sh`，即可從原始碼建置 Docker 映像，並透過 Tailscale Funnel 公開規劃器。重新執行會沿用設定與 SQLite 資料。見 [Linux VM 部署](deploy/README.md)。
 
 ## 快速開始
 

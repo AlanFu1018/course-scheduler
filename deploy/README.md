@@ -2,7 +2,21 @@
 
 應用程式使用一個容器執行 Node 排程器與 Python 課綱服務，SQLite 存在 Docker volume。Node 與 Python 合計上限為 512 MiB，Node 的 V8 old space 上限為 192 MiB。需要對外開放時，再啟動上限為 96 MiB 的 Caddy。這些數字是執行上限，實際餘裕須看 VM 的作業系統、同機服務與使用人數。可用 `docker stats --no-stream` 觀察。
 
-## 下載到 VM
+## 在 VM 上直接建置與重裝
+
+在已安裝 Docker Engine、已登入 Tailscale 並開放 Funnel 權限的 Ubuntu VM，用平常的帳號執行以下指令。首次安裝和日後更新都用同一組。
+
+```sh
+cd ~/course-scheduler && git pull --ff-only origin main && bash deploy/install-vm.sh
+```
+
+腳本會補上缺少的 Ubuntu Docker Compose 和 Buildx 外掛、建立本機映像 `sqedule:vm`，等應用通過健康檢查後啟用 Funnel，最後印出公開網址。第一次會建立僅擁有者可讀寫的 `.env`。若要產生讀書計畫，請填入 AI 金鑰再執行一次。預設會從這台 VM 的 Tailscale 設定取得主機名，使用 HTTPS 443。若要指定其他支援的埠，在 `.env` 設定例如 `SITE_DOMAIN=sqedule.example.ts.net:8443`。
+
+重裝時會短暫停站，把記憶體留給建置。BuildKit 一次執行一個步驟，容器 RAM 上限為 384 MiB。若主機有 swap，RAM 加 swap 的上限為 768 MiB。建置結束會停止 BuildKit，保留快取供下次使用。既有的 `.env` 和 SQLite 資料卷會沿用。若新映像建置失敗，腳本會嘗試重新啟動原本運行的服務。
+
+若只想先在 VM 測試，可執行 `bash deploy/install-vm.sh --local`，然後開啟下方的 SSH 通道。
+
+## 下載預先建好的映像到 VM
 
 1. VM 先備妥 Docker Engine 及 Compose v2，確認 `docker compose version` 可執行。用 `uname -m` 查 CPU，`x86_64` 選 X64，`aarch64` 選 ARM64。
 2. 到 [GitHub Actions 的 Linux container](https://github.com/AlanFu1018/course-scheduler/actions/workflows/linux-container.yml)，選擇對應提交的成功執行，從 **Artifacts** 下載 `sqedule-linux-X64-…` 或 `sqedule-linux-ARM64-…`。若下載到電腦，用 `scp 下載的檔案.zip 使用者@VM_IP:~/` 傳過去。建置產物保留 14 天，期滿可用 **Run workflow** 重新建置。
@@ -91,5 +105,3 @@ docker compose stop app
 docker compose cp app:/data/. "backups/$(date +%Y%m%d-%H%M%S)"
 docker compose start app
 ```
-
-- **從原始碼建置**：在有 Docker 且記憶體較充裕的 Linux 主機，從儲存庫根目錄執行 `docker compose build app`。映像名稱為 `sqedule:vm`。Actions 另驗證重建容器後能讀回資料、兩個服務的健康檢查，以及 HTTPS 登入與同源寫入。
