@@ -19,6 +19,23 @@ test('the installed service worker keeps foreign caches and bypasses both API na
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
   await page.reload();
   await page.waitForFunction(() => navigator.serviceWorker.controller);
+  const devtools = await context.newCDPSession(page);
+  await devtools.send('Page.getAppManifest');
+  const { installabilityErrors } = await devtools.send('Page.getInstallabilityErrors');
+  assert.deepEqual(installabilityErrors, []);
+  const appIcons = await page.evaluate(async () => {
+    const manifestURL = document.querySelector('link[rel=manifest]').href;
+    const manifest = await (await fetch(manifestURL)).json();
+    return Promise.all(manifest.icons.map(async icon => {
+      const url = new URL(icon.src, manifestURL).href;
+      const blob = await (await fetch(url)).blob();
+      const bitmap = await createImageBitmap(blob);
+      return { url, type: blob.type, declared: icon.sizes, decoded: bitmap.width + 'x' + bitmap.height };
+    }));
+  });
+  assert.deepEqual(appIcons.map(({type, declared, decoded}) => [type, declared, decoded]), [
+    ['image/png', '192x192', '192x192'], ['image/png', '512x512', '512x512'],
+  ]);
   const before = await page.evaluate(async id => {
     const get = path => fetch('/api/' + path + '?user_id=' + id).then(r => r.json());
     return [(await get('v1/user-state')).state.user.availability[0].break_minutes, await get('plans/latest')];
@@ -44,9 +61,10 @@ test('the installed service worker keeps foreign caches and bypasses both API na
   assert.notEqual(cached.own[0], old);
   assert.equal(cached.minutes, 5);
   assert.equal(cached.planId, plan.schedule.plan_id);
-  assert.ok(cached.urls.every(url => new URL(url).pathname.startsWith('/planner/') && !url.includes('unlisted')));
+  const iconURLs = appIcons.map(icon => icon.url);
+  assert.ok(cached.urls.every(url => (new URL(url).pathname.startsWith('/planner/') || iconURLs.includes(url)) && !url.includes('unlisted')));
   const assets = await page.locator('script[src],link[href]').evaluateAll(nodes => nodes.map(n => n.src || n.href));
-  for (const url of assets) assert.ok(cached.urls.includes(url), url);
+  for (const url of [...assets, ...iconURLs]) assert.ok(cached.urls.includes(url), url);
   await context.setOffline(true);
   const offline = await page.evaluate(async ({ urls, id }) => {
     const available = url => fetch(url).then(r => r.ok, () => false);

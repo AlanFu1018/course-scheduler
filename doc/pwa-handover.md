@@ -18,6 +18,8 @@
 
 ## 2. 如何執行與更新快取
 
+Android 安裝規劃器時應開啟 HTTPS 的 `/planner/`。規劃器的 manifest 使用獨立的 `/planner/` 識別碼，與 viewer 共用根路徑下的 `/icon-192.png`、`/icon-512.png`。兩張圖都列在規劃器的離線快取內。
+
 在 repo 根目錄準備 Node.js 24 以上、Python 3.10 以上，執行 `npm install`。若沒有 `.env`，從 `.env.example` 複製。課綱擷取用 `GROQ_API_KEY`。初排與單科重產共用 `config/llm.yaml`（可用 `LLM_CONFIG_PATH` 指定其他檔案）。預設 `auto` 按清單先試 Gemini 再試 Groq，略過停用或缺少金鑰的供應商。金鑰 `GEMINI_API_KEY`、`GROQ_API_KEY` 只填本機環境檔。
 
 `PLANNER_LLM`、`GEMINI_MODEL`、`GROQ_MODEL` 優先於 YAML。找不到設定檔時套用內建預設。變更後重啟 Node，從啟動訊息確認順序與模型。其餘環境設定為 `SYLLABUS_DB_PATH`、舊庫用的 `PLANNING_DB_PATH`、`PORT`、`NCU_PLANNER_PORT`、`SYLLABUS_SERVICE_URL`。
@@ -32,7 +34,7 @@
 | `/api/v1/…`、`/review` | Node 轉送本機 Python，預設 `127.0.0.1:8765`；API 保留路徑與 query，`/review` 轉成 Python 的 `/`。見 `src/server.ts:114–116`、`src/syllabus-proxy.ts:13–30`、`syllabus_extracting/web.py:44–49,131–134`。 |
 | `/api/plans…` 等排程路由、`/` | Node 處理排程 API，根路徑目前提供 `viewer/` 開發檢視頁。見 `src/server.ts:25–38,118–129,295–324`。 |
 
-**每次改 PWA 資產都一起升版**。目前是 v150，URL 寫成 `?v=150`。同步更新 `index.html` 的 CSS／script、`app.js` 的 SW 註冊 URL，以及 `sw.js` 的 `CACHE` 和 `ASSETS` 所有帶版本 URL。新增檔案也要核對 Node 允許清單與離線清單。SW 安裝時預抓、立即接手，新版啟用只清同前綴舊 cache；白名單 GET 優先連網，網路失敗才讀快取，API 永遠走網路。見 `src/server.ts:39–46,105–110`、`sw.js:9–28`。
+**每次改 PWA 資產都一起升版**。目前是 v151，URL 寫成 `?v=151`。同步更新 `index.html` 的 CSS／script、`app.js` 的 SW 註冊 URL，以及 `sw.js` 的 `CACHE` 和 `ASSETS` 所有帶版本 URL。新增檔案也要核對 Node 允許清單與離線清單。SW 安裝時預抓、立即接手，新版啟用只清同前綴舊 cache；白名單 GET 優先連網，網路失敗才讀快取，API 永遠走網路。見 `src/server.ts:39–46,105–110`、`sw.js:9–28`。
 
 要強制看新版，在該來源的瀏覽器開發工具「應用程式」取消註冊 **`/planner/` 範圍**的 Service Worker，在 Cache Storage 刪除 `ncu-study-planner-prototype-` 前綴快取，回到連線中的 PWA 按 Ctrl+Shift+R。從 Network 核對 HTML 引用的版本，從 Service Workers 核對腳本版本。只清這個 SW 與快取即可保留 localStorage 的帳號入口及裝置偏好。依據見 `sw.js:1–17`、`app.js:156–181,2042–2046`、`syllabus-integration.js:3–14`。
 
