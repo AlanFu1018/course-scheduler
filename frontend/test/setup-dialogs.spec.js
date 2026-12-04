@@ -1,7 +1,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { action, browserCase, fillProfile, sizes } from './browser.mjs';
+import { action, browserCase, sizes } from './browser.mjs';
 import { scope } from '../../test/support/release.mjs';
+
+async function chooseWithoutReflow(form, triggerId, value, landmarks) {
+  const trigger = form.locator('#' + triggerId);
+  const menuId = await trigger.getAttribute('aria-controls');
+  const menu = form.page().locator('#' + menuId);
+  const layout = () => form.locator(landmarks).evaluateAll(elements => elements.map(el =>
+    [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight]));
+  const before = await layout();
+  await trigger.click();
+  await menu.waitFor();
+  assert.deepEqual(await layout(), before, triggerId + ' must not move or resize form fields');
+  const option = menu.locator('[data-select-value="' + value + '"]');
+  const label = (await option.innerText()).trim();
+  await option.click();
+  await menu.waitFor({state:'hidden'});
+  assert.equal((await trigger.innerText()).trim(), label);
+}
 
 for (const size of sizes) test('move a fixed activity and review a course conflict at ' + size.width, async t => {
   const r = await browserCase(t, size);
@@ -20,7 +37,11 @@ for (const size of sizes) test('move a fixed activity and review a course confli
   await action(page, 'retry-startup').waitFor();
   await shot('00-service');
   await action(page, 'retry-startup').click();
-  await fillProfile(page);
+  const profile = page.locator('#profile-form');
+  await profile.locator('#nickname').fill('小宇');
+  const profileFields = '#school, #grade, .profile-school-row, #school-semester';
+  await chooseWithoutReflow(profile, 'school', 'ncu', profileFields);
+  await chooseWithoutReflow(profile, 'grade', '博士班', profileFields);
   await page.locator('#semester-start').fill(scope.from);
   await shot('01-profile');
   await action(page, 'other-profile-term').click();
@@ -40,10 +61,9 @@ for (const size of sizes) test('move a fixed activity and review a course confli
     await form.locator('#custom-activity-day').click();
     await form.locator('[data-select-value="tue"]').click();
   }
-  await form.locator('#custom-activity-startCell').click();
-  await form.locator('[data-select-value="tue-3"]').click();
-  await form.locator('#custom-activity-endMinutes').click();
-  await form.locator('[data-select-value="690"]').click();
+  const activityFields = '.custom-activity-times, #custom-activity-startCell, #custom-activity-endMinutes, .activity-edit-actions';
+  await chooseWithoutReflow(form, 'custom-activity-startCell', 'tue-3', activityFields);
+  await chooseWithoutReflow(form, 'custom-activity-endMinutes', '690', activityFields);
   await shot('02-edit-activity');
   await form.locator('[type=submit]').click();
   await page.locator('[data-cell="tue-3"].custom').waitFor();

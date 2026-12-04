@@ -274,6 +274,34 @@ function profileDropdown(id, label, placeholder, options) {
   </div>`;
 }
 
+function closeSelectMenu(menu) {
+  menu.hidden = true;
+  menu.closest("[data-custom-select]").querySelector(".custom-select-trigger").setAttribute("aria-expanded", "false");
+}
+
+function openSelectMenu(trigger, menu) {
+  document.querySelectorAll(".custom-select-menu:not([hidden])").forEach(closeSelectMenu);
+  // Keep the list inside the visible part of the form, including scrollable dialogs.
+  const anchor = trigger.getBoundingClientRect();
+  let top = 0;
+  let bottom = document.documentElement.clientHeight;
+  for (let parent = trigger.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+    if (getComputedStyle(parent).overflowY === "visible") continue;
+    const edge = parent.getBoundingClientRect().top + parent.clientTop;
+    top = Math.max(top, edge);
+    bottom = Math.min(bottom, edge + parent.clientHeight);
+  }
+  const below = bottom - anchor.bottom - 6;
+  const above = anchor.top - top - 6;
+  menu.style.removeProperty("--menu-space");
+  menu.hidden = false;
+  const opensUp = below < menu.offsetHeight && above > below;
+  menu.classList.toggle("opens-up", opensUp);
+  menu.style.setProperty("--trigger-height", anchor.height + "px");
+  menu.style.setProperty("--menu-space", Math.max(0, opensUp ? above : below) + "px");
+  trigger.setAttribute("aria-expanded", "true");
+}
+
 function schoolSupportText() {
   return "<strong>目前支援中央大學課程目錄</strong><span>選擇其他學校也會查詢中央大學開設的課程。</span>";
 }
@@ -2193,8 +2221,7 @@ document.addEventListener("click", (event) => {
     });
     const menu = customSelect.querySelector(".custom-select-menu");
     const trigger = customSelect.querySelector(".custom-select-trigger");
-    menu.hidden = true;
-    trigger.setAttribute("aria-expanded", "false");
+    closeSelectMenu(menu);
     if (input.dataset.activitySelect !== undefined && input.name !== "endMinutes") {
       const values = new FormData(input.form);
       showActivityForm({
@@ -2213,21 +2240,14 @@ document.addEventListener("click", (event) => {
   if (customTrigger) {
     const customSelect = customTrigger.closest("[data-custom-select]");
     const menu = customSelect.querySelector(".custom-select-menu");
-    const willOpen = menu.hidden;
-    document.querySelectorAll(".custom-select-menu:not([hidden])").forEach(openMenu => {
-      openMenu.hidden = true;
-      openMenu.closest("[data-custom-select]")?.querySelector(".custom-select-trigger")?.setAttribute("aria-expanded", "false");
-    });
-    menu.hidden = !willOpen;
-    customTrigger.setAttribute("aria-expanded", String(willOpen));
-    if (willOpen) menu.querySelector(".selected")?.focus();
+    if (menu.hidden) {
+      openSelectMenu(customTrigger, menu);
+      menu.querySelector(".selected")?.focus();
+    } else closeSelectMenu(menu);
     return;
   }
   if (!event.target.closest("[data-custom-select]")) {
-    document.querySelectorAll(".custom-select-menu:not([hidden])").forEach(menu => {
-      menu.hidden = true;
-      menu.closest("[data-custom-select]")?.querySelector(".custom-select-trigger")?.setAttribute("aria-expanded", "false");
-    });
+    document.querySelectorAll(".custom-select-menu:not([hidden])").forEach(closeSelectMenu);
   }
   const navButton = event.target.closest("[data-nav]");
   if (navButton) return setState({ route: navButton.dataset.nav });
@@ -2277,6 +2297,13 @@ document.addEventListener("keydown", (event) => {
     return;
   }
   const customSelect = event.target.closest?.("[data-custom-select]");
+  const menu = customSelect?.querySelector(".custom-select-menu");
+  if (event.key === "Escape" && menu && !menu.hidden) {
+    closeSelectMenu(menu);
+    customSelect.querySelector(".custom-select-trigger").focus();
+    event.preventDefault();
+    return;
+  }
   if (event.key === "Escape" && event.target.closest?.("#mobile-activity-dialog")
       && !customSelect?.querySelector(".custom-select-menu:not([hidden])")) return;
   if (event.key === "Escape" && document.querySelector(".modal-backdrop")) {
@@ -2287,19 +2314,10 @@ document.addEventListener("keydown", (event) => {
     return;
   }
   if (!customSelect) return;
-  const menu = customSelect.querySelector(".custom-select-menu");
   const trigger = customSelect.querySelector(".custom-select-trigger");
   const options = [...customSelect.querySelectorAll("[data-select-value], [data-supplement-course-id]")];
-  if (event.key === "Escape") {
-    menu.hidden = true;
-    trigger.setAttribute("aria-expanded", "false");
-    trigger.focus();
-    event.preventDefault();
-    return;
-  }
   if (event.target === trigger && ["ArrowDown", "ArrowUp"].includes(event.key)) {
-    menu.hidden = false;
-    trigger.setAttribute("aria-expanded", "true");
+    openSelectMenu(trigger, menu);
     (menu.querySelector(".selected") || options[0])?.focus();
     event.preventDefault();
     return;
@@ -2313,7 +2331,7 @@ document.addEventListener("keydown", (event) => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=147", { updateViaCache: "none" })
+    navigator.serviceWorker.register("./sw.js?v=148", { updateViaCache: "none" })
       .then(registration => registration.update())
       .catch(() => {});
   });

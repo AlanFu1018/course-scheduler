@@ -116,6 +116,17 @@ for (const size of sizes) test('study setup, account progress and weekly grid at
   assert.equal(await adjacent.getAttribute('aria-pressed'), 'true');
   await next.click();
   await screen(3);
+  const card = page.locator('.preference-card').first();
+  for (const field of ['familiarity', 'difficulty']) {
+    const trigger = card.locator('button[id$="-' + field + '"]');
+    const height = await card.evaluate(el => el.offsetHeight);
+    await trigger.press('ArrowDown');
+    const list = card.getByRole('listbox');
+    await list.waitFor();
+    assert.equal(await card.evaluate(el => el.offsetHeight), height);
+    await list.getByRole('option').last().click();
+    await list.waitFor({ state: 'hidden' });
+  }
   await next.click();
   await page.locator('#scope-options').waitFor();
   await action(page,'back-availability').click();
